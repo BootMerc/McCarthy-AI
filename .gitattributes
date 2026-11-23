@@ -1,0 +1,12 @@
+# Keep line endings stable across Windows, WSL and Docker. Shell scripts and
+# container entrypoints break with CRLF, and mixed endings pollute diffs.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff2 binary
+*.parquet binary
+*.skops binary

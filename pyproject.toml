@@ -1,0 +1,61 @@
+[project]
+name = "mccarthy-ai"
+version = "0.1.0"
+description = "McCarthy AI: custom AI model training and deployment platform (uv workspace root)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mccarthy-backend",
+    "mccarthy-ml",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.19",
+    "pytest>=9.0",
+    "ruff>=0.15",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["backend", "ml_engine"]
+
+[tool.uv.sources]
+mccarthy-backend = { workspace = true }
+mccarthy-ml = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests", "ml_engine/tests"]
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["backend", "ml_engine/src"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "TID"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "mccarthy_ml"]
+
+# ADR-0004: serialized models are loaded with skops only, so the pickle family is
+# banned in our code. A test proves that this rule fires.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pickle".msg = "Pickle executes code when loading. Use skops through mccarthy_ml.artifacts (ADR-0004)."
+"cloudpickle".msg = "Pickle-family serializers are banned. Use skops through mccarthy_ml.artifacts (ADR-0004)."
+"joblib".msg = "joblib persistence is pickle-based and banned. Use skops through mccarthy_ml.artifacts (ADR-0004)."
+"dill".msg = "Pickle-family serializers are banned. Use skops through mccarthy_ml.artifacts (ADR-0004)."
+"marshal".msg = "marshal loads code objects and is banned. Use skops through mccarthy_ml.artifacts (ADR-0004)."
+"shelve".msg = "shelve is pickle-based and banned. Use skops through mccarthy_ml.artifacts (ADR-0004)."
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["backend/app", "ml_engine/src"]
+mypy_path = ["backend", "ml_engine/src"]
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
