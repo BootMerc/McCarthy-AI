@@ -11,8 +11,18 @@ import mccarthy_ml
 
 PACKAGE_DIR = Path(mccarthy_ml.__file__).resolve().parent
 FORBIDDEN_ROOTS = frozenset(
-    {"app", "fastapi", "starlette", "uvicorn", "sqlalchemy", "alembic", "celery", "kombu", "redis"}
-    | {"psycopg"}
+    {
+        "mccarthy_api",
+        "fastapi",
+        "starlette",
+        "uvicorn",
+        "sqlalchemy",
+        "alembic",
+        "celery",
+        "kombu",
+        "redis",
+        "psycopg",
+    }
 )
 
 
