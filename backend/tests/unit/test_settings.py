@@ -8,12 +8,20 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.core.settings import DEFAULT_SECRET_KEY, Settings, get_settings, parse_memory_mb
+from mccarthy_api.core.settings import (
+    DEFAULT_API_KEY_PEPPER,
+    DEFAULT_SECRET_KEY,
+    Settings,
+    get_settings,
+    parse_memory_mb,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EXAMPLE_FILE = REPO_ROOT / ".env.example"
 DATABASE_URL = "postgresql+psycopg://app_user:db-password-123@localhost:5432/app_db"
 REDIS_URL = "redis://localhost:6379/0"
+STRONG_SECRET = "s" * 40
+STRONG_PEPPER = "p" * 40
 
 # Approved defaults (ADR-0009). Memory values are sized for a Docker VM of about 9.7 GiB.
 APPROVED_DEFAULTS: dict[str, Any] = {
@@ -64,6 +72,16 @@ POSITIVE_INTEGER_LIMITS = sorted(
 )
 FACTOR_LIMITS = ["memory_safety_factor", "inference_cache_size_factor"]
 
+# (budget field, container limit field, limit, exactly 80% of that limit in MiB)
+MEMORY_BUDGET_CASES = [
+    ("train_memory_budget_mb", "train_worker_mem_limit", "5g", 4096),
+    ("ingest_memory_budget_mb", "ingest_worker_mem_limit", "2560m", 2048),
+    ("inference_cache_max_mb", "api_mem_limit", "1280m", 1024),
+]
+BUDGET_CASES = pytest.mark.parametrize(
+    ("budget_field", "limit_field", "limit", "eighty_percent"), MEMORY_BUDGET_CASES
+)
+
 
 @pytest.fixture(autouse=True)
 def _isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,12 +93,29 @@ def _isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def make(**overrides: Any) -> Settings:
     """Build settings from explicit values only: no .env file, no real environment."""
-    values: dict[str, Any] = {"database_url": DATABASE_URL, "redis_url": REDIS_URL}
+    values: dict[str, Any] = {
+        "app_env": "development",
+        "database_url": DATABASE_URL,
+        "redis_url": REDIS_URL,
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 
 
+def make_production(**overrides: Any) -> Settings:
+    """Build valid production settings, then apply overrides."""
+    values: dict[str, Any] = {
+        "app_env": "production",
+        "secret_key": STRONG_SECRET,
+        "api_key_pepper": STRONG_PEPPER,
+        "session_cookie_secure": True,
+    }
+    values.update(overrides)
+    return make(**values)
+
+
 def set_required_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
     monkeypatch.setenv("REDIS_URL", REDIS_URL)
 
@@ -152,45 +187,46 @@ def test_invalid_container_memory_limits_are_rejected(name: str, bad_value: str)
         make(**{name: bad_value})
 
 
-# --- cross-field rules: an inconsistent configuration refuses to boot --------------------
+# --- memory budgets: at most 80% of the container limit, 20% headroom ---------------------
 
 
-@pytest.mark.parametrize(
-    ("budget_field", "budget", "limit_field", "limit", "message"),
-    [
-        (
-            "train_memory_budget_mb",
-            2048,
-            "train_worker_mem_limit",
-            "1g",
-            "TRAIN_MEMORY_BUDGET_MB=2048 exceeds TRAIN_WORKER_MEM_LIMIT=1g",
-        ),
-        (
-            "ingest_memory_budget_mb",
-            1024,
-            "ingest_worker_mem_limit",
-            "512m",
-            "INGEST_MEMORY_BUDGET_MB=1024 exceeds INGEST_WORKER_MEM_LIMIT=512m",
-        ),
-        (
-            "inference_cache_max_mb",
-            256,
-            "api_mem_limit",
-            "128m",
-            "INFERENCE_CACHE_MAX_MB=256 exceeds API_MEM_LIMIT=128m",
-        ),
-    ],
-)
-def test_a_memory_budget_above_its_container_limit_refuses_to_boot(
-    budget_field: str, budget: int, limit_field: str, limit: str, message: str
+@BUDGET_CASES
+def test_a_budget_of_exactly_80_percent_of_its_limit_is_allowed(
+    budget_field: str, limit_field: str, limit: str, eighty_percent: int
 ) -> None:
+    settings = make(**{budget_field: eighty_percent, limit_field: limit})
+    assert getattr(settings, budget_field) == eighty_percent
+
+
+@BUDGET_CASES
+def test_a_budget_just_above_80_percent_refuses_to_boot(
+    budget_field: str, limit_field: str, limit: str, eighty_percent: int
+) -> None:
+    message = (
+        f"{budget_field.upper()}={eighty_percent + 1} exceeds 80% of {limit_field.upper()}={limit}"
+    )
     with pytest.raises(ValidationError, match=message):
-        make(**{budget_field: budget, limit_field: limit})
+        make(**{budget_field: eighty_percent + 1, limit_field: limit})
 
 
-def test_a_memory_budget_equal_to_its_container_limit_is_allowed() -> None:
-    settings = make(train_memory_budget_mb=1024, train_worker_mem_limit="1g")
-    assert settings.train_memory_budget_mb == 1024
+@BUDGET_CASES
+def test_a_budget_equal_to_the_limit_refuses_to_boot(
+    budget_field: str, limit_field: str, limit: str, eighty_percent: int
+) -> None:
+    limit_mib = int(parse_memory_mb(limit))
+    with pytest.raises(ValidationError, match="exceeds 80% of"):
+        make(**{budget_field: limit_mib, limit_field: limit})
+
+
+def test_the_default_budgets_leave_at_least_20_percent_headroom() -> None:
+    settings = make()
+    for budget_field, limit_field, _, _ in MEMORY_BUDGET_CASES:
+        budget_mib = getattr(settings, budget_field)
+        limit_mib = parse_memory_mb(getattr(settings, limit_field))
+        assert budget_mib <= 0.8 * limit_mib, budget_field
+
+
+# --- cross-field rules: an inconsistent configuration refuses to boot --------------------
 
 
 @pytest.mark.parametrize(
@@ -219,7 +255,7 @@ def test_inconsistent_limits_refuse_to_boot(overrides: dict[str, Any], message: 
         make(**overrides)
 
 
-def test_every_problem_is_reported_at_once() -> None:
+def test_every_cross_field_problem_is_reported_at_once() -> None:
     with pytest.raises(ValidationError) as caught:
         make(
             inference_max_concurrency=1,
@@ -231,27 +267,115 @@ def test_every_problem_is_reported_at_once() -> None:
     assert "MAX_QUEUED_JOBS_PER_USER" in text
 
 
-# --- production rules -------------------------------------------------------------------
+def test_field_errors_are_reported_before_the_cross_field_rules_run() -> None:
+    with pytest.raises(ValidationError) as caught:
+        make(max_upload_mb=0, max_queued_jobs_per_user=50)
+    text = str(caught.value)
+    assert "max_upload_mb" in text
+    assert "MAX_QUEUED_JOBS_PER_USER" not in text
 
 
-def test_development_accepts_the_placeholder_secret() -> None:
-    assert make().secret_key.get_secret_value() == DEFAULT_SECRET_KEY
+# --- inference timeouts: separate phases -------------------------------------------------
 
 
-@pytest.mark.parametrize("secret", [DEFAULT_SECRET_KEY, "too-short"])
-def test_production_rejects_a_default_or_short_secret(secret: str) -> None:
-    with pytest.raises(ValidationError, match="SECRET_KEY"):
-        make(app_env="production", secret_key=secret, session_cookie_secure=True)
+def test_the_load_and_prediction_deadlines_are_independent() -> None:
+    settings = make(inference_load_timeout_s=20, inference_timeout_s=5)
+    assert (settings.inference_load_timeout_s, settings.inference_timeout_s) == (20, 5)
+
+
+def test_the_maximum_request_duration_follows_from_the_three_phases() -> None:
+    settings = make()
+    assert settings.inference_max_warm_request_seconds == pytest.approx(5.25)
+    assert settings.inference_max_cold_request_seconds == pytest.approx(15.25)
+    custom = make(inference_queue_wait_ms=500, inference_load_timeout_s=20, inference_timeout_s=8)
+    assert custom.inference_max_warm_request_seconds == pytest.approx(8.5)
+    assert custom.inference_max_cold_request_seconds == pytest.approx(28.5)
+
+
+@pytest.mark.parametrize(
+    "name", ["inference_queue_wait_ms", "inference_load_timeout_s", "inference_timeout_s"]
+)
+def test_every_inference_deadline_must_be_positive(name: str) -> None:
+    with pytest.raises(ValidationError, match="greater than 0"):
+        make(**{name: 0})
+
+
+# --- APP_ENV is required ----------------------------------------------------------------
+
+
+def test_app_env_is_required() -> None:
+    with pytest.raises(ValidationError, match="app_env"):
+        Settings(_env_file=None, database_url=DATABASE_URL, redis_url=REDIS_URL)
+
+
+def test_app_env_is_required_in_the_environment_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
+    monkeypatch.setenv("REDIS_URL", REDIS_URL)
+    with pytest.raises(ValidationError, match="app_env"):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize("value", ["staging", "prod", ""])
+def test_app_env_rejects_unknown_environments(value: str) -> None:
+    with pytest.raises(ValidationError, match="app_env"):
+        make(app_env=value)
+
+
+@pytest.mark.parametrize("value", ["development", "test"])
+def test_non_production_environments_accept_the_placeholder_secrets(value: str) -> None:
+    settings = make(app_env=value)
+    assert not settings.is_production
+
+
+# --- secrets and production rules -------------------------------------------------------
+
+
+def test_the_placeholders_are_different_values() -> None:
+    assert DEFAULT_SECRET_KEY != DEFAULT_API_KEY_PEPPER
+
+
+def test_development_accepts_the_placeholder_secrets() -> None:
+    settings = make()
+    assert settings.secret_key.get_secret_value() == DEFAULT_SECRET_KEY
+    assert settings.api_key_pepper.get_secret_value() == DEFAULT_API_KEY_PEPPER
+
+
+def test_the_secret_key_and_the_pepper_must_differ() -> None:
+    with pytest.raises(ValidationError, match="must be different values"):
+        make(secret_key=STRONG_SECRET, api_key_pepper=STRONG_SECRET)
+
+
+def test_the_secret_key_and_the_pepper_must_differ_in_production_too() -> None:
+    with pytest.raises(ValidationError, match="must be different values"):
+        make_production(api_key_pepper=STRONG_SECRET)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "weak_value"),
+    [
+        ("secret_key", DEFAULT_SECRET_KEY),
+        ("secret_key", "too-short"),
+        ("api_key_pepper", DEFAULT_API_KEY_PEPPER),
+        ("api_key_pepper", "too-short"),
+    ],
+)
+def test_production_rejects_a_placeholder_or_short_secret(field_name: str, weak_value: str) -> None:
+    with pytest.raises(ValidationError, match=field_name.upper()):
+        make_production(**{field_name: weak_value})
 
 
 def test_production_requires_secure_cookies() -> None:
     with pytest.raises(ValidationError, match="SESSION_COOKIE_SECURE"):
-        make(app_env="production", secret_key="k" * 40)
+        make_production(session_cookie_secure=False)
 
 
-def test_production_accepts_a_strong_secret_and_secure_cookies() -> None:
-    settings = make(app_env="production", secret_key="k" * 40, session_cookie_secure=True)
-    assert settings.is_production
+def test_production_accepts_strong_distinct_secrets_and_secure_cookies() -> None:
+    assert make_production().is_production
+
+
+def test_the_secret_checks_are_a_guard_rail_not_a_randomness_test() -> None:
+    # Length and placeholder checks cannot prove cryptographic randomness (ADR-0009).
+    assert make_production(secret_key="a" * 40).is_production
 
 
 # --- connection strings, CORS and logging -----------------------------------------------
@@ -259,9 +383,9 @@ def test_production_accepts_a_strong_secret_and_secure_cookies() -> None:
 
 def test_database_and_redis_urls_are_required() -> None:
     with pytest.raises(ValidationError, match="database_url"):
-        Settings(_env_file=None, redis_url=REDIS_URL)
+        Settings(_env_file=None, app_env="development", redis_url=REDIS_URL)
     with pytest.raises(ValidationError, match="redis_url"):
-        Settings(_env_file=None, database_url=DATABASE_URL)
+        Settings(_env_file=None, app_env="development", database_url=DATABASE_URL)
 
 
 @pytest.mark.parametrize(
@@ -294,10 +418,13 @@ def test_log_level_is_case_insensitive() -> None:
 
 
 def test_secrets_never_appear_in_the_text_form() -> None:
-    settings = make(secret_key="s3cret-value-that-must-not-leak-0123456789")
+    settings = make(
+        secret_key="s3cret-value-that-must-not-leak-0123456789",
+        api_key_pepper="pepper-value-that-must-not-leak-0123456789",
+    )
     text = repr(settings) + str(settings)
-    assert "db-password-123" not in text
-    assert "s3cret-value" not in text
+    for leaked in ("db-password-123", "s3cret-value", "pepper-value"):
+        assert leaked not in text
 
 
 def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -307,7 +434,7 @@ def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert get_settings() is first
 
 
-# --- container memory sizes -------------------------------------------------------------
+# --- memory sizes (binary units, as Docker reads them) -----------------------------------
 
 
 @pytest.mark.parametrize(
