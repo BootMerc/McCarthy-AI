@@ -12,6 +12,10 @@ optimization, for a platform that is genuinely usable and not a demonstration of
 
 - **Modular monolith.** One backend codebase runs as two roles from one image: the API and the
   Celery workers.
+- **Package names.** The backend package is `mccarthy_api` and the ML engine is `mccarthy_ml`.
+  A generic top-level `app` was rejected because it pollutes the shared import namespace.
+  Alembic scripts and configuration live in `backend/migrations/`, and no project directory is
+  named `alembic`, so it cannot shadow or confuse resolution of the library.
 - **Standalone ML engine.** `mccarthy_ml` is a separate package that never imports FastAPI,
   SQLAlchemy, Celery or Redis. The backend depends on it, never the reverse. A boundary test
   enforces this.

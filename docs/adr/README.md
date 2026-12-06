@@ -2,8 +2,11 @@
 
 Each record states the context, the decision and its consequences. A record is **Accepted**
 once the owner has approved it; all fourteen records below were approved with the final v3
-architecture proposal. Changing an accepted decision (for example the artifact allowlist or a
-default limit) amends its record in the same change.
+architecture proposal. Accepted does not mean implemented: the "Implemented in" column names
+the phase that implements the decision, and a record whose decision is not implemented yet says
+so in an `Implementation status` line. [PROGRESS.md](../../PROGRESS.md) records what is
+implemented and what has been verified. Changing an accepted decision (for example the artifact
+allowlist or a default limit) amends its record in the same change.
 
 | ADR | Decision | Implemented in |
 |---|---|---|

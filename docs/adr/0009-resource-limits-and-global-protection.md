@@ -13,9 +13,17 @@ configurable through environment variables.
 
 ## Decision
 
-Every limit is an environment variable read by `backend/app/core/settings.py`. The defaults
-are listed in `.env.example`, and a test keeps that file in sync with the settings class.
-Inconsistent settings refuse to boot, and all problems are reported at once.
+Every limit is an environment variable read by `backend/mccarthy_api/core/settings.py`. The
+defaults are listed in `.env.example`, and tests keep that file complete and equal to the
+defaults. `APP_ENV`, `DATABASE_URL` and `REDIS_URL` are required and have no defaults. Settings
+are validated the first time they are loaded with `get_settings()`, and the API loads them at
+startup from CP2, so inconsistent settings refuse to boot. Field errors (types and ranges) are
+reported together by Pydantic. The cross-field rules run only when every field is valid, and
+are then reported together, so a configuration with both kinds of problem shows the field
+errors first.
+
+**Units.** `*_MB` means mebibytes (MiB, 1,048,576 bytes). The Docker suffixes `k`, `m` and `g`
+mean KiB, MiB and GiB. The names keep `MB` for brevity.
 
 | Area | Variables (defaults) | Enforced at |
 |---|---|---|
@@ -30,12 +38,20 @@ Inconsistent settings refuse to boot, and all problems are reported at once.
 | Inference | `INFERENCE_*` | see [ADR-0002](0002-inference-hosting-and-api-keys.md) |
 | Keys and logs | `API_KEY_ROTATION_GRACE_HOURS` (24), `API_KEYS_MAX_PER_DEPLOYMENT` (5), `PREDICTION_LOG_RETENTION_DAYS` (30) | key service, startup and CLI pruning |
 
-**Cross-field rules** checked at startup: a memory budget may not exceed its container limit
-(training, ingest, and the inference cache against the API limit), the per-deployment
-inference concurrency may not exceed the global value, `MAX_GENERATED_FEATURES` may not be below
-`MAX_CATEGORIES_PER_FEATURE`, the per-user queue limit may not exceed the global one, and the
-idle session timeout may not exceed the absolute one. In production the secret must be random
-and at least 32 characters and cookies must be secure.
+**Cross-field rules** run once every field is valid, and their violations are reported
+together:
+- Each memory budget (training, ingest, and the inference cache against the API limit) may use
+  at most 80% of its container limit, which leaves 20% headroom. Exactly 80% is allowed. Above
+  80% is rejected, and so is a budget equal to the limit.
+- The per-deployment inference concurrency may not exceed the global value.
+- `MAX_GENERATED_FEATURES` may not be below `MAX_CATEGORIES_PER_FEATURE`.
+- The per-user queue limit may not exceed the global one.
+- The idle session timeout may not exceed the absolute one.
+- `SECRET_KEY` and `API_KEY_PEPPER` must differ. In production neither may be its placeholder,
+  both need at least 32 characters, and cookies must be secure. These checks are guard rails:
+  length and placeholder checks do not prove that a secret is cryptographically random.
+- The two inference deadlines (`INFERENCE_LOAD_TIMEOUT_S` and `INFERENCE_TIMEOUT_S`) are
+  deliberately not related by any rule ([ADR-0002](0002-inference-hosting-and-api-keys.md)).
 
 **Category and feature limits.** `MAX_CATEGORIES_PER_FEATURE` applies to every categorical
 feature, one-hot or ordinal. If the user groups rare categories (keep the top N), N must be
@@ -60,7 +76,8 @@ hardcodes them. Redis uses `noeviction`, so a full broker fails loudly.
 **Sizing for the development machine.** Docker Desktop reports 8 CPUs and 10,429,353,984 bytes
 (about 9.7 GiB), as given by the owner. The default container limits (training 4g, ingest
 1536m, API 1g, plus database 1g, cache 256m and frontend 768m from CP2 to CP4) sum to about
-8.5 GiB and leave about 1.2 GiB of headroom. All of them stay configurable.
+8.5 GiB and leave about 1.2 GiB of headroom. All of them stay configurable. The default budgets
+use 62.5%, 66.7% and 25% of their limits.
 
 ## Consequences
 
@@ -75,6 +92,7 @@ rare-category grouping it was a conservative upper bound.
 
 ## Verification
 
-CP1 verifies the defaults, every integer limit's environment override, rejection of
-non-positive values, the cross-field rules, and the `.env.example` sync. The estimates and
-errors are verified in Phases 4 and 5.
+The CP1 tests cover: the defaults; every integer limit's environment override; rejection of
+non-positive values; the 80% memory rule at exactly 80%, just above it and at 100%; the other
+cross-field rules; the required `APP_ENV`; the secret rules; and the `.env.example` sync. The
+estimates and errors are verified in Phases 4 and 5.

@@ -40,7 +40,7 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "TID"]
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "mccarthy_ml"]
+known-first-party = ["mccarthy_api", "mccarthy_ml"]
 
 # ADR-0004: serialized models are loaded with skops only, so the pickle family is
 # banned in our code. A test proves that this rule fires.
@@ -55,7 +55,7 @@ known-first-party = ["app", "mccarthy_ml"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["backend/app", "ml_engine/src"]
+files = ["backend/mccarthy_api", "ml_engine/src"]
 mypy_path = ["backend", "ml_engine/src"]
 explicit_package_bases = true
 plugins = ["pydantic.mypy"]

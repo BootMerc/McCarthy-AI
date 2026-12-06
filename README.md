@@ -15,16 +15,16 @@ been verified.
 
 ```text
 .
-|-- backend/              FastAPI API and Celery workers (Python package `app`)
-|   |-- app/core/         settings and limits (errors and logging arrive in CP2)
+|-- backend/                FastAPI API and Celery workers (Python package `mccarthy_api`)
+|   |-- mccarthy_api/core/  settings and limits (errors and logging arrive in CP2)
 |   `-- tests/unit/
-|-- ml_engine/            pure-Python ML engine (package `mccarthy_ml`), no web-stack imports
+|-- ml_engine/              pure-Python ML engine (package `mccarthy_ml`), no web-stack imports
 |   |-- src/mccarthy_ml/
 |   `-- tests/
-|-- docs/adr/             architecture decision records, ADR-0001 to ADR-0014
-|-- .env.example          every configurable setting and its default
-|-- PROGRESS.md           completed work, evidence and next steps
-`-- pyproject.toml        uv workspace root and tool configuration
+|-- docs/adr/               architecture decision records, ADR-0001 to ADR-0014
+|-- .env.example            every configurable setting and its default
+|-- PROGRESS.md             completed work, evidence and next steps
+`-- pyproject.toml          uv workspace root and tool configuration
 ```
 
 ## Prerequisites (Windows, PowerShell)
@@ -45,11 +45,16 @@ uv run mypy
 uv run pytest -q
 ```
 
+The checks need no `.env` file: the tests supply every required setting themselves.
+
 ## Configuration
 
-Copy `.env.example` to `.env` and adjust it. Every limit is an environment variable
-([ADR-0009](docs/adr/0009-resource-limits-and-global-protection.md)). Invalid or inconsistent
-values stop the application at startup instead of failing later under load.
+Copy `.env.example` to `.env` and adjust it. `APP_ENV`, `DATABASE_URL` and `REDIS_URL` are
+required, and `.env.example` supplies development values for them. Every limit is an
+environment variable ([ADR-0009](docs/adr/0009-resource-limits-and-global-protection.md)).
+Settings are validated the first time they are loaded with `get_settings()`. From CP2 the API
+loads them at startup, so invalid or inconsistent values stop it before it serves requests.
+Sizes ending in `_MB` are mebibytes (MiB), and Docker memory strings use binary units.
 
 ## Documentation
 

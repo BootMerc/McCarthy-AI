@@ -2,6 +2,10 @@
 
 - Status: Accepted, with the owner's additional requirements recorded below
 - Implemented in: Phase 7
+- Implementation status: not implemented. CP1 contains only the settings this decision relies
+  on (`INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
+  `API_KEYS_MAX_PER_DEPLOYMENT`) and their validation. [PROGRESS.md](../../PROGRESS.md)
+  records when this changes.
 
 ## Context
 
@@ -24,11 +28,21 @@ slot within `INFERENCE_QUEUE_WAIT_MS` (default 250) receives `503` with `Retry-A
 and returns `413`. Unknown or missing fields return `422`. Strings are capped at
 `INFERENCE_MAX_STRING_LEN` (default 256). The MVP accepts a single record, not batches.
 
-**Timeouts.** There are three: queue wait (above), artifact load (`INFERENCE_LOAD_TIMEOUT_S`,
-default 10) and response deadline (`INFERENCE_TIMEOUT_S`, default 5, returns `504`). A running
-Python thread cannot be killed, so after a `504` the computation keeps its slot until it
-finishes. Slots are released on completion, never on timeout, so timed-out work cannot exceed
-the concurrency cap. Hard CPU cancellation needs a process boundary, which is the trigger for a
+**Timeouts.** A request passes through three phases, and each has its own deadline:
+- Queue wait (`INFERENCE_QUEUE_WAIT_MS`, default 250) expires with `503` and `Retry-After`.
+- Artifact load, on a cache miss only (`INFERENCE_LOAD_TIMEOUT_S`, default 10), expires with
+  `504` and the code `artifact_load_timeout`.
+- Prediction after a successful load (`INFERENCE_TIMEOUT_S`, default 5) expires with `504` and
+  the code `prediction_timeout`.
+
+The load deadline may exceed the prediction deadline. The longest a request can take is the
+queue wait plus the prediction on a cache hit (5.25 s with the defaults), and the queue wait
+plus the load plus the prediction on a miss (15.25 s). The settings expose both values as
+`inference_max_warm_request_seconds` and `inference_max_cold_request_seconds`. A running Python
+thread cannot be killed, so after a `504` the work keeps its slot until it finishes. Slots are
+released on completion, never on timeout, so timed-out work cannot exceed the concurrency cap.
+A load that times out keeps running, and later requests for the same artifact wait on that same
+single-flight load. Hard CPU cancellation needs a process boundary, which is the trigger for a
 separate inference service. That service is not part of the MVP.
 
 **Artifact cache.** An LRU cache keyed by model version and artifact SHA-256, bounded by entry
@@ -42,16 +56,30 @@ feature schema, never from a real data row. The MVP runs one API process, so bud
 process.
 
 **API keys.**
-- Format `mk_<prefix>_<secret>` with 256 random bits. Postgres stores the prefix and a keyed
-  SHA-256 hash (keyed with `SECRET_KEY`), never the secret.
+- Format `mk_<prefix>_<secret>` with 256 random bits. Postgres stores the prefix and an
+  HMAC-SHA-256 of the key, keyed with `API_KEY_PEPPER`. The stored value is never the secret
+  and is never keyed with `SECRET_KEY`.
 - The plaintext appears only in the create and rotate responses (`Cache-Control: no-store`) and
   is never stored or logged.
 - Revocation takes effect on the next request, because the MVP has no auth cache.
 - Rotation issues a successor, shows it once, and keeps the old key valid for
   `API_KEY_ROTATION_GRACE_HOURS` (default 24, 0 revokes immediately).
-  `API_KEYS_MAX_PER_DEPLOYMENT` defaults to 5.
+- `API_KEYS_MAX_PER_DEPLOYMENT` (default 5) counts active keys and keys still inside their
+  grace period. Revoked keys and keys past their grace period do not count. A rotation with a
+  grace period needs one free slot and returns `409` (`api_key_limit_reached`) when the
+  deployment is at the limit. A rotation with grace 0 replaces the old key at once and never
+  needs a free slot.
 - `deployment_api_keys` has `label`, `expires_at` and `rotated_from_id` columns. Key events go
   to the activity log without secrets.
+
+**Secret rotation.**
+- Changing `API_KEY_PEPPER` invalidates every API key. Only hashes are stored, and the MVP has
+  no window in which two peppers are accepted, so all keys must be re-issued when the pepper
+  has to change.
+- Changing `SECRET_KEY` only invalidates open CSRF tokens
+  ([ADR-0001](0001-browser-authentication-server-side-sessions.md)).
+- The two secrets must differ. Length and placeholder checks do not prove that a secret is
+  random.
 
 ## Consequences
 
@@ -61,6 +89,18 @@ process.
 
 ## Verification
 
-Phase 7 tests cover saturation (`503`), oversize (`413`), the deadline (`504`), cache eviction,
-immediate revocation, rotation with grace, and show-once behaviour. Settings validation of the
-limits is covered by the CP1 tests.
+Phase 7 tests cover saturation (`503`), oversize (`413`), the two deadlines (`504`, with the
+distinct codes `artifact_load_timeout` and `prediction_timeout`), cache eviction, immediate
+revocation, rotation with grace, rotation at the key limit (`409`), and show-once behaviour. For
+the key hashing, the deadline codes and the key limit, they must show that:
+- the stored value is the HMAC-SHA-256 of the key keyed with `API_KEY_PEPPER`, and never the
+  secret;
+- changing `API_KEY_PEPPER` invalidates every API key, and changing `SECRET_KEY` does not;
+- a slow artifact load returns `504` with `artifact_load_timeout`, and a slow prediction after a
+  successful load returns `504` with `prediction_timeout`;
+- a rotation with a grace period at `API_KEYS_MAX_PER_DEPLOYMENT` returns `409` with
+  `api_key_limit_reached`, keys inside their grace period count toward the limit, and a rotation
+  with grace 0 needs no free slot.
+
+The CP1 tests cover the settings behind these rules: positive deadlines, independent deadlines,
+the computed maximum durations and the separate rules for the two secrets.

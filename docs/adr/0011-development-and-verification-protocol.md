@@ -37,8 +37,10 @@ unless the command was actually run and its output was seen.
   existing project data. The CP5 stack smoke script runs its clean-start test in a separate
   Compose project with throwaway volumes and requires the project name to be typed before it
   removes anything.
-- **Environment facts.** Docker Desktop reports 8 CPUs and 10,429,353,984 bytes, as given by
-  the owner. The owner keeps WSL and Docker memory settings as they are.
+- **Environment facts.** After CP0 the owner raised the Docker memory. Docker Desktop now
+  reports 8 CPUs and 10,429,353,984 bytes (9,946 MiB, about 9.7 GiB), as given by the owner.
+  The assistant does not change WSL or Docker memory settings. The default container limits
+  are sized to fit ([ADR-0009](0009-resource-limits-and-global-protection.md)).
 
 ## Consequences
 

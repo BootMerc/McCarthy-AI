@@ -13,7 +13,8 @@ environment management.
 
 **Backend and ML**
 - Python 3.12 (`>=3.12,<3.13`, `.python-version` is `3.12`), managed with uv in a workspace
-  with a shared lockfile: `backend/` (package `app`), `ml_engine/` (package `mccarthy_ml`).
+  with a shared lockfile: `backend/` (package `mccarthy_api`) and `ml_engine/` (package
+  `mccarthy_ml`).
 - FastAPI, Pydantic 2 with pydantic-settings, synchronous SQLAlchemy 2.1 with psycopg 3,
   Alembic, Celery 5.7, Redis, PostgreSQL 18, uvicorn.
 - pandas 3, NumPy 2.5, scikit-learn 1.9, skops, python-calamine and pyarrow (added with the
@@ -29,8 +30,10 @@ environment management.
   correlation heatmap and box plots.
 - Vitest, Testing Library and MSW for unit tests, and Playwright for the end-to-end test.
 
-**Version policy.** Lockfiles (`uv.lock`, `package-lock.json`) are committed. Lower bounds in
-the project files record the versions the design was checked against.
+**Version policy.** Lockfiles (`uv.lock`, `package-lock.json`) are committed, and the lockfile
+is the actual pin. Lower bounds in the project files state the minimum supported versions. For
+runtime dependencies they equal the versions the design was checked against. Development tools
+(Ruff, mypy, pytest) have looser minimums, so only the lockfile fixes their versions.
 
 ## Consequences
 
