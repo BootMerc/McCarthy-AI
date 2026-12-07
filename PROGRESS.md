@@ -1,11 +1,16 @@
 # PROGRESS
 
 - Current phase: Phase 1, project foundation
-- Current checkpoint: CP1, repository baseline and toolchain. The corrections were verified in
-  the owner's run of 2026-12-04, except for the git-state criterion (see Known issues). The
-  documentation round of 2026-12-05 is written, and its affected commands are to be re-run by
-  the owner. CP1 awaits the owner's approval.
-- Last checkpoint reviewed: CP0 (approved by the owner)
+- Current checkpoint: CP1, repository baseline and toolchain: completed. The owner approved it,
+  committed it as `86d95e4` and pushed it to `origin/main` (see CP1 completion). CP2 has not
+  started.
+- CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
+  for the git-state criterion (see Known issues). The documentation round of 2026-12-05 was
+  written. The commit, the staging, the push, the clean tree and the checks after the round are
+  verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
+  review. The commit's file list, hash, branch and push also agree with the repository, read by
+  the assistant (see CP1 completion).
+- Last checkpoint reviewed: CP1 (approved by the owner), after CP0 (approved by the owner)
 
 ## Evidence states
 
@@ -22,13 +27,72 @@
 | Checkpoint | Scope | State |
 |---|---|---|
 | CP0 | Read-only preflight | reported: approved by the owner after their own run, output not shown to the assistant. Exception recorded: Docker memory, which the owner raised afterwards (see the facts table). |
+| CP1 | Repository baseline and toolchain | completed: approved by the owner, committed as `86d95e4` and pushed to `origin/main`. The commit and the push are verified from the terminal output of 2026-12-06 (ChatGPT project review) and agree with the repository, read by the assistant (see CP1 completion). The three rows below keep the evidence for its parts. |
 | CP1 baseline | Repository baseline and toolchain | reported: the owner ran the baseline checks on Windows and states that they passed (see below). Output not shown to the assistant. |
 | CP1 corrections | Package rename, settings changes, documentation corrections | verified: eight of the nine commands met their pass criteria in the owner's run of 2026-12-04, with the output seen (see Testing results). The ninth, `git status`, did not match its criterion (see Known issues). |
-| CP1 documentation round | Verification map, implementation-status wording, accepted design decisions | written on 2026-12-05. The affected commands are to be re-run by the owner (see the last section). |
+| CP1 documentation round | Verification map, implementation-status wording, accepted design decisions | written on 2026-12-05 and included in the CP1 commit. After it and before the commit, `git diff --stat` showed `11 files changed, 451 insertions(+), 102 deletions(-)`, and the affected commands (Ruff format, Ruff lint and `git diff --check`) passed: verified from the terminal output of 2026-12-06 (ChatGPT project review, see the last section). |
 | CP2 | Backend core and database | not run |
 | CP3 | Containers and workers | not run |
 | CP4 | Frontend skeleton | not run |
 | CP5 | CI, remaining docs and Phase 1 exit | not run |
+
+## CP1 completion
+
+The owner reported on 2026-12-06 that CP1 was approved, committed as `86d95e4` and pushed to
+GitHub. The evidence below is split by source, so that the terminal output of the ChatGPT
+project review, the assistant's own verification, the assistant's reads of the repository and
+what was not rerun stay apart.
+
+**Verified, from the terminal output of 2026-12-06.** The complete original PowerShell output
+was supplied and reviewed in the ChatGPT project review, and the owner reviewed it
+independently. The output is in that review, not in the assistant's conversation. Where the
+assistant could read the same fact from the repository, the entry says so.
+- Commit creation with hash `86d95e4` (agrees with the repository, see below).
+- Exactly 13 staged files, the 11 modified files and the two new `__init__.py` files (the
+  commit's change set in the repository is the same 13 paths, see below).
+- `git diff --cached --check` exited 0.
+- All 13 files listed by `git show --stat --oneline HEAD` (agrees with the repository).
+- `git status --short -uall` printed nothing after the commit.
+- The branch was `main` (agrees with `.git/HEAD`).
+- The push to `origin/main` succeeded and the branch status was synchronized (`main` and
+  `origin/main` hold the same hash in `.git`).
+- After the documentation round, `uv run ruff format --check .`, `uv run ruff check .` and
+  `git diff --check` passed.
+- Before the commit, after the documentation round, `git diff --stat` showed
+  `11 files changed, 451 insertions(+), 102 deletions(-)`. The 11 files match the 11 modified
+  files in the commit's trees (agrees with the repository); the line counts rest on the output.
+
+**Verified (assistant), from the owner's run of 2026-12-04.** The commands, exit statuses and
+output are in Testing results.
+
+**Read by the assistant from the repository on 2026-12-06.** The assistant read plain files in
+`.git` and decoded loose objects in its own sandbox. That is not a git command. GitHub was not
+queried.
+- `.git/HEAD` names the branch `main`, and `.git/refs/heads/main` holds
+  `86d95e4de79d58473e7c4f03237032bfbae89ee5`, which matches `86d95e4`.
+- The reflog entry of that commit carries the message "feat: establish backend configuration
+  and architecture boundaries" and is timed 2026-12-06 12:17:05 (UTC+2). The commit before it
+  is `8a3950d`, "architecture boundary for the ML engine" of 2026-11-28.
+- `.git/refs/remotes/origin/main` holds the same hash. The reflog of that ref records an
+  "update by push" at 12:18:55 that moved `origin/main` from `4fcd783` to `86d95e4`. According
+  to that reflog, the push therefore also published `8a3950d`, which had not been pushed before.
+- The commit object was decoded, and the SHA-1 of its content equals its name. Its tree is
+  `2a27350ce0d106a9929d7aeb18d67ac2eb0b254a`, its parent is `8a3950d`, and its message is
+  "feat: establish backend configuration and architecture boundaries".
+- The trees of the commit and of its parent were decoded, each with its SHA-1 checked against
+  its id. They differ in exactly 13 paths: 11 modified files and two added files,
+  `backend/mccarthy_api/__init__.py` and `backend/mccarthy_api/core/__init__.py`. These are the
+  13 expected files, with none missing and none extra.
+- `PROGRESS.md` in the commit is blob `64a7244af90d87a7caf583edf6a64c3d1e5f74b4`. That blob id
+  equals the Git hash of the file that this update is diffed against.
+- The real `.git/index` lists 34 tracked files. They are the same 34 paths as the directory
+  listing of 2026-12-06, which leaves out the ignored directories `.venv`, `.git`, the caches and
+  `node_modules`. So there are no untracked and no missing files. The index entry for
+  `PROGRESS.md` is the committed blob, so nothing is staged for that file.
+
+**Not rerun after the documentation-only changes.** `uv sync`, pytest, mypy and
+`uv lock --check`, because the round changed Markdown only. Their evidence is still the owner's
+run of 2026-12-04 (verified by the assistant). Nothing here claims that they were rerun.
 
 ## CP1 baseline checks run by the owner on Windows
 
@@ -161,10 +225,10 @@ before work on it starts.
 
 ## Current
 
-- Waiting for the owner's review of the final CP1 changes and approval of CP1. The assistant has
-  not staged or committed anything, and CP2 has not started.
-- Open item for the owner: decide when to add the two untracked `__init__.py` files and commit
-  the remaining changes (see Known issues).
+- CP1 is completed (see CP1 completion). Waiting for the owner's instruction to start CP2. CP2
+  has not started, and the assistant has not staged, committed or pushed anything.
+- Open item: this update to `PROGRESS.md` (CP1 completion, status and hash) is a
+  documentation-only change that stays uncommitted until the owner approves it.
 - Accepted by the owner on 2026-12-05 as design decisions, not as implemented functionality:
   `SECRET_KEY` is exclusively the CSRF HMAC key (ADR-0001, Phase 2); `API_KEY_PEPPER`
   independently keys the API-key HMAC hash (ADR-0002, Phase 7); the error codes
@@ -215,8 +279,12 @@ before work on it starts.
   `backend/mccarthy_api/core/__init__.py` and the stray file. In a later report the owner stated
   10 modified tracked files, the 2 untracked `__init__.py` files and no stray file (`reported`,
   output not shown). The documentation round of 2026-12-05 also modifies `docs/adr/README.md`,
-  so 11 modified files are expected. Until the `__init__.py` files, `.env.example` and the root
-  `pyproject.toml` are committed, HEAD is not the tree that the owner's checks ran on.
+  so 11 modified files were expected. Until the `__init__.py` files, `.env.example` and the
+  root `pyproject.toml` were committed, HEAD was not the tree that the owner's checks ran on.
+  The CP1 commit `86d95e4` holds exactly those 13 files (verified from the terminal output of
+  2026-12-06, and read by the assistant from the commit's trees), and
+  `git status --short -uall` printed nothing afterwards (verified from the same output), which
+  ends this state (see CP1 completion).
 - The owner's baseline results are `reported`. The raw output of the baseline run was never
   shown. The output of the corrections' run was shown on 2026-12-04.
 - `env_file=".env"` is relative to the working directory, and `extra="ignore"` silently
@@ -277,6 +345,10 @@ Owner's follow-up report, made after the run of 2026-12-04 and before the decisi
 The assistant's grep of the on-disk `settings.py`, `test_settings.py` and `.env.example` agrees.
 The only mentions of CSRF and HMAC are comments in `settings.py` (lines 65 to 68) and in
 `.env.example`, and `test_settings.py` mentions neither CSRF nor any of the three error codes.
+
+The commit, the staging, the push, the clean tree and the checks after the documentation round
+are verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT
+project review: see CP1 completion for the list and the sources.
 
 Facts provided by the owner
 
@@ -362,9 +434,14 @@ Pass criteria
 ## Commands to re-run after the documentation round of 2026-12-05
 
 Only Markdown files changed in this round (`PROGRESS.md`, `docs/adr/README.md`, ADR-0001 and
-ADR-0002), so these are the commands whose result can change. The tests, mypy and the lock
-check cover no Markdown and are unaffected. Their state is `not run` until the owner's output
-is seen.
+ADR-0002), so these are the commands whose result can change. `uv sync`, pytest, mypy and
+`uv lock --check` cover no Markdown and were not rerun, so their evidence is still the owner's
+run of 2026-12-04. `uv run ruff format --check .`, `uv run ruff check .` and `git diff --check`
+were run afterwards and passed: verified from the terminal output of 2026-12-06 (ChatGPT
+project review). Before the commit, `git diff --stat` showed
+`11 files changed, 451 insertions(+), 102 deletions(-)`: verified from the output supplied in
+the same review. The empty `git status --short -uall` after the commit is verified from it as
+well (see CP1 completion).
 
 ```powershell
 function Run { param([string]$c) Write-Host "`n> $c"; Invoke-Expression $c; Write-Host "exit=$LASTEXITCODE" }
