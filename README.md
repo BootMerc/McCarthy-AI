@@ -6,10 +6,10 @@ deploy it behind an inference API.
 
 ## Status
 
-Phase 1 (project foundation), checkpoint CP1: repository baseline and toolchain. There is no
-application code yet. FastAPI, the database, Docker and the frontend arrive in checkpoints CP2
-to CP4. [PROGRESS.md](PROGRESS.md) is the source of truth for what is written and what has
-been verified.
+Phase 1 (project foundation), checkpoint CP2: backend core and database. The FastAPI application,
+observability, synchronous database layer, Alembic baseline, and PostgreSQL/Redis Compose services
+are implemented. CP3 adds the backend image and workers; CP4 adds the frontend. [PROGRESS.md](PROGRESS.md)
+is the source of truth for what is written and what has been verified.
 
 ## Repository layout
 

@@ -1,0 +1,66 @@
+"""FastAPI application startup and settings injection."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+
+from fastapi import FastAPI
+
+from mccarthy_api import app as app_module
+from mccarthy_api.app import create_app
+from mccarthy_api.core.settings import Settings
+
+
+def make_settings() -> Settings:
+    """Build valid development settings without reading the local .env file."""
+    return Settings(
+        _env_file=None,
+        app_env="development",
+        database_url="postgresql+psycopg://mccarthy:mccarthy@localhost:5432/mccarthy",
+        redis_url="redis://localhost:6379/0",
+    )
+
+
+def run_lifespan(app: FastAPI, check: Callable[[], None]) -> None:
+    """Run the app lifespan once and execute a synchronous assertion while it is active."""
+
+    async def exercise() -> None:
+        async with app.router.lifespan_context(app):
+            check()
+
+    asyncio.run(exercise())
+
+
+def test_app_factory_exposes_stable_api_metadata() -> None:
+    app = create_app(settings=make_settings())
+
+    assert app.title == "McCarthy AI API"
+    assert app.version == "0.1.0"
+
+
+def test_startup_attaches_injected_settings() -> None:
+    settings = make_settings()
+    app = create_app(settings=settings)
+
+    run_lifespan(app, lambda: None)
+
+    assert app.state.settings is settings
+
+
+def test_startup_loads_process_settings_by_default(monkeypatch) -> None:
+    settings = make_settings()
+    calls = 0
+
+    def load_settings() -> Settings:
+        nonlocal calls
+        calls += 1
+        return settings
+
+    monkeypatch.setattr(app_module, "get_settings", load_settings)
+    app = create_app()
+
+    run_lifespan(app, lambda: None)
+
+    assert calls == 1
+    assert app.state.settings is settings

@@ -1,16 +1,18 @@
 # PROGRESS
 
 - Current phase: Phase 1, project foundation
-- Current checkpoint: CP1, repository baseline and toolchain: completed. The owner approved it,
-  committed it as `86d95e4` and pushed it to `origin/main` (see CP1 completion). CP2 has not
-  started.
+- Current checkpoint: CP2, backend core and database. Implementation and final repository-wide
+  verification are complete; the checkpoint is awaiting the owner's review/approval.
+- CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
+  update is `b0dd631` (see the CP1 completion evidence and handoff notes).
 - CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
   for the git-state criterion (see Known issues). The documentation round of 2026-12-05 was
   written. The commit, the staging, the push, the clean tree and the checks after the round are
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: CP1 (approved by the owner), after CP0 (approved by the owner)
+- Last checkpoint reviewed: CP1 (approved by the owner), after CP0 (approved by the owner).
+  CP2 implementation is awaiting final owner verification and review.
 
 ## Evidence states
 
@@ -31,7 +33,7 @@
 | CP1 baseline | Repository baseline and toolchain | reported: the owner ran the baseline checks on Windows and states that they passed (see below). Output not shown to the assistant. |
 | CP1 corrections | Package rename, settings changes, documentation corrections | verified: eight of the nine commands met their pass criteria in the owner's run of 2026-12-04, with the output seen (see Testing results). The ninth, `git status`, did not match its criterion (see Known issues). |
 | CP1 documentation round | Verification map, implementation-status wording, accepted design decisions | written on 2026-12-05 and included in the CP1 commit. After it and before the commit, `git diff --stat` showed `11 files changed, 451 insertions(+), 102 deletions(-)`, and the affected commands (Ruff format, Ruff lint and `git diff --check`) passed: verified from the terminal output of 2026-12-06 (ChatGPT project review, see the last section). |
-| CP2 | Backend core and database | not run |
+| CP2 | Backend core and database | verified; awaiting owner review/approval |
 | CP3 | Containers and workers | not run |
 | CP4 | Frontend skeleton | not run |
 | CP5 | CI, remaining docs and Phase 1 exit | not run |
@@ -183,7 +185,7 @@ no stray file.
 - ML engine: `pyproject.toml`, `src/mccarthy_ml/__init__.py`, `src/mccarthy_ml/py.typed`,
   `tests/test_boundary.py`
 - Documentation: `docs/adr/README.md` and ADR-0001 to ADR-0014
-- Not present yet: `backend/migrations/` (CP2)
+- At this 2026-12-05 snapshot, `backend/migrations/` was not present; CP2 has since added it.
 
 ## Documented versus implemented
 
@@ -211,24 +213,25 @@ before work on it starts.
 | skops artifact module and compatibility gate | ADR-0004 | Phase 5 | The compatibility gate (ADR-0004, rule 4) runs every catalog algorithm option, dense and sparse, across the full preprocessing grid. It asserts identical predictions after a round trip, that the allowlist equals the types needed, and that the negative cases are refused. |
 | Ban on `trusted=True` | ADR-0004 | a rule only, not mechanized | Not specified. No automated check exists, and the ADRs plan none. |
 | CI enforcement of the import ban | ADR-0004 | CP5 | CP5: the Ruff step of the CI workflow, seen passing in a CI run. The workflow is not written yet. |
-| Container-limit sum checked against Docker capacity | ADR-0009 | not enforced; only three of the six limits exist as settings until Compose (CP2 to CP4) | Not specified. The sum is a manual calculation in ADR-0009. |
-| Redis AOF and `noeviction` | ADR-0003, ADR-0009 | CP2 | Not specified. The CP2 plan must name the check, for example reading the Redis settings back from the running container. |
+| Container-limit sum checked against Docker capacity | ADR-0009 | not enforced; CP2 adds PostgreSQL and Redis Compose limits, and CP4 adds the frontend limit | No automatic aggregate-capacity check exists; compare the configured container limits with Docker capacity. |
+| Redis AOF and `noeviction` | ADR-0003, ADR-0009 | CP2 | `backend/tests/integration/test_services.py` reads `appendonly`, `maxmemory`, `maxmemory-policy` and `aof_enabled` from the live Redis service. Owner output: integration test passed. |
 | Visibility timeout, atomic claim, heartbeat | ADR-0003 | Phases 1, 3, 5 | ADR-0003 Verification: Phases 3 and 5 add ingest and training tests, including killing a worker mid-job. No separate check of the visibility timeout setting is specified. |
 | `/system/limits` | ADR-0009 | Phases 2 to 7 | Not specified. The decision implies a test that the endpoint returns the effective non-secret values and no secret. |
-| Error envelope | ADR-0009 (error bodies) | CP2 | Not specified. The CP2 plan must name the check. |
+| Error envelope | ADR-0009 (error bodies) | CP2 | Unit tests cover validation (`422`), HTTP (`404`) and unexpected (`500`) errors, including request-ID correlation and sensitive-detail redaction. Owner output: 12 app/observability tests passed. |
 | `matrix_format` | ADR-0005 | Phases 4, 5 | ADR-0005 Verification: Phase 4 tests cover the rejection rules, and Phase 5 adds the dense/sparse matrix to the artifact gate. |
 | Memory estimator | ADR-0009 | Phases 4, 5 | ADR-0009 Verification: the estimates are verified in Phases 4 and 5. Test files are not named. |
 | Limit errors (`too_many_categories`, `too_many_features`, `memory_estimate_exceeded`) | ADR-0009 | Phases 4, 5 | ADR-0009 Verification: the errors are verified in Phases 4 and 5. Test files are not named. |
 | Deadline errors (`504` with `artifact_load_timeout` or `prediction_timeout`) | ADR-0002 | Phase 7 | Phase 7 tests must show that a slow artifact load returns `504` with `artifact_load_timeout`, and that a slow prediction after a successful load returns `504` with `prediction_timeout`. |
 | Keys inside their grace period counting toward `API_KEYS_MAX_PER_DEPLOYMENT`, and `409` (`api_key_limit_reached`) | ADR-0002 | Phase 7 | Phase 7 tests must show that a rotation with a grace period at the limit returns `409` with `api_key_limit_reached`, that keys inside their grace period count toward the limit while revoked keys and keys past their grace period do not, and that a rotation with grace 0 replaces the key at once and needs no free slot. |
-| Alembic baseline in `backend/migrations/` | ADR-0013 | CP2 | Not specified. The CP2 plan must name the check. |
+| Alembic baseline in `backend/migrations/` | ADR-0013 | CP2 | `backend/tests/integration/test_services.py` applies `head` to real PostgreSQL, checks the Alembic revision and runs `alembic check` against `Base.metadata`; owner output: integration test passed. |
 
 ## Current
 
-- CP1 is completed (see CP1 completion). Waiting for the owner's instruction to start CP2. CP2
-  has not started, and the assistant has not staged, committed or pushed anything.
-- Open item: this update to `PROGRESS.md` (CP1 completion, status and hash) is a
-  documentation-only change that stays uncommitted until the owner approves it.
+- CP1 is completed (see CP1 completion). CP2 implementation and final verification are complete
+  in the live repository; the owner has verified its application, database, migration, Compose,
+  real-service behavior and final repository-wide checks. The checkpoint is awaiting owner
+  review/approval.
+- Nothing has been staged, committed or pushed. The existing untracked `HANDOFF.md` is preserved.
 - Accepted by the owner on 2026-12-05 as design decisions, not as implemented functionality:
   `SECRET_KEY` is exclusively the CSRF HMAC key (ADR-0001, Phase 2); `API_KEY_PEPPER`
   independently keys the API-key HMAC hash (ADR-0002, Phase 7); the error codes
@@ -240,10 +243,6 @@ before work on it starts.
 
 ## Remaining in Phase 1
 
-- CP2: FastAPI app factory, error envelope, request IDs, JSON logging, health endpoints,
-  database session, Alembic baseline in `backend/migrations/`, Compose with Postgres and Redis
-  (AOF, `noeviction`), and tests against real Postgres and Redis. The API loads the settings at
-  startup from CP2.
 - CP3: backend Dockerfile, Celery with the `ingest` and `training` queues, smoke tasks, the
   full Compose stack (migrate, api, worker-ingest, worker-train) and memory limits.
 - CP4: frontend skeleton (Vite, React, TypeScript 5.9, Tailwind, shadcn/ui), typed API client,
@@ -293,22 +292,43 @@ before work on it starts.
   `numpy.load(..., allow_pickle=True)`, `importlib` or `__import__`, or `torch.load`, and it is
   enforced only when `ruff check` runs (CI arrives in CP5). The `trusted=True` rule in ADR-0004
   is documented, not mechanized.
-- The sum of the container limits against Docker capacity is documented but not enforced. Only
-  three of the six limits exist as settings until Compose arrives.
+- The sum of the container limits against Docker capacity is documented but not enforced. Three
+  limits are settings, PostgreSQL and Redis limits are in Compose, and the frontend limit arrives
+  with CP4; no automatic aggregate-capacity check exists yet.
 - The boundary test checks imports only, not declared dependencies. mypy does not check the
   tests.
 - The reference image is optional and will be provided before frontend visual work.
 - The Filesystem connector was intermittent while CP1 and its corrections were written, so the
   work took several sessions. Only files confirmed by the connector are listed as written.
 
+## CP2 implementation and verification
+
+**Scope written.** CP2 adds the FastAPI app factory and startup settings validation, server-issued
+request IDs, safe error envelopes, JSON logging, liveness/readiness checks, synchronous SQLAlchemy
+engine and request-scoped sessions, an Alembic baseline, PostgreSQL and Redis Compose services,
+and real-service integration tests. No auth/session/CSRF, Celery workers, backend image, frontend,
+CI or scripts were added; those remain in their assigned phases/checkpoints.
+
+| Area | Implementation | Owner evidence |
+|---|---|---|
+| App, errors, request IDs, logging and health | `backend/mccarthy_api/app.py`, `core/observability.py`, `core/health.py` | 12 targeted tests passed; Ruff passed. |
+| Database and Alembic | `core/database.py`, `backend/migrations/` | Ruff, formatting, mypy, 198 unit tests and `alembic heads` passed; one `0001_initial` head. |
+| Compose configuration | `compose.yaml`, `.env.example` | `docker compose config --quiet` passed; services listed as `postgres` and `redis`; default test suite: 201 passed, 2 deselected. |
+| Live services | `backend/tests/integration/test_services.py` | Both containers reported healthy; PostgreSQL baseline and `alembic check` passed; Redis AOF, 192 MiB maxmemory, `noeviction` and temporary-key round trip passed. Integration tests: 2 passed in 393.59 s. |
+| Final repository-wide checks | Ruff, formatting, mypy, pytest, lock check, Compose config, Alembic heads, `git diff --check` | All passed in the owner's final run: 36 files formatted; 201 default tests passed, 2 integration tests deselected; 69 packages resolved; one `0001_initial` head; `git diff --check` clean. |
+
+The integration test run took 393.59 seconds as reported by pytest. No timing breakdown was
+captured, so the cause is not established. The tests are explicitly marked `integration`; normal
+`pytest` excludes them, while `pytest -m integration` runs them against the local services.
+
 ## Architectural decisions
 
 ADR-0001 to ADR-0014 are in `docs/adr/README.md`, all Accepted. Accepted does not mean
 implemented. CP1 puts these into practice: ADR-0004 (the pickle-family import ban), ADR-0009
-(settings, limits and `.env.example`), ADR-0011 (this file and its evidence states), ADR-0012
-(toolchain) and ADR-0013 (the workspace structure and the ML engine boundary test). The
-corrections edit ADR-0001, ADR-0002, ADR-0009, ADR-0011, ADR-0012 and ADR-0013 (see the change
-set), and the documentation round of 2026-12-05 edits ADR-0001, ADR-0002 and the ADR index.
+(settings and limits), ADR-0011 (this file and its evidence states), ADR-0012 (toolchain) and
+ADR-0013 (workspace and package boundaries). CP2 additionally implements the app, synchronous
+database/session and Alembic portions of ADR-0012/0013, and the Redis AOF/noeviction decision in
+ADR-0003/0009. No accepted ADR was changed in CP2.
 
 ## Testing results
 

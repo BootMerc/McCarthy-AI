@@ -28,7 +28,8 @@ mccarthy-ml = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "ml_engine/tests"]
-addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib -m 'not integration'"
+markers = ["integration: requires the local PostgreSQL and Redis Compose services"]
 
 [tool.ruff]
 line-length = 100
