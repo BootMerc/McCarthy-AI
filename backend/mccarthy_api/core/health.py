@@ -13,7 +13,9 @@ def check_dependencies(settings: Settings) -> dict[str, bool]:
     checks = {"postgres": False, "redis": False}
     try:
         with psycopg.connect(
-            settings.database_url.get_secret_value(),
+            settings.database_url.get_secret_value().replace(
+                "postgresql+psycopg://", "postgresql://", 1
+            ),
             connect_timeout=2,
         ) as connection:
             connection.execute("SELECT 1")

@@ -6,21 +6,26 @@ deploy it behind an inference API.
 
 ## Status
 
-Phase 1 (project foundation), checkpoint CP2: backend core and database. The FastAPI application,
-observability, synchronous database layer, Alembic baseline, and PostgreSQL/Redis Compose services
-are implemented. CP3 adds the backend image and workers; CP4 adds the frontend. [PROGRESS.md](PROGRESS.md)
-is the source of truth for what is written and what has been verified.
+Phase 1 (project foundation), checkpoint CP4: frontend skeleton. CP1, CP2 and CP3 are complete.
+CP3 adds one backend image for the API, migration command and two Celery workers, with separate
+`ingest` and `training` queues. CP3 passed technical verification and was approved by the owner on
+2026-12-14. CP4 adds the frontend. [PROGRESS.md](PROGRESS.md) is the source of truth for what is
+written and what has been verified.
 
 ## Repository layout
 
 ```text
 .
 |-- backend/                FastAPI API and Celery workers (Python package `mccarthy_api`)
-|   |-- mccarthy_api/core/  settings and limits (errors and logging arrive in CP2)
-|   `-- tests/unit/
+|   |-- Dockerfile          shared Linux image for API and workers
+|   |-- mccarthy_api/       API, core services and Celery tasks
+|   |-- migrations/         Alembic configuration and revisions
+|   `-- tests/              unit and service integration tests
 |-- ml_engine/              pure-Python ML engine (package `mccarthy_ml`), no web-stack imports
 |   |-- src/mccarthy_ml/
 |   `-- tests/
+|-- compose.yaml            PostgreSQL, Redis, migration, API and worker services
+|-- .dockerignore            excludes local secrets, environments and runtime data
 |-- docs/adr/               architecture decision records, ADR-0001 to ADR-0014
 |-- .env.example            every configurable setting and its default
 |-- PROGRESS.md             completed work, evidence and next steps
@@ -33,6 +38,7 @@ is the source of truth for what is written and what has been verified.
 - [uv](https://docs.astral.sh/uv/), which installs and manages Python 3.12 and the virtual
   environment
 - Docker Desktop (needed from CP2)
+- A local `.env` copied from `.env.example` (required by Compose)
 - Node.js 24 LTS (needed from CP4)
 
 ## Setup and checks
@@ -52,9 +58,23 @@ The checks need no `.env` file: the tests supply every required setting themselv
 Copy `.env.example` to `.env` and adjust it. `APP_ENV`, `DATABASE_URL` and `REDIS_URL` are
 required, and `.env.example` supplies development values for them. Every limit is an
 environment variable ([ADR-0009](docs/adr/0009-resource-limits-and-global-protection.md)).
-Settings are validated the first time they are loaded with `get_settings()`. From CP2 the API
-loads them at startup, so invalid or inconsistent values stop it before it serves requests.
+Settings are validated the first time they are loaded with `get_settings()`. The API and Celery
+workers load them at startup, so invalid or inconsistent values stop those processes from starting.
 Sizes ending in `_MB` are mebibytes (MiB), and Docker memory strings use binary units.
+
+Compose passes the `.env` settings to the backend containers and overrides the database and
+Redis URLs with the internal service names `postgres` and `redis`. The API is published only on
+`127.0.0.1:8000`; uploaded files and worker-visible data share the `storage_data` volume.
+
+## Run the backend stack
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+The migration service must complete successfully before the API and either worker start. The
+`worker-ingest` and `worker-train` services consume only their respective queues.
 
 ## Documentation
 

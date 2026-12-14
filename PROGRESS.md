@@ -1,8 +1,8 @@
 # PROGRESS
 
 - Current phase: Phase 1, project foundation
-- Current checkpoint: CP2, backend core and database. Implementation and final repository-wide
-  verification are complete; the checkpoint is awaiting the owner's review/approval.
+- Current checkpoint: CP4, frontend skeleton. CP3 (backend containers and workers) is complete,
+  technically verified and approved by the owner on 2026-12-14.
 - CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
   update is `b0dd631` (see the CP1 completion evidence and handoff notes).
 - CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
@@ -11,8 +11,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: CP1 (approved by the owner), after CP0 (approved by the owner).
-  CP2 implementation is awaiting final owner verification and review.
+- Last checkpoint reviewed: CP3 (approved by the owner on 2026-12-14), after CP2, CP1 and CP0.
 
 ## Evidence states
 
@@ -33,8 +32,8 @@
 | CP1 baseline | Repository baseline and toolchain | reported: the owner ran the baseline checks on Windows and states that they passed (see below). Output not shown to the assistant. |
 | CP1 corrections | Package rename, settings changes, documentation corrections | verified: eight of the nine commands met their pass criteria in the owner's run of 2026-12-04, with the output seen (see Testing results). The ninth, `git status`, did not match its criterion (see Known issues). |
 | CP1 documentation round | Verification map, implementation-status wording, accepted design decisions | written on 2026-12-05 and included in the CP1 commit. After it and before the commit, `git diff --stat` showed `11 files changed, 451 insertions(+), 102 deletions(-)`, and the affected commands (Ruff format, Ruff lint and `git diff --check`) passed: verified from the terminal output of 2026-12-06 (ChatGPT project review, see the last section). |
-| CP2 | Backend core and database | verified; awaiting owner review/approval |
-| CP3 | Containers and workers | not run |
+| CP2 | Backend core and database | completed: verified, approved, committed and pushed (`e1b1108`) |
+| CP3 | Containers and workers | completed: technically verified and approved by the owner on 2026-12-14 |
 | CP4 | Frontend skeleton | not run |
 | CP5 | CI, remaining docs and Phase 1 exit | not run |
 
@@ -227,11 +226,11 @@ before work on it starts.
 
 ## Current
 
-- CP1 is completed (see CP1 completion). CP2 implementation and final verification are complete
-  in the live repository; the owner has verified its application, database, migration, Compose,
-  real-service behavior and final repository-wide checks. The checkpoint is awaiting owner
-  review/approval.
-- Nothing has been staged, committed or pushed. The existing untracked `HANDOFF.md` is preserved.
+- CP1 and CP2 are completed. CP2 was approved, committed and pushed as `e1b1108`; its final
+  verification is recorded in the CP2 section below.
+- CP3 implementation and technical verification are complete. The owner approved the checkpoint
+  on 2026-12-14. The pre-existing untracked `HANDOFF.md` is preserved and excluded from the Docker
+  build context.
 - Accepted by the owner on 2026-12-05 as design decisions, not as implemented functionality:
   `SECRET_KEY` is exclusively the CSRF HMAC key (ADR-0001, Phase 2); `API_KEY_PEPPER`
   independently keys the API-key HMAC hash (ADR-0002, Phase 7); the error codes
@@ -243,8 +242,7 @@ before work on it starts.
 
 ## Remaining in Phase 1
 
-- CP3: backend Dockerfile, Celery with the `ingest` and `training` queues, smoke tasks, the
-  full Compose stack (migrate, api, worker-ingest, worker-train) and memory limits.
+- CP3: completed and approved by the owner on 2026-12-14 (see CP3 section).
 - CP4: frontend skeleton (Vite, React, TypeScript 5.9, Tailwind, shadcn/ui), typed API client,
   OpenAPI drift check and tests.
 - CP5: GitHub Actions CI, `scripts/verify.ps1` and `scripts/stack-smoke.ps1` (with the
@@ -320,6 +318,73 @@ CI or scripts were added; those remain in their assigned phases/checkpoints.
 The integration test run took 393.59 seconds as reported by pytest. No timing breakdown was
 captured, so the cause is not established. The tests are explicitly marked `integration`; normal
 `pytest` excludes them, while `pytest -m integration` runs them against the local services.
+
+## CP3 implementation and verification
+
+**Scope written.** CP3 adds a shared Python 3.12 Linux backend image, a Celery application with
+separate `ingest` and `training` queues, one smoke task per queue, and the Compose services
+`migrate`, `api`, `worker-ingest` and `worker-train`. The API and both workers use the same image;
+the workers consume only their assigned queue. A named `storage_data` volume is shared by the API
+and workers so files written by the API are visible to either worker. PostgreSQL and Redis
+persistence and configuration from CP2 are retained. No accepted ADR was changed.
+
+| Area | Implementation | Evidence state |
+|---|---|---|
+| Backend image | `backend/Dockerfile`, `.dockerignore`; Python 3.12 slim runtime, pinned uv build tool, non-root runtime user, installed workspace packages and Alembic files | `docker compose build` passed |
+| Celery configuration | `backend/mccarthy_api/celery_app.py`; Redis broker, no result backend, explicit queues/routes, late acknowledgement, worker-lost rejection, prefetch 1, hard time limit and visibility timeout above it | unit suite passed; both live workers started with their own queue, exchange and routing key |
+| Queue smoke tasks | `backend/mccarthy_api/tasks/smoke.py`; short-lived Redis acknowledgements without enabling Celery result storage | integration test passed: both workers consumed their routed smoke task |
+| Compose stack | `compose.yaml`; migration gate, API, dedicated workers, health checks, internal service URLs, shared storage and ADR-0009 memory limits | build and `docker compose up -d` passed; migration exited successfully; API, PostgreSQL, Redis and both workers reported healthy |
+| Tests | `backend/tests/unit/test_celery.py`, `backend/tests/integration/test_celery_workers.py` | default suite: 202 passed, 3 deselected; integration suite: 3 passed in 415.75 s |
+| Runtime readiness | `backend/mccarthy_api/core/health.py` | fixed psycopg DSN conversion; `/health/live` and `/health/ready` both returned success, with ready reporting `{"status":"ready"}` |
+| Documentation | `README.md`, this section | updated after verification; final diff and configuration checks recorded below |
+
+**Owner verification commands.** Run from `C:\Dev\mccarthy-ai` in PowerShell. The first group
+checks the source without changing Docker services:
+
+```powershell
+function Run { param([string]$c) Write-Host "`n> $c"; Invoke-Expression $c; Write-Host "exit=$LASTEXITCODE" }
+Run "uv run ruff check ."
+Run "uv run ruff format --check ."
+Run "uv run mypy"
+Run "uv run pytest -q"
+Run "uv lock --check"
+Run "git diff --check"
+Run "docker compose config --quiet"
+```
+
+If those pass, build and start the full stack. This keeps the existing named PostgreSQL and Redis
+volumes; do not use `docker compose down -v`:
+
+```powershell
+Run "docker compose build"
+Run "docker compose up -d"
+Run "docker compose ps"
+Run "docker compose logs --no-color migrate api worker-ingest worker-train"
+Run "curl.exe --fail --silent --show-error http://127.0.0.1:8000/health/live"
+Run "curl.exe --fail --silent --show-error http://127.0.0.1:8000/health/ready"
+Run "uv run pytest -q backend/tests/integration -m integration"
+```
+
+The integration suite checks PostgreSQL/Alembic and Redis as before, then confirms that both
+workers advertise only their assigned queues and execute one routed smoke task each. The smoke
+acknowledgements expire automatically after 60 seconds; the test also deletes its own keys.
+
+**Verification run (2026-12-14).** The first image build and startup attempt exposed two runtime
+configuration defects after the GHCR connection recovered: Celery was given queue-name strings
+instead of Kombu `Queue` objects, and the training queue inherited the ingest exchange/routing key.
+The API readiness check also passed a SQLAlchemy `postgresql+psycopg://` URL directly to
+`psycopg.connect`, which requires a `postgresql://` DSN. These defects were corrected: both queues
+now have explicit queue, exchange and routing-key definitions, and the readiness check converts
+the driver-qualified URL before connecting.
+
+After those fixes, Ruff lint passed, Ruff format reported 41 files already formatted, mypy passed
+for 11 source files, and the default test suite passed (202 passed, 3 deselected). The Docker image
+built; Compose started the stack; the migration service exited successfully; PostgreSQL, Redis,
+the API and both workers reported healthy. Worker logs showed `ingest` bound to the ingest exchange
+and `training` bound to the training exchange. `/health/live` returned `{"status":"live"}` and
+`/health/ready` returned `{"status":"ready"}`. The integration suite passed all 3 tests in
+415.75 seconds, including live worker queue inspection and execution of both routed smoke tasks.
+CP3 was approved by the owner on 2026-12-14 and is marked complete.
 
 ## Architectural decisions
 
