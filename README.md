@@ -55,9 +55,12 @@ The checks need no `.env` file: the tests supply every required setting themselv
 
 ## Configuration
 
-Copy `.env.example` to `.env` and adjust it. `APP_ENV`, `DATABASE_URL` and `REDIS_URL` are
-required, and `.env.example` supplies development values for them. Every limit is an
-environment variable ([ADR-0009](docs/adr/0009-resource-limits-and-global-protection.md)).
+Copy `.env.example` to `.env` and adjust it. Generate distinct values for `SECRET_KEY` and
+`API_KEY_PEPPER`, and a unique URL-safe value for `POSTGRES_PASSWORD`, using
+`uv run python -c "import secrets; print(secrets.token_urlsafe(32))"`. Put the PostgreSQL
+password in both `POSTGRES_PASSWORD` and `DATABASE_URL`. `APP_ENV`, `DATABASE_URL` and
+`REDIS_URL` are required. Never commit `.env` or paste its contents into issue reports.
+Every limit is an environment variable ([ADR-0009](docs/adr/0009-resource-limits-and-global-protection.md)).
 Settings are validated the first time they are loaded with `get_settings()`. The API and Celery
 workers load them at startup, so invalid or inconsistent values stop those processes from starting.
 Sizes ending in `_MB` are mebibytes (MiB), and Docker memory strings use binary units.
