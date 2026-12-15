@@ -6,11 +6,12 @@ deploy it behind an inference API.
 
 ## Status
 
-Phase 1 (project foundation), checkpoint CP4: frontend skeleton. CP1, CP2 and CP3 are complete.
+Phase 1 (project foundation), checkpoint CP4: frontend skeleton implemented, technically verified
+and approved by the owner on 2026-12-15. CP1, CP2 and CP3 are complete.
 CP3 adds one backend image for the API, migration command and two Celery workers, with separate
 `ingest` and `training` queues. CP3 passed technical verification and was approved by the owner on
-2026-12-14. CP4 adds the frontend. [PROGRESS.md](PROGRESS.md) is the source of truth for what is
-written and what has been verified.
+2026-12-14. CP4 adds the React frontend, generated API types and frontend checks. [PROGRESS.md](PROGRESS.md)
+is the source of truth for what is written and what has been verified.
 
 ## Repository layout
 
@@ -24,6 +25,7 @@ written and what has been verified.
 |-- ml_engine/              pure-Python ML engine (package `mccarthy_ml`), no web-stack imports
 |   |-- src/mccarthy_ml/
 |   `-- tests/
+|-- frontend/               React SPA (Vite, TypeScript, Tailwind, shadcn/ui)
 |-- compose.yaml            PostgreSQL, Redis, migration, API and worker services
 |-- .dockerignore            excludes local secrets, environments and runtime data
 |-- docs/adr/               architecture decision records, ADR-0001 to ADR-0014
@@ -78,6 +80,35 @@ docker compose ps
 
 The migration service must complete successfully before the API and either worker start. The
 `worker-ingest` and `worker-train` services consume only their respective queues.
+
+## Run the frontend
+
+With the backend stack running, open a second PowerShell window:
+
+```powershell
+Set-Location C:\Dev\mccarthy-ai\frontend
+npm ci
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies `/api` requests to the local FastAPI service at
+`http://127.0.0.1:8000`. The frontend uses React Router Data Mode, TanStack Query and a typed
+`openapi-fetch` client. Regenerate or check API types from the FastAPI app factory with:
+
+```powershell
+npm run api:types
+npm run api:types:check
+```
+
+Run frontend checks from `frontend/`:
+
+```powershell
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+```
 
 ## Documentation
 

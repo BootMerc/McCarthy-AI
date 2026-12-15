@@ -22,10 +22,14 @@ environment management.
 - Quality tools: Ruff (lint and format), mypy in strict mode with the Pydantic plugin, pytest.
 
 **Frontend (from CP4)**
-- Node 24 LTS (the minimum is 22.22), React 19, Vite 8, Tailwind 4 with shadcn/ui,
-  React Router 8 as a single-page app, TanStack Query 5.
-- TypeScript is pinned to 5.9. TypeScript 7 is outside the supported ranges of
-  typescript-eslint and openapi-typescript, as found while designing.
+- Node 24 LTS (the minimum is 22.22), React 19, Vite 8, Tailwind 4 with shadcn/ui (Radix
+  primitives), React Router 8 in Data Mode as a single-page app, and TanStack Query 5.
+- TypeScript is pinned to 5.9. Although TypeScript 6.0 is available, the selected
+  `openapi-typescript` 7.x generator declares a TypeScript `^5.x` peer range. The frontend keeps
+  the supported compiler/tooling combination rather than forcing an unsupported peer override.
+- The API client uses `openapi-typescript` to generate types from the FastAPI app factory's
+  OpenAPI document and `openapi-fetch` for typed requests. A drift check compares generated types
+  with the current backend source, without requiring a running API container.
 - Recharts for most charts. Plotly (the cartesian partial bundle, lazy-loaded) only for the
   correlation heatmap and box plots.
 - Vitest, Testing Library and MSW for unit tests, and Playwright for the end-to-end test.
@@ -44,5 +48,7 @@ runtime dependencies they equal the versions the design was checked against. Dev
 
 ## Verification
 
-CP1 resolves the workspace with `uv sync --all-packages` on the owner's machine and records the
-resolved versions from `uv.lock`.
+CP1 resolves the Python workspace with `uv sync --all-packages` on the owner's machine and records
+the resolved versions from `uv.lock`. CP4 pins frontend dependencies in
+`frontend/package-lock.json`, checks generated OpenAPI types against the FastAPI app-factory schema,
+and runs frontend typecheck, lint, unit tests and production build.

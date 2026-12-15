@@ -1,8 +1,9 @@
 # PROGRESS
 
 - Current phase: Phase 1, project foundation
-- Current checkpoint: CP4, frontend skeleton. CP3 (backend containers and workers) is complete,
-  technically verified and approved by the owner on 2026-12-14.
+- Current checkpoint: CP4, frontend skeleton implemented, technically verified and approved by the
+  owner on 2026-12-15. The owner confirmed the frontend is working with the running stack
+  (`reported`; raw runtime output was not provided). CP3 was approved on 2026-12-14.
 - CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
   update is `b0dd631` (see the CP1 completion evidence and handoff notes).
 - CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
@@ -34,7 +35,7 @@
 | CP1 documentation round | Verification map, implementation-status wording, accepted design decisions | written on 2026-12-05 and included in the CP1 commit. After it and before the commit, `git diff --stat` showed `11 files changed, 451 insertions(+), 102 deletions(-)`, and the affected commands (Ruff format, Ruff lint and `git diff --check`) passed: verified from the terminal output of 2026-12-06 (ChatGPT project review, see the last section). |
 | CP2 | Backend core and database | completed: verified, approved, committed and pushed (`e1b1108`) |
 | CP3 | Containers and workers | completed: technically verified and approved by the owner on 2026-12-14 |
-| CP4 | Frontend skeleton | not run |
+| CP4 | Frontend skeleton | completed: implemented, technically verified and owner-approved on 2026-12-15 |
 | CP5 | CI, remaining docs and Phase 1 exit | not run |
 
 ## CP1 completion
@@ -385,6 +386,45 @@ and `training` bound to the training exchange. `/health/live` returned `{"status
 `/health/ready` returned `{"status":"ready"}`. The integration suite passed all 3 tests in
 415.75 seconds, including live worker queue inspection and execution of both routed smoke tasks.
 CP3 was approved by the owner on 2026-12-14 and is marked complete.
+
+## CP4 implementation and verification
+
+**Scope implemented.** CP4 adds the Vite/React single-page frontend in `frontend/`, with Node 24,
+React 19, Vite 8, TypeScript 5.9, Tailwind 4 and shadcn/ui (Radix primitives). Navigation uses
+React Router 8 Data Mode; TanStack Query owns server-state fetching and polling. Recharts and
+Plotly are installed for later chart features; Plotly is not loaded into the initial application
+bundle. The generated API contract uses `openapi-typescript` and `openapi-fetch`.
+
+**Implementation.**
+
+| Area | Implementation | Evidence |
+|---|---|---|
+| Application shell | Responsive sidebar/mobile navigation, overview dashboard, route placeholders for datasets, experiments, models, deployments and settings, theme provider, favicon and page metadata | Vite production build and Playwright navigation test passed |
+| API client | `scripts/openapi-types.mjs` exports the FastAPI app-factory OpenAPI document, generates `frontend/src/lib/api/schema.d.ts`, and supports a non-mutating `--check` drift mode | `npm run api:types:check` passed |
+| Health schema | `HealthResponse` model gives the liveness/readiness success responses explicit `status: "live" | "ready"` types | Backend OpenAPI unit test and schema generation passed |
+| Data fetching | Shared TanStack Query client, typed `openapi-fetch` API client, readiness indicator with 30-second polling | Frontend unit tests passed |
+| UI foundation | Tailwind 4, shadcn/ui Radix components, Geist variable font and Lucide icons | Production build passed |
+| Test foundation | Vitest, Testing Library, MSW, Playwright Chromium and browser smoke test | 2 frontend unit tests and 1 browser test passed |
+| Dependencies | Exact frontend versions pinned in `package.json` and `package-lock.json`; jsdom 29.1 selected for Node 24.12 compatibility; generated Vite assets removed/ignored | `npm install` passed; production dependency audit reported 0 vulnerabilities |
+
+**Verification run (2026-12-15).** In `frontend/`, `npm run typecheck`, `npm run lint`, `npm test`
+(2 passed), `npm run api:types:check`, `npm run build`, `npm run format:check` and
+`npm audit --omit=dev` all passed. The production build transformed 2,368 modules and emitted a
+402.51 kB JavaScript entry bundle (129.02 kB gzip) plus 34.87 kB CSS (7.04 kB gzip). Plotly is
+not imported by the initial routes and therefore is not in that entry bundle. `npm run test:e2e`
+passed its Chromium test: the overview loaded and navigation to Datasets worked.
+
+Backend regression checks after the health-schema change also passed: `uv run pytest -q
+backend/tests/unit/test_app.py` (4 passed), targeted Ruff (`All checks passed!`) and `uv run mypy`
+(`Success: no issues found in 11 source files`).
+
+**Runtime verification.** During the automated browser-test run the Docker Desktop Linux engine
+was unavailable, so Vite logged an API-proxy connection refusal while the navigation test ran.
+After that run, the owner confirmed that the frontend is working with the running stack
+(`reported`; raw runtime output was not provided). No Docker services or volumes were stopped,
+removed or modified by this checkpoint.
+
+CP4 is implemented, its available automated checks passed, and the owner approved it on 2026-12-15.
 
 ## Architectural decisions
 

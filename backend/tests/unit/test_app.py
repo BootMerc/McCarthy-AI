@@ -39,6 +39,18 @@ def test_app_factory_exposes_stable_api_metadata() -> None:
     assert app.version == "0.1.0"
 
 
+def test_health_success_responses_are_explicit_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+    health_schema = schema["components"]["schemas"]["HealthResponse"]
+
+    assert health_schema["properties"]["status"]["enum"] == ["live", "ready"]
+    for path in ("/health/live", "/health/ready"):
+        success_schema = schema["paths"][path]["get"]["responses"]["200"]
+        assert success_schema["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/HealthResponse"
+        }
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
@@ -19,6 +21,12 @@ from mccarthy_api.core.observability import (
     request_id_context,
 )
 from mccarthy_api.core.settings import Settings, get_settings
+
+
+class HealthResponse(BaseModel):
+    """Typed success payload shared by the liveness and readiness endpoints."""
+
+    status: Literal["live", "ready"]
 
 
 def create_app(*, settings: Settings | None = None) -> FastAPI:
@@ -91,13 +99,13 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
             request_id=request_id,
         )
 
-    @application.get("/health/live", tags=["health"])
-    def health_live() -> dict[str, str]:
+    @application.get("/health/live", tags=["health"], response_model=HealthResponse)
+    def health_live() -> HealthResponse:
         """Report that the API process is running; do not contact backing services."""
-        return {"status": "live"}
+        return HealthResponse(status="live")
 
-    @application.get("/health/ready", tags=["health"], response_model=None)
-    def health_ready(request: Request) -> dict[str, str] | JSONResponse:
+    @application.get("/health/ready", tags=["health"], response_model=HealthResponse)
+    def health_ready(request: Request) -> HealthResponse | JSONResponse:
         """Report readiness only when both PostgreSQL and Redis respond."""
         dependency_checks = check_dependencies(request.app.state.settings)
         if not all(dependency_checks.values()):
@@ -111,6 +119,6 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
                 remedies=["Verify that PostgreSQL and Redis are running and reachable."],
                 request_id=request_id,
             )
-        return {"status": "ready"}
+        return HealthResponse(status="ready")
 
     return application
