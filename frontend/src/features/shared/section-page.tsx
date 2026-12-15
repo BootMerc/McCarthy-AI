@@ -11,10 +11,12 @@ export function SectionPage({ title, description }: SectionPageProps) {
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <h2 className="text-3xl font-semibold tracking-tight">{title}</h2>
-        <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-          {description}
-        </p>
+        <h2
+          title={description}
+          className="w-fit cursor-help text-3xl font-semibold tracking-tight decoration-dotted underline-offset-4 hover:underline"
+        >
+          {title}
+        </h2>
       </div>
       <Card className="shadow-none">
         <CardContent className="flex min-h-64 flex-col items-center justify-center px-6 text-center">

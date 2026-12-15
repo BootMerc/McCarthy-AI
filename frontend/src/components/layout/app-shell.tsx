@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react"
 import {
   Activity,
   Boxes,
+  ChevronLeft,
+  ChevronRight,
   Database,
   LayoutDashboard,
   Rocket,
@@ -12,32 +15,88 @@ import { NavLink, Outlet, useLocation } from "react-router"
 import { ApiStatus } from "@/components/layout/api-status"
 import { cn } from "@/lib/utils"
 
+const SIDEBAR_STORAGE_KEY = "mccarthy-sidebar-collapsed"
+
 const primaryNavigation = [
-  { label: "Overview", to: "/", icon: LayoutDashboard, end: true },
-  { label: "Datasets", to: "/datasets", icon: Database },
-  { label: "Experiments", to: "/experiments", icon: Workflow },
-  { label: "Models", to: "/models", icon: Boxes },
-  { label: "Deployments", to: "/deployments", icon: Rocket },
+  {
+    label: "Overview",
+    to: "/",
+    icon: LayoutDashboard,
+    end: true,
+    description: "Workspace activity and a summary of your ML projects.",
+  },
+  {
+    label: "Datasets",
+    to: "/datasets",
+    icon: Database,
+    description: "Upload, inspect and manage data used in your experiments.",
+  },
+  {
+    label: "Experiments",
+    to: "/experiments",
+    icon: Workflow,
+    description: "Configure preprocessing, train algorithms and compare runs.",
+  },
+  {
+    label: "Models",
+    to: "/models",
+    icon: Boxes,
+    description: "Review registered model versions and evaluation results.",
+  },
+  {
+    label: "Deployments",
+    to: "/deployments",
+    icon: Rocket,
+    description: "Manage model deployments and prediction endpoints.",
+  },
 ]
-const mobileNavigation = [
-  ...primaryNavigation,
-  { label: "Settings", to: "/settings", icon: Settings2 },
-]
+
+const settingsNavigation = {
+  label: "Settings",
+  to: "/settings",
+  icon: Settings2,
+  end: false,
+  description: "Manage workspace preferences and application settings.",
+}
 
 export function AppShell() {
   const location = useLocation()
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
+  )
   const currentPage =
-    primaryNavigation.find((item) => item.to === location.pathname)?.label ??
-    (location.pathname === "/settings" ? "Settings" : "Workspace")
+    [...primaryNavigation, settingsNavigation].find(
+      (item) => item.to === location.pathname
+    )?.label ?? "Workspace"
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isSidebarCollapsed))
+  }, [isSidebarCollapsed])
 
   return (
     <div className="min-h-svh bg-muted/30 text-foreground">
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r bg-sidebar text-sidebar-foreground lg:flex">
-        <div className="flex h-16 items-center gap-3 border-b px-5">
-          <div className="grid size-9 place-items-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-20 hidden flex-col border-r bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex",
+          isSidebarCollapsed ? "w-[4.5rem]" : "w-64"
+        )}
+      >
+        <div
+          className={cn(
+            "flex h-16 shrink-0 items-center border-b transition-[padding] duration-300 motion-reduce:transition-none",
+            isSidebarCollapsed ? "justify-center px-2" : "gap-3 px-5"
+          )}
+        >
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
             <Activity className="size-5" aria-hidden="true" />
           </div>
-          <div className="min-w-0">
+          <div
+            className={cn(
+              "min-w-0 overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 motion-reduce:transition-none",
+              isSidebarCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+            )}
+            aria-hidden={isSidebarCollapsed}
+          >
             <p className="truncate text-sm font-semibold tracking-tight">
               McCarthy AI
             </p>
@@ -46,48 +105,95 @@ export function AppShell() {
         </div>
 
         <nav
+          id="main-navigation"
           aria-label="Main navigation"
-          className="flex-1 space-y-1 px-3 py-5"
+          className={cn(
+            "flex-1 space-y-1 py-5",
+            isSidebarCollapsed ? "px-2" : "px-3"
+          )}
         >
-          <p className="mb-3 px-3 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+          <p
+            className={cn(
+              "mb-3 overflow-hidden px-3 text-[11px] font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase transition-opacity duration-200 motion-reduce:transition-none",
+              isSidebarCollapsed ? "h-0 opacity-0" : "opacity-100"
+            )}
+            aria-hidden={isSidebarCollapsed}
+          >
             Workspace
           </p>
-          {primaryNavigation.map(({ label, to, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                  isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
-                )
-              }
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
+          {primaryNavigation.map(
+            ({ label, to, icon: Icon, end, description }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                title={`${label} — ${description}`}
+                className={({ isActive }) =>
+                  cn(
+                    "flex h-10 items-center rounded-lg text-sm font-medium text-muted-foreground transition-[background-color,color,padding] duration-200 ease-out hover:bg-sidebar-accent hover:text-sidebar-accent-foreground motion-reduce:transition-none",
+                    isSidebarCollapsed ? "justify-center px-0" : "gap-3 px-3",
+                    isActive &&
+                      "bg-sidebar-accent text-sidebar-accent-foreground"
+                  )
+                }
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span
+                  className={cn(
+                    "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 motion-reduce:transition-none",
+                    isSidebarCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+                  )}
+                  aria-hidden={isSidebarCollapsed}
+                >
+                  {label}
+                </span>
+                {isSidebarCollapsed && <span className="sr-only">{label}</span>}
+              </NavLink>
+            )
+          )}
         </nav>
 
-        <div className="border-t p-3">
+        <div className="shrink-0 border-t p-3">
           <NavLink
-            to="/settings"
+            to={settingsNavigation.to}
+            title={`${settingsNavigation.label} — ${settingsNavigation.description}`}
             className={({ isActive }) =>
               cn(
-                "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                "flex h-10 items-center rounded-lg text-sm font-medium text-muted-foreground transition-[background-color,color,padding] duration-200 ease-out hover:bg-sidebar-accent hover:text-sidebar-accent-foreground motion-reduce:transition-none",
+                isSidebarCollapsed ? "justify-center px-0" : "gap-3 px-3",
                 isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
               )
             }
           >
-            <Settings2 className="size-4" aria-hidden="true" />
-            Settings
+            <Settings2 className="size-4 shrink-0" aria-hidden="true" />
+            <span
+              className={cn(
+                "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 motion-reduce:transition-none",
+                isSidebarCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+              )}
+              aria-hidden={isSidebarCollapsed}
+            >
+              Settings
+            </span>
+            {isSidebarCollapsed && <span className="sr-only">Settings</span>}
           </NavLink>
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-sidebar-accent/60 p-3">
-            <div className="grid size-8 place-items-center rounded-full bg-background text-xs font-semibold">
+          <div
+            className={cn(
+              "mt-3 flex items-center overflow-hidden rounded-lg bg-sidebar-accent/60 p-2 transition-[gap,padding] duration-200 motion-reduce:transition-none",
+              isSidebarCollapsed ? "justify-center" : "gap-3 p-3"
+            )}
+            title={isSidebarCollapsed ? "My workspace · Personal" : undefined}
+          >
+            <div className="grid size-8 shrink-0 place-items-center rounded-full bg-background text-xs font-semibold">
               MA
             </div>
-            <div className="min-w-0 flex-1">
+            <div
+              className={cn(
+                "min-w-0 overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 motion-reduce:transition-none",
+                isSidebarCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
+              )}
+              aria-hidden={isSidebarCollapsed}
+            >
               <p className="truncate text-xs font-medium">My workspace</p>
               <p className="text-[11px] text-muted-foreground">Personal</p>
             </div>
@@ -95,41 +201,86 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="lg:pl-64">
+      <div
+        className={cn(
+          "transition-[padding] duration-300 ease-in-out motion-reduce:transition-none",
+          isSidebarCollapsed ? "lg:pl-[4.5rem]" : "lg:pl-64"
+        )}
+      >
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b bg-background/90 px-5 backdrop-blur md:px-8">
-          <div>
-            <p className="text-xs text-muted-foreground">
-              McCarthy AI / Workspace
-            </p>
-            <h1 className="text-sm font-semibold">{currentPage}</h1>
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              aria-label={
+                isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+              }
+              aria-expanded={!isSidebarCollapsed}
+              aria-controls="main-navigation"
+              onClick={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
+              className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:inline-flex"
+              title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {isSidebarCollapsed ? (
+                <ChevronRight className="size-4" aria-hidden="true" />
+              ) : (
+                <ChevronLeft className="size-4" aria-hidden="true" />
+              )}
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">McCarthy AI</p>
+              <h1 className="truncate text-sm font-semibold">{currentPage}</h1>
+            </div>
           </div>
-          <ApiStatus />
+
+          <details className="relative shrink-0">
+            <summary
+              aria-label="System status"
+              title="System status"
+              className="grid size-9 cursor-pointer list-none place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+            >
+              <Activity className="size-4" aria-hidden="true" />
+            </summary>
+            <div className="absolute top-11 right-0 z-30 w-72 origin-top-right animate-in rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg duration-150 fade-in-0 zoom-in-95 motion-reduce:animate-none">
+              <p className="text-sm font-semibold">System status</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Live connection to the McCarthy AI backend.
+              </p>
+              <div className="mt-3">
+                <ApiStatus />
+              </div>
+            </div>
+          </details>
         </header>
 
         <nav
           aria-label="Mobile navigation"
           className="flex gap-1 overflow-x-auto border-b bg-background px-3 py-2 lg:hidden"
         >
-          {mobileNavigation.map(({ label, to, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                  isActive && "bg-muted text-foreground"
-                )
-              }
-            >
-              <Icon className="size-3.5" aria-hidden="true" />
-              {label}
-            </NavLink>
-          ))}
+          {[...primaryNavigation, settingsNavigation].map(
+            ({ label, to, icon: Icon, end, description }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                title={description}
+                className={({ isActive }) =>
+                  cn(
+                    "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                    isActive && "bg-muted text-foreground"
+                  )
+                }
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {label}
+              </NavLink>
+            )
+          )}
         </nav>
 
         <main className="mx-auto w-full max-w-7xl p-5 md:p-8">
-          <Outlet />
+          <div key={location.pathname} className="page-enter">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>
