@@ -45,10 +45,6 @@ export function DashboardPage() {
               Build something intelligent.
             </h2>
           </div>
-          <div className="inline-flex items-center gap-2 self-start rounded-full border bg-background px-3 py-1.5 text-xs text-muted-foreground sm:self-auto">
-            <span className="size-1.5 rounded-full bg-primary" />
-            Foundation workspace
-          </div>
         </div>
       </section>
 
@@ -57,7 +53,7 @@ export function DashboardPage() {
         className="grid gap-4 md:grid-cols-3"
       >
         {workspaceAreas.map(({ title, description, icon: Icon }) => (
-          <Card key={title} className="shadow-none">
+          <Card key={title}>
             <CardHeader className="flex flex-row items-start justify-between space-y-0">
               <div className="space-y-1">
                 <CardDescription title={description} className="cursor-help">
@@ -74,7 +70,7 @@ export function DashboardPage() {
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
-        <Card className="shadow-none">
+        <Card>
           <CardHeader>
             <CardTitle
               title="The workflow is designed to take you from raw data to a deployable model."
@@ -117,7 +113,7 @@ export function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="shadow-none">
+        <Card>
           <CardHeader>
             <CardTitle
               title="The application foundation is in place. Dataset and model workflows will be added in their implementation phases."

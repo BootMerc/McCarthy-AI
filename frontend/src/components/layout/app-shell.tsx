@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 import { NavLink, Outlet, useLocation } from "react-router"
 
+import { AmbientAscii } from "@/components/layout/ambient-ascii"
 import { ApiStatus } from "@/components/layout/api-status"
 import { cn } from "@/lib/utils"
 
@@ -74,7 +75,8 @@ export function AppShell() {
   }, [isSidebarCollapsed])
 
   return (
-    <div className="min-h-svh bg-muted/30 text-foreground">
+    <div className="relative isolate min-h-svh bg-muted/30 text-foreground">
+      <AmbientAscii />
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-20 hidden flex-col border-r bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex",
@@ -203,7 +205,7 @@ export function AppShell() {
 
       <div
         className={cn(
-          "transition-[padding] duration-300 ease-in-out motion-reduce:transition-none",
+          "relative z-10 transition-[padding] duration-300 ease-in-out motion-reduce:transition-none",
           isSidebarCollapsed ? "lg:pl-[4.5rem]" : "lg:pl-64"
         )}
       >

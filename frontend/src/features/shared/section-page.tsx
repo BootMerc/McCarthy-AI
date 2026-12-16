@@ -18,7 +18,7 @@ export function SectionPage({ title, description }: SectionPageProps) {
           {title}
         </h2>
       </div>
-      <Card className="shadow-none">
+      <Card>
         <CardContent className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
           <div className="grid size-12 place-items-center rounded-xl bg-muted text-muted-foreground">
             <Construction className="size-5" aria-hidden="true" />
