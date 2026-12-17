@@ -1,10 +1,11 @@
 # PROGRESS
 
-- Current phase: Phase 1, project foundation
-- Current checkpoint: CP5, Phase 1 exit work started on 2026-12-16. Implementation is in progress;
-  CP5 has not been reviewed or approved by the owner, and no hosted GitHub Actions run has yet
-  been observed. CP4 remains completed and owner-approved on 2026-12-15. The owner confirmed the
-  frontend is working with the running stack (`reported`; raw runtime output was not provided).
+- Current phase: Phase 2, product workflows (planning next)
+- Current checkpoint: Phase 1 is complete. CP5 was technically verified locally and by hosted
+  GitHub Actions, then approved by the owner on 2026-12-17. The CP5 implementation is pushed as
+  `134c677fb1b17c6d956daadf2df790874443f826`. Phase 2 implementation has not started.
+  CP4 was approved on 2026-12-15. The owner confirmed the frontend is working with the running
+  stack (`reported`; raw runtime output was not provided).
 - CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
   update is `b0dd631` (see the CP1 completion evidence and handoff notes).
 - CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
@@ -13,7 +14,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: CP4 (approved by the owner on 2026-12-15), after CP3, CP2, CP1 and CP0.
+- Last checkpoint reviewed: CP5 (approved by the owner on 2026-12-17), after CP4, CP3, CP2, CP1 and CP0.
 
 ## Evidence states
 
@@ -37,7 +38,7 @@
 | CP2 | Backend core and database | completed: verified, approved, committed and pushed (`e1b1108`) |
 | CP3 | Containers and workers | completed: technically verified and approved by the owner on 2026-12-14 |
 | CP4 | Frontend skeleton | completed: implemented, technically verified and owner-approved on 2026-12-15 |
-| CP5 | CI, local verification, isolated stack smoke, remaining docs and Phase 1 exit | in progress: implementation written; verification and owner review pending |
+| CP5 | CI, local verification, isolated stack smoke, remaining docs and Phase 1 exit | completed: local verification, isolated stack integration and hosted GitHub Actions passed; owner-approved 2026-12-17 |
 
 ## CP1 completion
 
@@ -228,6 +229,12 @@ before work on it starts.
 
 ## Current
 
+- Phase 1 is complete. CP5 passed the owner's local `scripts/verify.ps1` run, the isolated
+  Docker stack smoke test (3 integration tests), and hosted GitHub Actions run #1
+  (`49958244801`, all three jobs successful). The owner approved CP5 on 2026-12-17.
+- Phase 2 is the next phase. Planning must follow the accepted ADRs and define checkpoint scope,
+  dependencies, acceptance criteria and verification before implementation begins. No Phase 2
+  product workflow is implied to exist yet.
 - CP1 and CP2 are completed. CP2 was approved, committed and pushed as `e1b1108`; its final
   verification is recorded in the CP2 section below.
 - CP3 implementation and technical verification are complete. The owner approved the checkpoint
@@ -242,19 +249,20 @@ before work on it starts.
   in any ADR. The plan for the checkpoint or phase that implements each one must name its check
   before work on it starts.
 
-## Remaining in Phase 1
+## Phase 1 completion
 
 - CP3: completed and approved by the owner on 2026-12-14 (see CP3 section).
 - CP4: frontend skeleton (Vite, React, TypeScript 5.9, Tailwind, shadcn/ui), typed API client,
   OpenAPI drift check and tests.
-- CP5: GitHub Actions CI, `scripts/verify.ps1` and `scripts/stack-smoke.ps1` (with the
-  destructive-cleanup safeguards), `docs/architecture.md`, `docs/development_roadmap.md`,
-  `docs/security.md` and the Phase 1 exit checks.
+- CP5: completed and approved by the owner on 2026-12-17. GitHub Actions CI,
+  `scripts/verify.ps1`, `scripts/stack-smoke.ps1` (with destructive-cleanup safeguards),
+  `docs/architecture.md`, `docs/development_roadmap.md`, `docs/security.md` and Phase 1 exit
+  checks are implemented and verified (see CP5 evidence below).
 
 ## CP5 implementation and verification
 
-**Implementation written on 2026-12-16; verification is in progress.** The files added or updated
-for this checkpoint are:
+**Implementation written and pushed on 2026-12-16; CP5 approved on 2026-12-17.** The files added
+or updated for this checkpoint are:
 
 - `.github/workflows/ci.yml`: separate backend, frontend and Compose integration jobs. The
   backend job runs the locked Python workspace, Ruff format/lint (including the pickle-family
@@ -292,12 +300,14 @@ for this checkpoint are:
 | Isolated local stack integration | Disposable project `mccarthy-cp5-smoke-20261216-201224-d07257f0` built and started; PostgreSQL and Redis healthy, Alembic migration exited 0, API readiness passed, both workers healthy, and all 3 integration tests passed in 8.51 seconds | verified |
 | Disposable-resource cleanup | Exact project name was entered; all 6 containers, 3 project volumes, the network and the uniquely tagged image were removed. A subsequent Docker inventory check found no remaining resources with that project label; the normal `mccarthy-ai` volumes still exist | verified |
 | Normal Compose project after smoke test | Owner stopped the regular project before the smoke run. After cleanup, its containers remain stopped and its three named volumes (`postgres_data`, `redis_data`, `storage_data`) remain present | verified; data volumes preserved |
-| GitHub Actions hosted run | pending; requires the workflow to be pushed or manually triggered on GitHub | not run |
-| Phase 1 exit and CP5 approval | pending owner review | not run |
+| GitHub Actions hosted run #1 (`49958244801`, commit `134c677`) | Backend quality, frontend quality and Compose integration jobs all completed successfully | verified |
+| Owner local verification (2026-12-17) | `scripts/verify.ps1` exited 0; 203 Python tests, 2 frontend tests and 1 Playwright test passed; lint, formatting, type checks, OpenAPI drift, build and Compose config passed | verified from pasted terminal output |
+| Phase 1 exit and CP5 approval | Owner approved CP5 on 2026-12-17 after reviewing the verification results | completed |
 
 No production workflow, authentication, upload, model-training or inference feature is added by
-CP5. The checkpoint is not complete until the available local checks, isolated stack test, hosted
-CI evidence and owner review have been recorded. No files have been staged, committed or pushed.
+CP5. Phase 1 is complete as a foundation milestone, not as a complete or production-ready product.
+The CP5 implementation is pushed in commit `134c677`; this approval record is a local documentation
+update and has not been committed or pushed.
 
 ## Known issues and risks
 
