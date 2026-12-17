@@ -6,12 +6,11 @@ deploy it behind an inference API.
 
 ## Status
 
-Phase 1 (project foundation), checkpoint CP4: frontend skeleton implemented, technically verified
-and approved by the owner on 2026-12-15. CP1, CP2 and CP3 are complete.
-CP3 adds one backend image for the API, migration command and two Celery workers, with separate
-`ingest` and `training` queues. CP3 passed technical verification and was approved by the owner on
-2026-12-14. CP4 adds the React frontend, generated API types and frontend checks. [PROGRESS.md](PROGRESS.md)
-is the source of truth for what is written and what has been verified.
+Phase 1 (project foundation), checkpoint CP5 is in progress. CP1–CP4 are complete. CP5 adds CI,
+repeatable local verification, an isolated stack smoke test and architecture, roadmap and security
+documentation. A workflow definition is not verified until its hosted GitHub Actions run is seen.
+No Phase 2 product features are implied by this checkpoint. [PROGRESS.md](PROGRESS.md) is the
+source of truth for what is written and what has been verified.
 
 ## Repository layout
 
@@ -28,7 +27,10 @@ is the source of truth for what is written and what has been verified.
 |-- frontend/               React SPA (Vite, TypeScript, Tailwind, shadcn/ui)
 |-- compose.yaml            PostgreSQL, Redis, migration, API and worker services
 |-- .dockerignore            excludes local secrets, environments and runtime data
-|-- docs/adr/               architecture decision records, ADR-0001 to ADR-0014
+|-- .github/workflows/      GitHub Actions CI
+|-- scripts/                 local verification and isolated stack smoke checks
+|-- docs/                    architecture, roadmap, security and decision records
+|   `-- adr/                 architecture decision records, ADR-0001 to ADR-0014
 |-- .env.example            every configurable setting and its default
 |-- PROGRESS.md             completed work, evidence and next steps
 `-- pyproject.toml          uv workspace root and tool configuration
@@ -55,6 +57,16 @@ uv run pytest -q
 
 The checks need no `.env` file: the tests supply every required setting themselves.
 
+For the full local quality gate, first create `.env` as described below and install frontend
+dependencies with `npm ci` from `frontend/`. Then run from the repository root:
+
+```powershell
+.\scripts\verify.ps1
+```
+
+Use `-SkipE2E` to omit the Playwright browser test when Chromium is not installed. This script
+does not start or remove containers; it only validates the Compose configuration.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and adjust it. Generate distinct values for `SECRET_KEY` and
@@ -80,6 +92,18 @@ docker compose ps
 
 The migration service must complete successfully before the API and either worker start. The
 `worker-ingest` and `worker-train` services consume only their respective queues.
+
+To test migrations, API readiness and both real worker queues in a separate disposable project:
+
+```powershell
+.\scripts\stack-smoke.ps1
+```
+
+The smoke script requires Docker Compose 2.24.4 or newer and the local `.env`. It refuses to run
+while the regular Compose project is active, uses temporary loopback ports and reduced memory
+limits, and never targets the regular project's volumes. At the end, type the exact generated
+smoke project name to remove only that project's containers, network and volumes. Declining
+cleanup leaves the isolated stack running and prints the precise cleanup command.
 
 ## Run the frontend
 
@@ -112,6 +136,9 @@ npm run test:e2e
 
 ## Documentation
 
+- [docs/architecture.md](docs/architecture.md): current service and package architecture.
+- [docs/development_roadmap.md](docs/development_roadmap.md): phases, scope and acceptance gates.
+- [docs/security.md](docs/security.md): implemented controls, planned controls and production gaps.
 - [docs/adr/](docs/adr/README.md): the decisions behind the architecture.
 - [PROGRESS.md](PROGRESS.md): completed work, evidence and what comes next.
 

@@ -1,0 +1,131 @@
+# Development roadmap
+
+This roadmap follows the accepted decisions in [docs/adr/](adr/README.md). A phase is complete
+only when its implementation, acceptance checks and owner review are recorded in
+[PROGRESS.md](../PROGRESS.md). A planned feature or an accepted ADR is not a completed feature.
+
+## Phase 1 — Project foundation
+
+**Goal:** establish the repository, backend and ML package boundaries, local service stack,
+frontend shell, repeatable verification and project documentation before product workflows begin.
+
+| Checkpoint | Scope                                                                                                               | Current state                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| CP0        | Read-only environment and repository preflight                                                                      | Owner-reported and approved                |
+| CP1        | Python workspace, settings, resource validation, lint and package boundaries                                        | Complete                                   |
+| CP2        | FastAPI application, PostgreSQL, Redis, Alembic baseline and integration tests                                      | Complete                                   |
+| CP3        | Backend image, migration gate, separate Celery workers and queues                                                   | Complete                                   |
+| CP4        | React frontend shell, typed OpenAPI client, frontend test/build foundation                                          | Complete                                   |
+| CP5        | CI, local verification and isolated stack-smoke scripts, architecture/roadmap/security docs and Phase 1 exit checks | In progress; see evidence in `PROGRESS.md` |
+
+**Phase 1 exit gate:** Python and frontend lockfiles resolve without mutation; Ruff, mypy, pytest,
+frontend lint/type/unit/build/format checks and OpenAPI drift checks pass; the browser smoke test
+passes; Compose configuration is valid; a disposable stack proves migrations, API readiness and
+both worker queues; CI executes the same quality gates; the docs accurately separate implemented
+behavior from planned behavior. The owner reviews the evidence before Phase 2 starts.
+
+## Phase 2 — Accounts, sessions and core user settings
+
+Implement user accounts and password handling, login/logout, server-side sessions, revocation,
+session expiry, CSRF protection, login rate limits and the deliberately narrow account settings
+surface. The browser uses an opaque HttpOnly session cookie; unsafe requests require a
+session-bound CSRF token. Email verification and password reset remain outside the MVP.
+
+**Acceptance:** tests cover registration/login, invalid credentials, logout, session expiry and
+revocation, CSRF rejection and session binding, cross-user access, rate limiting, and the defined
+settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-sessions.md) and
+[ADR-0007](adr/0007-scope-readings.md).
+
+## Phase 3 — Dataset ingestion and lifecycle
+
+Add authenticated dataset upload and management, enforcing size and row/column limits while data
+is streamed. Parse CSV, XLSX and XLS on the ingest worker, preserve identifier text, profile the
+dataset, and write immutable raw uploads plus Parquet snapshots. Add the deletion-impact and
+confirmed-cascade flow with a retryable storage-deletion journal and reconciliation.
+
+**Acceptance:** unit and real-service tests cover accepted/rejected file types, limits, parsing,
+type inference, storage quota, worker failure/retry, persisted dataset state, deletion impact,
+stale confirmation and file cleanup. See [ADR-0003](adr/0003-ingest-and-training-workers.md) and
+[ADR-0008](adr/0008-deletion-by-confirmed-cascade.md).
+
+## Phase 4 — Exploration and experiment preparation
+
+Build dataset exploration and profiling visualizations, the experiment wizard, column selection,
+data cleaning, split configuration, algorithm-option compatibility metadata, leakage warnings,
+preprocessing preview and memory estimation. Fit preprocessing only on training data and support
+both dense and sparse matrices under the accepted compatibility policy.
+
+**Acceptance:** tests cover leakage prevention, missing values, categorical cardinality, unseen
+categories, stratification preconditions, the preprocessing contract, dense/sparse selection,
+memory limits and clear rejection of incompatible algorithm options. See
+[ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) and
+[ADR-0007](adr/0007-scope-readings.md).
+
+## Phase 5 — Training, monitoring and safe artifacts
+
+Implement the scikit-learn algorithm catalog (with optional XGBoost), asynchronous training,
+atomic job claims, stage/heartbeat updates, cancellation at defined boundaries, evaluation
+metrics and curves, incremental logs, and frontend polling. Save the estimator and preprocessing
+pipeline together with skops; verify the trust allowlist, manifest, library versions, hashes and
+round-trip predictions. The compatibility gate covers all supported catalog options and the
+preprocessing grid before a combination is offered.
+
+**Acceptance:** every catalog algorithm has a smoke test; workers route and execute jobs; worker
+loss and retries are tested; evaluation and log cursors are correct; the artifact compatibility
+gate passes positive and negative cases. See
+[ADR-0003](adr/0003-ingest-and-training-workers.md),
+[ADR-0004](adr/0004-artifact-format-skops.md),
+[ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) and
+[ADR-0006](adr/0006-live-updates-by-polling.md).
+
+## Phase 6 — Experiments, model registry and deletion
+
+Complete experiment history and comparisons, model registration, version metadata, downloadable
+model bundles and the confirmed-cascade deletion experience for experiments, models and versions.
+Ensure database state and storage cleanup remain consistent and auditable.
+
+**Acceptance:** tests cover ownership boundaries, comparison data, immutable version metadata,
+bundle contents and hashes, deletion impact, blockers, stale confirmation, cache invalidation and
+eventual file purge. See [ADR-0008](adr/0008-deletion-by-confirmed-cascade.md).
+
+## Phase 7 — Deployments and inference API
+
+Add deployment lifecycle and API-key creation, show-once responses, HMAC-SHA-256 key hashing with
+`API_KEY_PEPPER`, revocation and rotation. Serve one-record predictions in the API process with
+bounded concurrency, body/string-size checks, a bounded artifact cache and separate queue/load/
+prediction deadlines.
+
+**Acceptance:** tests cover key secrecy, HMAC derivation, rotation and grace-period capacity,
+revocation, request size, concurrency saturation, cache behavior, artifact-load timeout and
+prediction timeout with their distinct error codes. See
+[ADR-0002](adr/0002-inference-hosting-and-api-keys.md).
+
+## Phase 8 — Deferred framework decision
+
+Do not add PyTorch or Hugging Face dependencies as speculative infrastructure. At the Phase 8
+checkpoint, define the exact task types, input formats, model constraints and CPU/GPU requirements
+before deciding whether to add a tabular PyTorch MLP, Hugging Face text classification, both or
+neither. The scikit-learn + optional XGBoost MVP does not depend on this expansion.
+
+**Acceptance:** a new owner-approved ADR specifies the supported tasks and tests before any
+framework adapter or heavyweight dependency is implemented. See
+[ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md).
+
+## Phase 9 — End-to-end MVP acceptance and hardening
+
+Prove the full 16-step workflow against real services and the browser: account creation and login,
+dataset upload and exploration, target/preprocessing/algorithm selection, asynchronous training
+and monitoring, evaluation and comparison, model registration/download, deployment and prediction.
+Close operational gaps, verify resource limits and backup/recovery procedures, and review the
+security and deployment posture before calling the MVP ready.
+
+**Acceptance:** one automated end-to-end path covers the agreed workflow, negative cases and
+ownership boundaries. See [ADR-0014](adr/0014-mvp-scope.md). Passing Phase 1 or CI alone is not
+production readiness.
+
+## Change control
+
+The roadmap is constrained by the accepted ADRs and the MVP scope. New infrastructure, features
+outside the MVP, or changes to accepted security/data contracts require an explicit decision and
+an updated ADR before implementation. Checkpoints are completed one at a time; after each one,
+work stops for owner review.

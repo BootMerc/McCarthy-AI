@@ -1,9 +1,10 @@
 # PROGRESS
 
 - Current phase: Phase 1, project foundation
-- Current checkpoint: CP4, frontend skeleton implemented, technically verified and approved by the
-  owner on 2026-12-15. The owner confirmed the frontend is working with the running stack
-  (`reported`; raw runtime output was not provided). CP3 was approved on 2026-12-14.
+- Current checkpoint: CP5, Phase 1 exit work started on 2026-12-16. Implementation is in progress;
+  CP5 has not been reviewed or approved by the owner, and no hosted GitHub Actions run has yet
+  been observed. CP4 remains completed and owner-approved on 2026-12-15. The owner confirmed the
+  frontend is working with the running stack (`reported`; raw runtime output was not provided).
 - CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
   update is `b0dd631` (see the CP1 completion evidence and handoff notes).
 - CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
@@ -12,7 +13,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: CP3 (approved by the owner on 2026-12-14), after CP2, CP1 and CP0.
+- Last checkpoint reviewed: CP4 (approved by the owner on 2026-12-15), after CP3, CP2, CP1 and CP0.
 
 ## Evidence states
 
@@ -36,7 +37,7 @@
 | CP2 | Backend core and database | completed: verified, approved, committed and pushed (`e1b1108`) |
 | CP3 | Containers and workers | completed: technically verified and approved by the owner on 2026-12-14 |
 | CP4 | Frontend skeleton | completed: implemented, technically verified and owner-approved on 2026-12-15 |
-| CP5 | CI, remaining docs and Phase 1 exit | not run |
+| CP5 | CI, local verification, isolated stack smoke, remaining docs and Phase 1 exit | in progress: implementation written; verification and owner review pending |
 
 ## CP1 completion
 
@@ -212,7 +213,7 @@ before work on it starts.
 | API-key hashing: an HMAC-SHA-256 of the key keyed with `API_KEY_PEPPER`, never `SECRET_KEY` | ADR-0002 | Phase 7 | Phase 7 tests must show that the stored value is the pepper-keyed HMAC and never the secret, that changing the pepper invalidates every API key, and that changing `SECRET_KEY` does not. |
 | skops artifact module and compatibility gate | ADR-0004 | Phase 5 | The compatibility gate (ADR-0004, rule 4) runs every catalog algorithm option, dense and sparse, across the full preprocessing grid. It asserts identical predictions after a round trip, that the allowlist equals the types needed, and that the negative cases are refused. |
 | Ban on `trusted=True` | ADR-0004 | a rule only, not mechanized | Not specified. No automated check exists, and the ADRs plan none. |
-| CI enforcement of the import ban | ADR-0004 | CP5 | CP5: the Ruff step of the CI workflow, seen passing in a CI run. The workflow is not written yet. |
+| CI enforcement of the import ban | ADR-0004 | CP5 | `.github/workflows/ci.yml` runs `uv run ruff check .`; the hosted run must be observed before this control is marked verified. |
 | Container-limit sum checked against Docker capacity | ADR-0009 | not enforced; CP2 adds PostgreSQL and Redis Compose limits, and CP4 adds the frontend limit | No automatic aggregate-capacity check exists; compare the configured container limits with Docker capacity. |
 | Redis AOF and `noeviction` | ADR-0003, ADR-0009 | CP2 | `backend/tests/integration/test_services.py` reads `appendonly`, `maxmemory`, `maxmemory-policy` and `aof_enabled` from the live Redis service. Owner output: integration test passed. |
 | Visibility timeout, atomic claim, heartbeat | ADR-0003 | Phases 1, 3, 5 | ADR-0003 Verification: Phases 3 and 5 add ingest and training tests, including killing a worker mid-job. No separate check of the visibility timeout setting is specified. |
@@ -249,6 +250,54 @@ before work on it starts.
 - CP5: GitHub Actions CI, `scripts/verify.ps1` and `scripts/stack-smoke.ps1` (with the
   destructive-cleanup safeguards), `docs/architecture.md`, `docs/development_roadmap.md`,
   `docs/security.md` and the Phase 1 exit checks.
+
+## CP5 implementation and verification
+
+**Implementation written on 2026-12-16; verification is in progress.** The files added or updated
+for this checkpoint are:
+
+- `.github/workflows/ci.yml`: separate backend, frontend and Compose integration jobs. The
+  backend job runs the locked Python workspace, Ruff format/lint (including the pickle-family
+  import ban), mypy and unit tests. The frontend job runs format, lint, typecheck, OpenAPI drift,
+  workflow/documentation formatting, unit tests, production build and Playwright Chromium smoke.
+  The integration job starts a unique CI Compose project, runs the real
+  PostgreSQL/Redis/migration/worker tests and removes only that runner's disposable resources.
+- `scripts/verify.ps1`: the local PowerShell quality gate, including Prettier checks for the
+  workflow, README and three CP5 documents. It does not start or stop containers; its Compose
+  step is configuration validation only.
+- `scripts/stack-smoke.ps1`: an isolated local Compose test with unique project and image names,
+  dynamically assigned loopback ports, reduced container limits, migration/API checks and real
+  worker queue tests. It anchors commands to the repository root even when launched elsewhere,
+  and refuses to run while the regular Compose project is running. Cleanup requires typing the
+  exact generated project name; declining leaves the isolated stack intact.
+- `docs/architecture.md`, `docs/development_roadmap.md` and `docs/security.md`: current architecture,
+  phase acceptance plan, implemented controls, planned controls and production-readiness gaps.
+- `README.md`: CP5 status, script usage and documentation entry points.
+
+**Evidence observed during implementation.**
+
+| Check | Result | State |
+|---|---|---|
+| Repository preflight | `main` at `76161e6c8bd46f7ff9420884162f34508074c31f`, equal to `origin/main`; pre-existing `HANDOFF.md` left untouched | verified |
+| PowerShell parser | Windows PowerShell 5.1.26100.10248 parsed both scripts after the final edits with no syntax errors | verified |
+| Docker engine / Compose | Docker Engine `29.9.3`; Docker Compose `v5.7.1` | verified |
+| Existing Compose configuration | `docker compose --env-file .env -f compose.yaml config --quiet` exited 0 | verified |
+| Isolated Compose override | Unique project name, unique prefixed volumes, replacement loopback ports, reduced service limits and Redis 192 MiB/AOF/noeviction override passed `docker compose config --quiet`; no containers were created | verified |
+| Local full quality gate | `scripts/verify.ps1` exited 0: uv lock/sync, Ruff format/lint, mypy (11 source files), pytest (203 passed, 3 integration tests deselected), frontend Prettier, project workflow/documentation Prettier, ESLint, TypeScript, OpenAPI drift, Vitest (2 passed), production build, Playwright Chromium (1 passed), Compose config and `git diff --check` | verified |
+| Workflow/document formatting and relative links | Prettier checked `.github/workflows/ci.yml`, README and all three CP5 docs; all checked relative Markdown links in README, PROGRESS and the three new docs resolved | verified |
+| Integration test selection | `pytest --collect-only` with the CI selector found all 3 integration tests | verified; collection only, not service execution |
+| Smoke-script safety guard | Launched from outside the repository; it refused the running default project with exit 1. Before/after Docker container and volume inventories were identical | verified |
+| Regular Compose project | At the latest read-only inspection, `api`, `worker-ingest` and `worker-train` were running but unhealthy; `postgres` and `redis` were exited (255) | verified; smoke test correctly refuses to overlap the remaining running containers |
+| Isolated Compose override | The script's override passed `docker compose config --quiet`; all three volumes resolved under the unique throwaway project name, and the API/workers received the reduced memory limits. No containers were started | verified; configuration only |
+| Isolated local stack integration | Disposable project `mccarthy-cp5-smoke-20261216-201224-d07257f0` built and started; PostgreSQL and Redis healthy, Alembic migration exited 0, API readiness passed, both workers healthy, and all 3 integration tests passed in 8.51 seconds | verified |
+| Disposable-resource cleanup | Exact project name was entered; all 6 containers, 3 project volumes, the network and the uniquely tagged image were removed. A subsequent Docker inventory check found no remaining resources with that project label; the normal `mccarthy-ai` volumes still exist | verified |
+| Normal Compose project after smoke test | Owner stopped the regular project before the smoke run. After cleanup, its containers remain stopped and its three named volumes (`postgres_data`, `redis_data`, `storage_data`) remain present | verified; data volumes preserved |
+| GitHub Actions hosted run | pending; requires the workflow to be pushed or manually triggered on GitHub | not run |
+| Phase 1 exit and CP5 approval | pending owner review | not run |
+
+No production workflow, authentication, upload, model-training or inference feature is added by
+CP5. The checkpoint is not complete until the available local checks, isolated stack test, hosted
+CI evidence and owner review have been recorded. No files have been staged, committed or pushed.
 
 ## Known issues and risks
 
@@ -288,9 +337,9 @@ before work on it starts.
 - `env_file=".env"` is relative to the working directory, and `extra="ignore"` silently
   ignores typos in `.env`.
 - The import ban covers import statements only. It does not catch `pandas.read_pickle`,
-  `numpy.load(..., allow_pickle=True)`, `importlib` or `__import__`, or `torch.load`, and it is
-  enforced only when `ruff check` runs (CI arrives in CP5). The `trusted=True` rule in ADR-0004
-  is documented, not mechanized.
+  `numpy.load(..., allow_pickle=True)`, `importlib` or `__import__`, or `torch.load`. CP5 now wires
+  `ruff check .` into the CI workflow, but the hosted run is pending. The `trusted=True` rule in
+  ADR-0004 is documented, not mechanized.
 - The sum of the container limits against Docker capacity is documented but not enforced. Three
   limits are settings, PostgreSQL and Redis limits are in Compose, and the frontend limit arrives
   with CP4; no automatic aggregate-capacity check exists yet.
