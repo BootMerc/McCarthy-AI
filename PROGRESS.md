@@ -232,9 +232,10 @@ before work on it starts.
 - Phase 1 is complete. CP5 passed the owner's local `scripts/verify.ps1` run, the isolated
   Docker stack smoke test (3 integration tests), and hosted GitHub Actions run #1
   (`49958244801`, all three jobs successful). The owner approved CP5 on 2026-12-17.
-- Phase 2 is the next phase. Planning must follow the accepted ADRs and define checkpoint scope,
-  dependencies, acceptance criteria and verification before implementation begins. No Phase 2
-  product workflow is implied to exist yet.
+- Phase 2 is the next phase. The owner-approved authentication decisions and proposed internal
+  checkpoints are documented in `docs/phase-2-authentication-plan.md`; ADR-0001 and ADR-0007 were
+  amended to match. The owner approved P2-CP1 to begin on 2026-12-17; implementation has not
+  started. No Phase 2 product workflow is implied to exist yet.
 - CP1 and CP2 are completed. CP2 was approved, committed and pushed as `e1b1108`; its final
   verification is recorded in the CP2 section below.
 - CP3 implementation and technical verification are complete. The owner approved the checkpoint

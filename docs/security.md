@@ -22,14 +22,18 @@ verification state is tracked in [PROGRESS.md](../PROGRESS.md).
 ## Secret handling
 
 The committed `.env.example` contains development placeholders only. Create a private `.env` from
-it for local work. Use distinct, randomly generated values for `SECRET_KEY`, `API_KEY_PEPPER` and
-`POSTGRES_PASSWORD`; the database password in `DATABASE_URL` must match `POSTGRES_PASSWORD`.
+it for local work. Use distinct, randomly generated values for `SECRET_KEY`, `API_KEY_PEPPER`, the
+planned `AUTH_RATE_LIMIT_PEPPER` and `POSTGRES_PASSWORD`; the database password in `DATABASE_URL`
+must match `POSTGRES_PASSWORD`.
 The database password must be URL-safe or correctly URL-encoded in the connection URL.
 
 The intended secret roles are deliberately separate:
 
 - `SECRET_KEY` is reserved for the session-bound CSRF HMAC in Phase 2. It does not sign session
   cookies and does not hash API keys.
+- `AUTH_RATE_LIMIT_PEPPER` is planned for Phase 2 and will key HMAC pseudonyms for normalized
+  email identifiers in Redis rate-limit keys. It must not be reused for CSRF or API-key hashing.
+  Rotating it resets the email-keyed rate-limit history; it does not affect sessions or passwords.
 - `API_KEY_PEPPER` is reserved for the API-key HMAC-SHA-256 in Phase 7. Rotating it invalidates
   all existing API keys because plaintext keys are not retained.
 - PostgreSQL credentials authenticate the database service and are not application signing keys.
@@ -46,7 +50,9 @@ The accepted browser-authentication design uses opaque random session tokens in 
 server-side hashed session records, explicit CORS origins, session-bound CSRF tokens on every
 unsafe method, login rate limiting and server-side revocation. These are **planned**, not current
 features: there is no login/logout route, session table or CSRF middleware in the Phase 1 API.
-Do not expose the current health-only API as an authenticated product service.
+The approved values and proposed implementation checkpoints are recorded in the
+[Phase 2 authentication plan](phase-2-authentication-plan.md). Do not expose the current
+health-only API as an authenticated product service.
 
 The accepted deployment design uses a separate API-key mechanism for programmatic inference.
 Keys are to be shown once, stored only as an HMAC hash keyed by `API_KEY_PEPPER`, never logged, and

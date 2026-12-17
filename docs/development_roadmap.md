@@ -31,6 +31,18 @@ session expiry, CSRF protection, login rate limits and the deliberately narrow a
 surface. The browser uses an opaque HttpOnly session cookie; unsafe requests require a
 session-bound CSRF token. Email verification and password reset remain outside the MVP.
 
+| Checkpoint | Scope                                                               | Exit gate                                                                   |
+| ---------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| P2-CP1     | User/session persistence, migrations and validated configuration    | Real PostgreSQL migration and settings tests pass                           |
+| P2-CP2     | Password, session, CSRF and Redis throttling services               | Unit and real-Redis tests prove security invariants                         |
+| P2-CP3     | Authentication API, default-deny authorization and account settings | Real-service API tests prove privacy, session and ownership behavior        |
+| P2-CP4     | Registration/login UX, protected routes and account settings UI     | Frontend tests and browser flows pass                                       |
+| P2-CP5     | Full security integration and Phase 2 exit gate                     | Local verification, isolated stack smoke, hosted CI and owner approval pass |
+
+The detailed owner-approved decisions, exact defaults and checkpoint acceptance criteria are in
+the [Phase 2 authentication plan](phase-2-authentication-plan.md). Checkpoints are completed one
+at a time under ADR-0011; planning approval does not authorize implementation.
+
 **Acceptance:** tests cover registration/login, invalid credentials, logout, session expiry and
 revocation, CSRF rejection and session binding, cross-user access, rate limiting, and the defined
 settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-sessions.md) and
