@@ -234,8 +234,9 @@ before work on it starts.
   (`49958244801`, all three jobs successful). The owner approved CP5 on 2026-12-17.
 - Phase 2 is the next phase. The owner-approved authentication decisions and proposed internal
   checkpoints are documented in `docs/phase-2-authentication-plan.md`; ADR-0001 and ADR-0007 were
-  amended to match. The owner approved P2-CP1 to begin on 2026-12-17; implementation has not
-  started. No Phase 2 product workflow is implied to exist yet.
+  amended to match. The owner approved P2-CP1 to begin on 2026-12-17. P2-CP1 is written and
+  technically verified; owner review is pending. No Phase 2 authentication workflow is implied to
+  exist yet.
 - CP1 and CP2 are completed. CP2 was approved, committed and pushed as `e1b1108`; its final
   verification is recorded in the CP2 section below.
 - CP3 implementation and technical verification are complete. The owner approved the checkpoint
@@ -249,6 +250,47 @@ before work on it starts.
 - Verification gaps: the rows marked "Not specified" in the documented-only table have no check
   in any ADR. The plan for the checkpoint or phase that implements each one must name its check
   before work on it starts.
+
+## P2-CP1 implementation and verification
+
+**State (2026-12-18):** implementation written, technically verified, owner-reviewed and approved for commit. This checkpoint adds persistence and configuration only. Login, registration, password
+hashing, session middleware, CSRF enforcement, authorization dependencies and frontend auth remain
+unimplemented and are assigned to later Phase 2 checkpoints.
+
+**Implementation files**
+
+- `backend/mccarthy_api/accounts/models.py` and `backend/mccarthy_api/accounts/__init__.py`:
+  SQLAlchemy `User` and `UserSession` models. The schema enforces normalized unique emails,
+  trimmed 4–50 character display names, non-empty encoded password hashes, unique 32-byte session
+  token digests, anonymous-session ownership rules, expiry consistency and user-session cascading.
+  It stores no raw session token, password, IP address or user-agent.
+- `backend/migrations/versions/0002_accounts_sessions.py` and `backend/migrations/env.py`:
+  Alembic migration and model metadata registration. The migration is reversible; integration tests
+  exercise upgrade, downgrade and re-upgrade inside a uniquely named temporary PostgreSQL schema.
+- `backend/mccarthy_api/core/settings.py` and `.env.example`: 15-day absolute timeout, remembered
+  and anonymous session timeouts, 5-minute activity-write interval, login/registration rate-limit
+  settings, a distinct `AUTH_RATE_LIMIT_PEPPER`, and an empty-by-default trusted proxy CIDR list.
+- `backend/tests/unit/test_account_models.py`, `test_settings.py`, `test_migrations.py`,
+  `test_celery.py` and `backend/tests/integration/test_services.py`: model/schema, configuration,
+  migration-chain, isolated Celery settings and real-service migration lifecycle coverage.
+- Private `.env` (ignored by Git): changed the absolute timeout from 168 to 360 hours and added a
+  separately generated auth rate-limit pepper. Secret values were not displayed or added to Git.
+
+**Observed verification**
+
+| Check | Result | State |
+|---|---|---|
+| `scripts/verify.ps1` | Exit 0. Python 261 passed / 4 integration tests deselected; Ruff, Ruff format, mypy (13 source files), frontend Prettier, ESLint, TypeScript, OpenAPI drift, Vitest (2 passed), production build, Playwright Chromium (1 passed), Compose config and `git diff --check` passed. | verified |
+| Isolated `scripts/stack-smoke.ps1` | Project `mccarthy-cp5-smoke-20261217-060053-3d7c4609`: images built; PostgreSQL and Redis healthy; migration exited 0; API readiness passed; both Celery workers healthy; all 4 integration tests passed in 8.50 seconds. | verified |
+| Migration lifecycle | Against the isolated PostgreSQL service, upgrade to `head`, `alembic check`, downgrade to `0001_initial`, re-upgrade to `head` and a second `alembic check` all passed in a temporary schema that the test dropped. | verified |
+| PostgreSQL migration SQL | `uv run alembic -c backend/migrations/alembic.ini upgrade head --sql` exited 0 and emitted DDL for both tables, constraints, foreign key and active-session index. | verified |
+| Configuration load | Local settings loaded with 360 absolute hours, 21,600 remembered idle minutes, empty trusted-proxy list and a configured 48-byte auth pepper. Secret values were not printed. | verified |
+| Lockfile | `uv lock --check` resolved 69 packages; no dependency or lockfile change was required for CP1. | verified |
+| Private environment | `.env` remains ignored (`.gitignore` rule confirmed); its secret values were not staged. | verified |
+| Disposable stack cleanup | The isolated test stack was removed after exact resource-name and project-label verification. No normal project container or volume was stopped, removed or migrated. | removed and verified |
+
+P2-CP1 is approved for commit and push. `README.md` and the pre-existing untracked
+`HANDOFF.md` remain untouched.
 
 ## Phase 1 completion
 

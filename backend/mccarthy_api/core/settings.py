@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
+from ipaddress import ip_network
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -21,6 +22,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_SECRET_KEY = "change-me-in-production"
 DEFAULT_API_KEY_PEPPER = "change-me-too-in-production"
+DEFAULT_AUTH_RATE_LIMIT_PEPPER = "change-me-for-auth-rate-limits"
 MIN_PRODUCTION_SECRET_LENGTH = 32
 # A memory budget may use at most this share of its container limit. The remaining 20% is
 # headroom for the interpreter, loaded libraries and allocator overhead.
@@ -67,6 +69,9 @@ class Settings(BaseSettings):
     secret_key: SecretStr = SecretStr(DEFAULT_SECRET_KEY)
     # Keys the HMAC that hashes API keys (ADR-0002). Rotating it invalidates every API key.
     api_key_pepper: SecretStr = SecretStr(DEFAULT_API_KEY_PEPPER)
+    # HMAC key for pseudonymizing email identifiers in Redis auth rate-limit keys.
+    auth_rate_limit_pepper: SecretStr = SecretStr(DEFAULT_AUTH_RATE_LIMIT_PEPPER)
+    trusted_proxy_cidrs: Annotated[list[str], NoDecode] = Field(default_factory=list)
     cors_allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173"]
     )
@@ -82,8 +87,25 @@ class Settings(BaseSettings):
 
     # --- sessions (ADR-0001) ---
     session_idle_timeout_minutes: int = Field(default=480, gt=0)
-    session_absolute_timeout_hours: int = Field(default=168, gt=0)
+    session_remembered_idle_timeout_minutes: int = Field(default=21_600, gt=0)
+    session_absolute_timeout_hours: int = Field(default=360, gt=0)
+    anonymous_session_idle_timeout_minutes: int = Field(default=30, gt=0)
+    anonymous_session_absolute_timeout_minutes: int = Field(default=120, gt=0)
+    session_activity_write_interval_seconds: int = Field(default=300, gt=0)
     session_cookie_secure: bool = False
+
+    # --- authentication rate limits (ADR-0001, ADR-0009) ---
+    login_email_failure_limit: int = Field(default=5, gt=0)
+    login_email_window_minutes: int = Field(default=15, gt=0)
+    login_ip_failure_limit: int = Field(default=20, gt=0)
+    login_ip_window_minutes: int = Field(default=15, gt=0)
+    login_ip_cooldown_minutes: int = Field(default=15, gt=0)
+    login_progressive_backoff_base_seconds: int = Field(default=1, gt=0)
+    login_progressive_backoff_max_seconds: int = Field(default=30, gt=0)
+    registration_ip_attempt_limit: int = Field(default=5, gt=0)
+    registration_ip_window_minutes: int = Field(default=60, gt=0)
+    registration_email_attempt_limit: int = Field(default=3, gt=0)
+    registration_email_window_minutes: int = Field(default=60, gt=0)
 
     # --- dataset limits (ADR-0009) ---
     max_upload_mb: int = Field(default=50, gt=0)
@@ -141,6 +163,21 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
         return value
+
+    @field_validator("trusted_proxy_cidrs", mode="before")
+    @classmethod
+    def _parse_trusted_proxy_cidrs(cls, value: object) -> object:
+        """Parse and canonicalize the explicitly trusted proxy CIDR allowlist."""
+        if isinstance(value, str):
+            values = [part.strip() for part in value.split(",") if part.strip()]
+        elif isinstance(value, list):
+            values = value
+        else:
+            return value
+        try:
+            return [str(ip_network(str(part), strict=False)) for part in values]
+        except ValueError as exc:
+            raise ValueError("TRUSTED_PROXY_CIDRS must contain valid IPv4 or IPv6 CIDRs") from exc
 
     @field_validator("cors_allowed_origins")
     @classmethod
@@ -233,6 +270,24 @@ class Settings(BaseSettings):
             problems.append(
                 "SESSION_IDLE_TIMEOUT_MINUTES must not exceed SESSION_ABSOLUTE_TIMEOUT_HOURS"
             )
+        if self.session_remembered_idle_timeout_minutes > self.session_absolute_timeout_hours * 60:
+            problems.append(
+                "SESSION_REMEMBERED_IDLE_TIMEOUT_MINUTES must not exceed "
+                "SESSION_ABSOLUTE_TIMEOUT_HOURS"
+            )
+        if (
+            self.anonymous_session_idle_timeout_minutes
+            > self.anonymous_session_absolute_timeout_minutes
+        ):
+            problems.append(
+                "ANONYMOUS_SESSION_IDLE_TIMEOUT_MINUTES must not exceed "
+                "ANONYMOUS_SESSION_ABSOLUTE_TIMEOUT_MINUTES"
+            )
+        if self.login_progressive_backoff_base_seconds > self.login_progressive_backoff_max_seconds:
+            problems.append(
+                "LOGIN_PROGRESSIVE_BACKOFF_BASE_SECONDS must not exceed "
+                "LOGIN_PROGRESSIVE_BACKOFF_MAX_SECONDS"
+            )
         return problems
 
     def _secret_problems(self) -> list[str]:
@@ -240,12 +295,16 @@ class Settings(BaseSettings):
         problems: list[str] = []
         secret = self.secret_key.get_secret_value()
         pepper = self.api_key_pepper.get_secret_value()
-        if secret == pepper:
-            problems.append("SECRET_KEY and API_KEY_PEPPER must be different values")
+        auth_pepper = self.auth_rate_limit_pepper.get_secret_value()
+        if len({secret, pepper, auth_pepper}) != 3:
+            problems.append(
+                "SECRET_KEY, API_KEY_PEPPER and AUTH_RATE_LIMIT_PEPPER must be different values"
+            )
         if self.is_production:
             for name, value, placeholder in (
                 ("SECRET_KEY", secret, DEFAULT_SECRET_KEY),
                 ("API_KEY_PEPPER", pepper, DEFAULT_API_KEY_PEPPER),
+                ("AUTH_RATE_LIMIT_PEPPER", auth_pepper, DEFAULT_AUTH_RATE_LIMIT_PEPPER),
             ):
                 if value == placeholder or len(value) < MIN_PRODUCTION_SECRET_LENGTH:
                     problems.append(

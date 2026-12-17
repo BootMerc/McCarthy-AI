@@ -5,8 +5,9 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import Connection, engine_from_config, pool
 
+import mccarthy_api.accounts.models  # noqa: F401
 from mccarthy_api.core.database import Base
 from mccarthy_api.core.settings import get_settings
 
@@ -38,6 +39,17 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations through a short-lived synchronous SQLAlchemy connection."""
+    supplied_connection = config.attributes.get("connection")
+    if isinstance(supplied_connection, Connection):
+        context.configure(
+            connection=supplied_connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
     configuration = config.get_section(config.config_ini_section, {})
     configuration["sqlalchemy.url"] = database_url()
     connectable = engine_from_config(

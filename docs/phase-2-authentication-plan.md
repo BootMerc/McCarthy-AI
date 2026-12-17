@@ -1,6 +1,6 @@
 # Phase 2 — Authentication design and checkpoint plan
 
-- Status: design plan approved; P2-CP1 authorized to begin; no Phase 2 implementation has started.
+- Status: design plan approved; P2-CP1 implementation written, technically verified and approved for commit.
 - Owner-approved design decisions: 2026-12-17.
 - Governing records: [ADR-0001](adr/0001-browser-authentication-server-side-sessions.md),
   [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md)
@@ -222,27 +222,27 @@ verification means the application cannot prove the registrant owns the submitte
 else could register an address before its owner. The lack of password recovery means a forgotten
 password cannot be recovered through the MVP.
 
-## 3. Repository implications discovered during planning
+## 3. Repository baseline observed before P2-CP1 implementation
 
-The current repository is still at `7506835` on `main`, matching `origin/main`. The only working
-tree item is the pre-existing untracked `HANDOFF.md`; it is not part of this plan and must remain
-untouched.
+At the start of P2-CP1, the repository was at `7506835` on `main`, matching `origin/main`. The
+pre-existing untracked `HANDOFF.md` was preserved and remains outside the Phase 2 change set.
 
 Relevant current state:
 
-- `backend/migrations/versions/0001_initial.py` is an empty schema baseline. The first product
-  migration can add the account and session tables without modifying an existing product schema.
+- `backend/migrations/versions/0001_initial.py` was an empty schema baseline. P2-CP1 adds the
+  account and session tables in a new migration without modifying the baseline.
 - `backend/mccarthy_api/core/database.py` already exposes the shared SQLAlchemy `Base` and
   request-scoped synchronous PostgreSQL sessions.
 - `backend/mccarthy_api/app.py` is a small FastAPI application factory with health endpoints,
   centralized error handling and startup-managed database state. It currently has no product
   routers, auth middleware or authentication dependencies.
-- `backend/mccarthy_api/core/settings.py` already has `SECRET_KEY`, session idle timeout,
-  absolute timeout and secure-cookie configuration. The checked-in defaults are currently 480
-  idle minutes and 168 absolute hours (7 days); Phase 2 must change the absolute timeout to 360
-  hours (15 days), then add the remembered and anonymous session settings and rate-limit settings.
-- `docs/security.md` currently reserves `SECRET_KEY` for the CSRF HMAC and
-  `API_KEY_PEPPER` for Phase 7 API keys. Phase 2 adds the distinct `AUTH_RATE_LIMIT_PEPPER` role.
+- `backend/mccarthy_api/core/settings.py` already had `SECRET_KEY`, session idle timeout, absolute
+  timeout and secure-cookie configuration. The pre-CP1 defaults were 480 idle minutes and 168
+  absolute hours (7 days); P2-CP1 changes the absolute timeout to 360 hours (15 days) and adds
+  remembered/anonymous session settings, activity write interval, rate-limit settings and the
+  distinct `AUTH_RATE_LIMIT_PEPPER`.
+- `docs/security.md` reserves `SECRET_KEY` for the CSRF HMAC, `AUTH_RATE_LIMIT_PEPPER` for
+  pseudonymized Redis rate-limit keys and `API_KEY_PEPPER` for Phase 7 API keys.
 - The frontend has a React Router 8 route tree, TanStack Query and a typed OpenAPI client. All
   existing routes currently render under `AppShell`; Phase 2 must add public auth routes and
   protect the existing workspace routes.
@@ -253,9 +253,15 @@ Relevant current state:
 
 Checkpoints are internal to Phase 2 and are completed one at a time under ADR-0011. Each checkpoint
 ends with the owner reviewing the changed files and observed verification output before the next
-checkpoint starts. These are proposed scopes for approval; they do not indicate work already done.
+checkpoint starts. P2-CP1 has been implemented and technically verified; its owner review remains
+pending. P2-CP2 through P2-CP5 remain proposed and have not started.
 
 ### P2-CP1 — Identity, persistence and configuration
+
+**Implementation status (2026-12-17):** written; local unit, static and isolated real-service
+verification passed; owner review pending. The actual changed files and command output are recorded
+in `PROGRESS.md`. The isolated smoke-test project remains present pending the owner's cleanup
+confirmation; this does not affect the normal Compose project or its volumes.
 
 **Scope**
 

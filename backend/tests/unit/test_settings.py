@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from mccarthy_api.core.settings import (
     DEFAULT_API_KEY_PEPPER,
+    DEFAULT_AUTH_RATE_LIMIT_PEPPER,
     DEFAULT_SECRET_KEY,
     Settings,
     get_settings,
@@ -22,6 +23,7 @@ DATABASE_URL = "postgresql+psycopg://app_user:db-password-123@localhost:5432/app
 REDIS_URL = "redis://localhost:6379/0"
 STRONG_SECRET = "s" * 40
 STRONG_PEPPER = "p" * 40
+STRONG_AUTH_PEPPER = "a" * 40
 
 # Approved defaults (ADR-0009). Memory values are sized for a Docker VM of about 9.7 GiB.
 APPROVED_DEFAULTS: dict[str, Any] = {
@@ -47,7 +49,22 @@ APPROVED_DEFAULTS: dict[str, Any] = {
     "storage_min_free_mb": 1024,
     "user_storage_quota_mb": 2048,
     "session_idle_timeout_minutes": 480,
-    "session_absolute_timeout_hours": 168,
+    "session_remembered_idle_timeout_minutes": 21_600,
+    "session_absolute_timeout_hours": 360,
+    "anonymous_session_idle_timeout_minutes": 30,
+    "anonymous_session_absolute_timeout_minutes": 120,
+    "session_activity_write_interval_seconds": 300,
+    "login_email_failure_limit": 5,
+    "login_email_window_minutes": 15,
+    "login_ip_failure_limit": 20,
+    "login_ip_window_minutes": 15,
+    "login_ip_cooldown_minutes": 15,
+    "login_progressive_backoff_base_seconds": 1,
+    "login_progressive_backoff_max_seconds": 30,
+    "registration_ip_attempt_limit": 5,
+    "registration_ip_window_minutes": 60,
+    "registration_email_attempt_limit": 3,
+    "registration_email_window_minutes": 60,
     "inference_max_concurrency": 4,
     "inference_max_concurrency_per_deployment": 2,
     "inference_queue_wait_ms": 250,
@@ -108,6 +125,7 @@ def make_production(**overrides: Any) -> Settings:
         "app_env": "production",
         "secret_key": STRONG_SECRET,
         "api_key_pepper": STRONG_PEPPER,
+        "auth_rate_limit_pepper": STRONG_AUTH_PEPPER,
         "session_cookie_secure": True,
     }
     values.update(overrides)
@@ -135,6 +153,8 @@ def test_every_integer_limit_is_configurable_through_the_environment(
 ) -> None:
     set_required_environment(monkeypatch)
     monkeypatch.setenv(name.upper(), str(APPROVED_DEFAULTS[name] + 1))
+    if name == "session_remembered_idle_timeout_minutes":
+        monkeypatch.setenv("SESSION_ABSOLUTE_TIMEOUT_HOURS", "400")
     settings = Settings(_env_file=None)
     assert getattr(settings, name) == APPROVED_DEFAULTS[name] + 1
 
@@ -245,8 +265,20 @@ def test_the_default_budgets_leave_at_least_20_percent_headroom() -> None:
             "MAX_QUEUED_JOBS_PER_USER must not exceed",
         ),
         (
-            {"session_idle_timeout_minutes": 10_081},
+            {"session_idle_timeout_minutes": 21_601},
             "SESSION_IDLE_TIMEOUT_MINUTES must not exceed",
+        ),
+        (
+            {"session_remembered_idle_timeout_minutes": 21_601},
+            "SESSION_REMEMBERED_IDLE_TIMEOUT_MINUTES must not exceed",
+        ),
+        (
+            {"anonymous_session_idle_timeout_minutes": 121},
+            "ANONYMOUS_SESSION_IDLE_TIMEOUT_MINUTES must not exceed",
+        ),
+        (
+            {"login_progressive_backoff_base_seconds": 31},
+            "LOGIN_PROGRESSIVE_BACKOFF_BASE_SECONDS must not exceed",
         ),
     ],
 )
@@ -331,13 +363,14 @@ def test_non_production_environments_accept_the_placeholder_secrets(value: str) 
 
 
 def test_the_placeholders_are_different_values() -> None:
-    assert DEFAULT_SECRET_KEY != DEFAULT_API_KEY_PEPPER
+    assert len({DEFAULT_SECRET_KEY, DEFAULT_API_KEY_PEPPER, DEFAULT_AUTH_RATE_LIMIT_PEPPER}) == 3
 
 
 def test_development_accepts_the_placeholder_secrets() -> None:
     settings = make()
     assert settings.secret_key.get_secret_value() == DEFAULT_SECRET_KEY
     assert settings.api_key_pepper.get_secret_value() == DEFAULT_API_KEY_PEPPER
+    assert settings.auth_rate_limit_pepper.get_secret_value() == DEFAULT_AUTH_RATE_LIMIT_PEPPER
 
 
 def test_the_secret_key_and_the_pepper_must_differ() -> None:
@@ -350,6 +383,13 @@ def test_the_secret_key_and_the_pepper_must_differ_in_production_too() -> None:
         make_production(api_key_pepper=STRONG_SECRET)
 
 
+def test_auth_rate_limit_pepper_must_differ_from_both_other_secrets() -> None:
+    with pytest.raises(ValidationError, match="must be different values"):
+        make(secret_key=STRONG_SECRET, auth_rate_limit_pepper=STRONG_SECRET)
+    with pytest.raises(ValidationError, match="must be different values"):
+        make(api_key_pepper=STRONG_PEPPER, auth_rate_limit_pepper=STRONG_PEPPER)
+
+
 @pytest.mark.parametrize(
     ("field_name", "weak_value"),
     [
@@ -357,6 +397,8 @@ def test_the_secret_key_and_the_pepper_must_differ_in_production_too() -> None:
         ("secret_key", "too-short"),
         ("api_key_pepper", DEFAULT_API_KEY_PEPPER),
         ("api_key_pepper", "too-short"),
+        ("auth_rate_limit_pepper", DEFAULT_AUTH_RATE_LIMIT_PEPPER),
+        ("auth_rate_limit_pepper", "too-short"),
     ],
 )
 def test_production_rejects_a_placeholder_or_short_secret(field_name: str, weak_value: str) -> None:
@@ -375,7 +417,7 @@ def test_production_accepts_strong_distinct_secrets_and_secure_cookies() -> None
 
 def test_the_secret_checks_are_a_guard_rail_not_a_randomness_test() -> None:
     # Length and placeholder checks cannot prove cryptographic randomness (ADR-0009).
-    assert make_production(secret_key="a" * 40).is_production
+    assert make_production(secret_key="z" * 40).is_production
 
 
 # --- connection strings, CORS and logging -----------------------------------------------
@@ -413,6 +455,16 @@ def test_cors_wildcard_is_rejected() -> None:
         make(cors_allowed_origins="*")
 
 
+def test_trusted_proxy_cidrs_are_parsed_and_canonicalized() -> None:
+    settings = make(trusted_proxy_cidrs="127.0.0.1, 10.0.0.7/8, 2001:db8::1/64")
+    assert settings.trusted_proxy_cidrs == ["127.0.0.1/32", "10.0.0.0/8", "2001:db8::/64"]
+
+
+def test_invalid_trusted_proxy_cidr_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="TRUSTED_PROXY_CIDRS"):
+        make(trusted_proxy_cidrs="127.0.0.1,not-a-network")
+
+
 def test_log_level_is_case_insensitive() -> None:
     assert make(log_level="debug").log_level == "DEBUG"
 
@@ -421,9 +473,15 @@ def test_secrets_never_appear_in_the_text_form() -> None:
     settings = make(
         secret_key="s3cret-value-that-must-not-leak-0123456789",
         api_key_pepper="pepper-value-that-must-not-leak-0123456789",
+        auth_rate_limit_pepper="auth-pepper-that-must-not-leak-0123456789",
     )
     text = repr(settings) + str(settings)
-    for leaked in ("db-password-123", "s3cret-value", "pepper-value"):
+    for leaked in (
+        "db-password-123",
+        "s3cret-value",
+        "pepper-value",
+        "auth-pepper-that-must-not-leak",
+    ):
         assert leaked not in text
 
 

@@ -9,7 +9,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from redis import Redis
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from mccarthy_api.core.database import create_database_engine
 from mccarthy_api.core.settings import get_settings
@@ -18,11 +18,11 @@ pytestmark = pytest.mark.integration
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_CONFIG = REPOSITORY_ROOT / "backend" / "migrations" / "alembic.ini"
-INITIAL_REVISION = "0001_initial"
+ACCOUNTS_REVISION = "0002_accounts_sessions"
 
 
-def test_postgres_connectivity_and_alembic_baseline() -> None:
-    """Connect to PostgreSQL, apply the baseline and compare schema metadata."""
+def test_postgres_connectivity_and_account_migration() -> None:
+    """Connect to PostgreSQL, apply account/session migrations and compare schema metadata."""
     settings = get_settings()
     engine = create_database_engine(settings)
     try:
@@ -35,7 +35,44 @@ def test_postgres_connectivity_and_alembic_baseline() -> None:
 
         with engine.connect() as connection:
             current_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert current_revision == INITIAL_REVISION
+        assert current_revision == ACCOUNTS_REVISION
+
+        with engine.connect() as connection:
+            tables = set(connection.dialect.get_table_names(connection))
+        assert {"users", "user_sessions", "alembic_version"} <= tables
+    finally:
+        engine.dispose()
+
+
+def test_account_migration_can_upgrade_downgrade_and_upgrade_in_temporary_schema() -> None:
+    """Exercise the migration lifecycle without changing the database's public schema."""
+    settings = get_settings()
+    engine = create_database_engine(settings)
+    schema_name = f"p2cp1_{uuid4().hex}"
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
+            try:
+                connection.execute(text(f'SET LOCAL search_path TO "{schema_name}"'))
+                config = Config(str(ALEMBIC_CONFIG))
+                config.attributes["connection"] = connection
+
+                command.upgrade(config, "head")
+                command.check(config)
+                tables = set(inspect(connection).get_table_names(schema=schema_name))
+                assert {"users", "user_sessions", "alembic_version"} <= tables
+
+                command.downgrade(config, "0001_initial")
+                tables = set(inspect(connection).get_table_names(schema=schema_name))
+                assert "users" not in tables
+                assert "user_sessions" not in tables
+
+                command.upgrade(config, "head")
+                command.check(config)
+                tables = set(inspect(connection).get_table_names(schema=schema_name))
+                assert {"users", "user_sessions", "alembic_version"} <= tables
+            finally:
+                connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))
     finally:
         engine.dispose()
 

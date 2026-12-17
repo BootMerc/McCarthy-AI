@@ -8,6 +8,7 @@ from mccarthy_api.core.settings import Settings, get_settings
 def test_celery_configures_isolated_queues_and_safe_delivery(monkeypatch) -> None:
     """The broker has no result backend and uses the approved delivery settings."""
     monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("SESSION_ABSOLUTE_TIMEOUT_HOURS", "360")
     monkeypatch.setenv(
         "DATABASE_URL", "postgresql+psycopg://mccarthy:mccarthy@localhost:5432/mccarthy"
     )
