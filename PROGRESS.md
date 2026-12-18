@@ -1,9 +1,11 @@
 # PROGRESS
 
-- Current phase: Phase 2, product workflows (planning next)
-- Current checkpoint: Phase 1 is complete. CP5 was technically verified locally and by hosted
+- Current phase: Phase 2, authentication implementation
+- Current checkpoint: P2-CP1 is complete, committed and pushed as `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`.
+  P2-CP2 (password, session, CSRF and throttling services) is technically complete and awaiting owner review. Phase 1 is complete.
+  CP5 was technically verified locally and by hosted
   GitHub Actions, then approved by the owner on 2026-12-17. The CP5 implementation is pushed as
-  `134c677fb1b17c6d956daadf2df790874443f826`. Phase 2 implementation has not started.
+  `134c677fb1b17c6d956daadf2df790874443f826`.
   CP4 was approved on 2026-12-15. The owner confirmed the frontend is working with the running
   stack (`reported`; raw runtime output was not provided).
 - CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
@@ -14,31 +16,31 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: CP5 (approved by the owner on 2026-12-17), after CP4, CP3, CP2, CP1 and CP0.
+- Last checkpoint reviewed: P2-CP1 (approved, committed and pushed on 2026-12-18), after Phase 1 CP5.
 
 ## Evidence states
 
-| State | Meaning |
-|---|---|
-| written | The file exists. No command has been run for it. |
-| verified | The command, its exit status and its output were seen. |
-| failed | The output was seen and did not pass. |
+| State    | Meaning                                                                     |
+| -------- | --------------------------------------------------------------------------- |
+| written  | The file exists. No command has been run for it.                            |
+| verified | The command, its exit status and its output were seen.                      |
+| failed   | The output was seen and did not pass.                                       |
 | reported | The owner states that it passed. The output was not shown to the assistant. |
-| not run | Nothing has been done yet. |
+| not run  | Nothing has been done yet.                                                  |
 
 ## Phase 1 checkpoints
 
-| Checkpoint | Scope | State |
-|---|---|---|
-| CP0 | Read-only preflight | reported: approved by the owner after their own run, output not shown to the assistant. Exception recorded: Docker memory, which the owner raised afterwards (see the facts table). |
-| CP1 | Repository baseline and toolchain | completed: approved by the owner, committed as `86d95e4` and pushed to `origin/main`. The commit and the push are verified from the terminal output of 2026-12-06 (ChatGPT project review) and agree with the repository, read by the assistant (see CP1 completion). The three rows below keep the evidence for its parts. |
-| CP1 baseline | Repository baseline and toolchain | reported: the owner ran the baseline checks on Windows and states that they passed (see below). Output not shown to the assistant. |
-| CP1 corrections | Package rename, settings changes, documentation corrections | verified: eight of the nine commands met their pass criteria in the owner's run of 2026-12-04, with the output seen (see Testing results). The ninth, `git status`, did not match its criterion (see Known issues). |
-| CP1 documentation round | Verification map, implementation-status wording, accepted design decisions | written on 2026-12-05 and included in the CP1 commit. After it and before the commit, `git diff --stat` showed `11 files changed, 451 insertions(+), 102 deletions(-)`, and the affected commands (Ruff format, Ruff lint and `git diff --check`) passed: verified from the terminal output of 2026-12-06 (ChatGPT project review, see the last section). |
-| CP2 | Backend core and database | completed: verified, approved, committed and pushed (`e1b1108`) |
-| CP3 | Containers and workers | completed: technically verified and approved by the owner on 2026-12-14 |
-| CP4 | Frontend skeleton | completed: implemented, technically verified and owner-approved on 2026-12-15 |
-| CP5 | CI, local verification, isolated stack smoke, remaining docs and Phase 1 exit | completed: local verification, isolated stack integration and hosted GitHub Actions passed; owner-approved 2026-12-17 |
+| Checkpoint              | Scope                                                                         | State                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CP0                     | Read-only preflight                                                           | reported: approved by the owner after their own run, output not shown to the assistant. Exception recorded: Docker memory, which the owner raised afterwards (see the facts table).                                                                                                                                                                       |
+| CP1                     | Repository baseline and toolchain                                             | completed: approved by the owner, committed as `86d95e4` and pushed to `origin/main`. The commit and the push are verified from the terminal output of 2026-12-06 (ChatGPT project review) and agree with the repository, read by the assistant (see CP1 completion). The three rows below keep the evidence for its parts.                               |
+| CP1 baseline            | Repository baseline and toolchain                                             | reported: the owner ran the baseline checks on Windows and states that they passed (see below). Output not shown to the assistant.                                                                                                                                                                                                                        |
+| CP1 corrections         | Package rename, settings changes, documentation corrections                   | verified: eight of the nine commands met their pass criteria in the owner's run of 2026-12-04, with the output seen (see Testing results). The ninth, `git status`, did not match its criterion (see Known issues).                                                                                                                                       |
+| CP1 documentation round | Verification map, implementation-status wording, accepted design decisions    | written on 2026-12-05 and included in the CP1 commit. After it and before the commit, `git diff --stat` showed `11 files changed, 451 insertions(+), 102 deletions(-)`, and the affected commands (Ruff format, Ruff lint and `git diff --check`) passed: verified from the terminal output of 2026-12-06 (ChatGPT project review, see the last section). |
+| CP2                     | Backend core and database                                                     | completed: verified, approved, committed and pushed (`e1b1108`)                                                                                                                                                                                                                                                                                           |
+| CP3                     | Containers and workers                                                        | completed: technically verified and approved by the owner on 2026-12-14                                                                                                                                                                                                                                                                                   |
+| CP4                     | Frontend skeleton                                                             | completed: implemented, technically verified and owner-approved on 2026-12-15                                                                                                                                                                                                                                                                             |
+| CP5                     | CI, local verification, isolated stack smoke, remaining docs and Phase 1 exit | completed: local verification, isolated stack integration and hosted GitHub Actions passed; owner-approved 2026-12-17                                                                                                                                                                                                                                     |
 
 ## CP1 completion
 
@@ -51,6 +53,7 @@ what was not rerun stay apart.
 was supplied and reviewed in the ChatGPT project review, and the owner reviewed it
 independently. The output is in that review, not in the assistant's conversation. Where the
 assistant could read the same fact from the repository, the entry says so.
+
 - Commit creation with hash `86d95e4` (agrees with the repository, see below).
 - Exactly 13 staged files, the 11 modified files and the two new `__init__.py` files (the
   commit's change set in the repository is the same 13 paths, see below).
@@ -72,6 +75,7 @@ output are in Testing results.
 **Read by the assistant from the repository on 2026-12-06.** The assistant read plain files in
 `.git` and decoded loose objects in its own sandbox. That is not a git command. GitHub was not
 queried.
+
 - `.git/HEAD` names the branch `main`, and `.git/refs/heads/main` holds
   `86d95e4de79d58473e7c4f03237032bfbae89ee5`, which matches `86d95e4`.
 - The reflog entry of that commit carries the message "feat: establish backend configuration
@@ -104,16 +108,16 @@ Every result below is `reported`: the owner states that it passed, and the raw o
 shown to the assistant. Pasting the output upgrades a result to `verified`. These runs happened
 before the corrections, so they say nothing about the corrected files.
 
-| Command | Result as reported | State |
-|---|---|---|
-| `uv sync --all-packages` | passed | reported |
-| Python version | 3.12.2 | reported |
-| `uv run ruff check .` | passed | reported |
-| `uv run ruff format --check .` | passed | reported |
-| `uv run mypy` | passed | reported |
-| `uv run pytest -q` | 158 passed | reported |
-| `git check-ignore -v .env .venv` | passed | reported |
-| `uv lock --check` | passed | reported |
+| Command                          | Result as reported | State    |
+| -------------------------------- | ------------------ | -------- |
+| `uv sync --all-packages`         | passed             | reported |
+| Python version                   | 3.12.2             | reported |
+| `uv run ruff check .`            | passed             | reported |
+| `uv run ruff format --check .`   | passed             | reported |
+| `uv run mypy`                    | passed             | reported |
+| `uv run pytest -q`               | 158 passed         | reported |
+| `git check-ignore -v .env .venv` | passed             | reported |
+| `uv lock --check`                | passed             | reported |
 
 ## uv.lock
 
@@ -142,16 +146,16 @@ documentation edits are `written`: no command checks their content.
   match: `backend/pyproject.toml` (`packages`), the root `pyproject.toml` (`known-first-party`
   and the mypy `files`) and `ml_engine/tests/test_boundary.py` (it forbids `mccarthy_api`).
 - `backend/mccarthy_api/core/settings.py` rewritten:
-  - `APP_ENV` is required, with no default. `.env.example` keeps `APP_ENV=development`.
-  - New `API_KEY_PEPPER` setting. API-key hashes use it, not `SECRET_KEY`. The two secrets must
-    differ. In production neither may be its placeholder and both need at least 32 characters.
-    These checks do not prove randomness.
-  - A memory budget may use at most 80% of its container limit. Exactly 80% is allowed.
-  - `INFERENCE_LOAD_TIMEOUT_S` covers artifact loading and `INFERENCE_TIMEOUT_S` covers the
-    prediction after a successful load. The settings expose
-    `inference_max_warm_request_seconds` and `inference_max_cold_request_seconds`.
-  - Validation runs the first time the settings are loaded with `get_settings()`.
-  - `*_MB` means mebibytes (MiB) and Docker memory strings are binary, stated consistently.
+    - `APP_ENV` is required, with no default. `.env.example` keeps `APP_ENV=development`.
+    - New `API_KEY_PEPPER` setting. API-key hashes use it, not `SECRET_KEY`. The two secrets must
+      differ. In production neither may be its placeholder and both need at least 32 characters.
+      These checks do not prove randomness.
+    - A memory budget may use at most 80% of its container limit. Exactly 80% is allowed.
+    - `INFERENCE_LOAD_TIMEOUT_S` covers artifact loading and `INFERENCE_TIMEOUT_S` covers the
+      prediction after a successful load. The settings expose
+      `inference_max_warm_request_seconds` and `inference_max_cold_request_seconds`.
+    - Validation runs the first time the settings are loaded with `get_settings()`.
+    - `*_MB` means mebibytes (MiB) and Docker memory strings are binary, stated consistently.
 - `backend/tests/unit/test_settings.py` rewritten.
 - `.env.example` rewritten: 45 keys, with `API_KEY_PEPPER` and the new comments.
 - Documentation: `README.md`, ADR-0001, ADR-0002, ADR-0009, ADR-0011, ADR-0012, ADR-0013 and
@@ -194,13 +198,13 @@ no stray file.
 Implemented in the repository. The corrected files are `verified` by the owner's run of
 2026-12-04: Ruff, Ruff format, mypy and 183 tests passed.
 
-| Item | Where |
-|---|---|
-| Settings and limits: 45 settings, validation on first load, cross-field rules including the 80% rule, secret rules, `parse_memory_mb` | `backend/mccarthy_api/core/settings.py`, ADR-0009 |
-| `.env.example` kept complete and equal to the defaults by tests | `.env.example`, `test_settings.py` |
-| Ban on the pickle family (Ruff `TID251`) and a test that proves the rule fires | root `pyproject.toml`, `test_banned_imports.py`, ADR-0004 |
-| ML engine boundary test (no web-stack imports) | `ml_engine/tests/test_boundary.py`, ADR-0013 |
-| uv workspace, Ruff, mypy strict and pytest configuration | root and package `pyproject.toml`, ADR-0012 |
+| Item                                                                                                                                  | Where                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Settings and limits: 45 settings, validation on first load, cross-field rules including the 80% rule, secret rules, `parse_memory_mb` | `backend/mccarthy_api/core/settings.py`, ADR-0009         |
+| `.env.example` kept complete and equal to the defaults by tests                                                                       | `.env.example`, `test_settings.py`                        |
+| Ban on the pickle family (Ruff `TID251`) and a test that proves the rule fires                                                        | root `pyproject.toml`, `test_banned_imports.py`, ADR-0004 |
+| ML engine boundary test (no web-stack imports)                                                                                        | `ml_engine/tests/test_boundary.py`, ADR-0013              |
+| uv workspace, Ruff, mypy strict and pytest configuration                                                                              | root and package `pyproject.toml`, ADR-0012               |
 
 Documented only. None of this exists in code yet. Every row is an accepted design decision, not
 working functionality. Nothing here is implemented in CP1 except the settings that the rows rely
@@ -208,24 +212,24 @@ on. The last column says how each row will be verified. A row marked "Not specif
 check in any ADR, and the plan for the checkpoint or phase that implements it must name one
 before work on it starts.
 
-| Item | Documented in | Arrives | How it will be verified |
-|---|---|---|---|
-| CSRF token: an HMAC of the session identifier keyed with `SECRET_KEY`, and no other use of `SECRET_KEY` | ADR-0001 | Phase 2 | Phase 2 tests must show that an unsafe request without a valid token is rejected, that a token fails when used with a different session, and that changing `SECRET_KEY` invalidates open tokens and leaves sessions valid. |
-| API-key hashing: an HMAC-SHA-256 of the key keyed with `API_KEY_PEPPER`, never `SECRET_KEY` | ADR-0002 | Phase 7 | Phase 7 tests must show that the stored value is the pepper-keyed HMAC and never the secret, that changing the pepper invalidates every API key, and that changing `SECRET_KEY` does not. |
-| skops artifact module and compatibility gate | ADR-0004 | Phase 5 | The compatibility gate (ADR-0004, rule 4) runs every catalog algorithm option, dense and sparse, across the full preprocessing grid. It asserts identical predictions after a round trip, that the allowlist equals the types needed, and that the negative cases are refused. |
-| Ban on `trusted=True` | ADR-0004 | a rule only, not mechanized | Not specified. No automated check exists, and the ADRs plan none. |
-| CI enforcement of the import ban | ADR-0004 | CP5 | `.github/workflows/ci.yml` runs `uv run ruff check .`; the hosted run must be observed before this control is marked verified. |
-| Container-limit sum checked against Docker capacity | ADR-0009 | not enforced; CP2 adds PostgreSQL and Redis Compose limits, and CP4 adds the frontend limit | No automatic aggregate-capacity check exists; compare the configured container limits with Docker capacity. |
-| Redis AOF and `noeviction` | ADR-0003, ADR-0009 | CP2 | `backend/tests/integration/test_services.py` reads `appendonly`, `maxmemory`, `maxmemory-policy` and `aof_enabled` from the live Redis service. Owner output: integration test passed. |
-| Visibility timeout, atomic claim, heartbeat | ADR-0003 | Phases 1, 3, 5 | ADR-0003 Verification: Phases 3 and 5 add ingest and training tests, including killing a worker mid-job. No separate check of the visibility timeout setting is specified. |
-| `/system/limits` | ADR-0009 | Phases 2 to 7 | Not specified. The decision implies a test that the endpoint returns the effective non-secret values and no secret. |
-| Error envelope | ADR-0009 (error bodies) | CP2 | Unit tests cover validation (`422`), HTTP (`404`) and unexpected (`500`) errors, including request-ID correlation and sensitive-detail redaction. Owner output: 12 app/observability tests passed. |
-| `matrix_format` | ADR-0005 | Phases 4, 5 | ADR-0005 Verification: Phase 4 tests cover the rejection rules, and Phase 5 adds the dense/sparse matrix to the artifact gate. |
-| Memory estimator | ADR-0009 | Phases 4, 5 | ADR-0009 Verification: the estimates are verified in Phases 4 and 5. Test files are not named. |
-| Limit errors (`too_many_categories`, `too_many_features`, `memory_estimate_exceeded`) | ADR-0009 | Phases 4, 5 | ADR-0009 Verification: the errors are verified in Phases 4 and 5. Test files are not named. |
-| Deadline errors (`504` with `artifact_load_timeout` or `prediction_timeout`) | ADR-0002 | Phase 7 | Phase 7 tests must show that a slow artifact load returns `504` with `artifact_load_timeout`, and that a slow prediction after a successful load returns `504` with `prediction_timeout`. |
-| Keys inside their grace period counting toward `API_KEYS_MAX_PER_DEPLOYMENT`, and `409` (`api_key_limit_reached`) | ADR-0002 | Phase 7 | Phase 7 tests must show that a rotation with a grace period at the limit returns `409` with `api_key_limit_reached`, that keys inside their grace period count toward the limit while revoked keys and keys past their grace period do not, and that a rotation with grace 0 replaces the key at once and needs no free slot. |
-| Alembic baseline in `backend/migrations/` | ADR-0013 | CP2 | `backend/tests/integration/test_services.py` applies `head` to real PostgreSQL, checks the Alembic revision and runs `alembic check` against `Base.metadata`; owner output: integration test passed. |
+| Item                                                                                                              | Documented in           | Arrives                                                                                     | How it will be verified                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CSRF token: an HMAC of the session identifier keyed with `SECRET_KEY`, and no other use of `SECRET_KEY`           | ADR-0001                | Phase 2                                                                                     | Phase 2 tests must show that an unsafe request without a valid token is rejected, that a token fails when used with a different session, and that changing `SECRET_KEY` invalidates open tokens and leaves sessions valid.                                                                                                    |
+| API-key hashing: an HMAC-SHA-256 of the key keyed with `API_KEY_PEPPER`, never `SECRET_KEY`                       | ADR-0002                | Phase 7                                                                                     | Phase 7 tests must show that the stored value is the pepper-keyed HMAC and never the secret, that changing the pepper invalidates every API key, and that changing `SECRET_KEY` does not.                                                                                                                                     |
+| skops artifact module and compatibility gate                                                                      | ADR-0004                | Phase 5                                                                                     | The compatibility gate (ADR-0004, rule 4) runs every catalog algorithm option, dense and sparse, across the full preprocessing grid. It asserts identical predictions after a round trip, that the allowlist equals the types needed, and that the negative cases are refused.                                                |
+| Ban on `trusted=True`                                                                                             | ADR-0004                | a rule only, not mechanized                                                                 | Not specified. No automated check exists, and the ADRs plan none.                                                                                                                                                                                                                                                             |
+| CI enforcement of the import ban                                                                                  | ADR-0004                | CP5                                                                                         | `.github/workflows/ci.yml` runs `uv run ruff check .`; the hosted run must be observed before this control is marked verified.                                                                                                                                                                                                |
+| Container-limit sum checked against Docker capacity                                                               | ADR-0009                | not enforced; CP2 adds PostgreSQL and Redis Compose limits, and CP4 adds the frontend limit | No automatic aggregate-capacity check exists; compare the configured container limits with Docker capacity.                                                                                                                                                                                                                   |
+| Redis AOF and `noeviction`                                                                                        | ADR-0003, ADR-0009      | CP2                                                                                         | `backend/tests/integration/test_services.py` reads `appendonly`, `maxmemory`, `maxmemory-policy` and `aof_enabled` from the live Redis service. Owner output: integration test passed.                                                                                                                                        |
+| Visibility timeout, atomic claim, heartbeat                                                                       | ADR-0003                | Phases 1, 3, 5                                                                              | ADR-0003 Verification: Phases 3 and 5 add ingest and training tests, including killing a worker mid-job. No separate check of the visibility timeout setting is specified.                                                                                                                                                    |
+| `/system/limits`                                                                                                  | ADR-0009                | Phases 2 to 7                                                                               | Not specified. The decision implies a test that the endpoint returns the effective non-secret values and no secret.                                                                                                                                                                                                           |
+| Error envelope                                                                                                    | ADR-0009 (error bodies) | CP2                                                                                         | Unit tests cover validation (`422`), HTTP (`404`) and unexpected (`500`) errors, including request-ID correlation and sensitive-detail redaction. Owner output: 12 app/observability tests passed.                                                                                                                            |
+| `matrix_format`                                                                                                   | ADR-0005                | Phases 4, 5                                                                                 | ADR-0005 Verification: Phase 4 tests cover the rejection rules, and Phase 5 adds the dense/sparse matrix to the artifact gate.                                                                                                                                                                                                |
+| Memory estimator                                                                                                  | ADR-0009                | Phases 4, 5                                                                                 | ADR-0009 Verification: the estimates are verified in Phases 4 and 5. Test files are not named.                                                                                                                                                                                                                                |
+| Limit errors (`too_many_categories`, `too_many_features`, `memory_estimate_exceeded`)                             | ADR-0009                | Phases 4, 5                                                                                 | ADR-0009 Verification: the errors are verified in Phases 4 and 5. Test files are not named.                                                                                                                                                                                                                                   |
+| Deadline errors (`504` with `artifact_load_timeout` or `prediction_timeout`)                                      | ADR-0002                | Phase 7                                                                                     | Phase 7 tests must show that a slow artifact load returns `504` with `artifact_load_timeout`, and that a slow prediction after a successful load returns `504` with `prediction_timeout`.                                                                                                                                     |
+| Keys inside their grace period counting toward `API_KEYS_MAX_PER_DEPLOYMENT`, and `409` (`api_key_limit_reached`) | ADR-0002                | Phase 7                                                                                     | Phase 7 tests must show that a rotation with a grace period at the limit returns `409` with `api_key_limit_reached`, that keys inside their grace period count toward the limit while revoked keys and keys past their grace period do not, and that a rotation with grace 0 replaces the key at once and needs no free slot. |
+| Alembic baseline in `backend/migrations/`                                                                         | ADR-0013                | CP2                                                                                         | `backend/tests/integration/test_services.py` applies `head` to real PostgreSQL, checks the Alembic revision and runs `alembic check` against `Base.metadata`; owner output: integration test passed.                                                                                                                          |
 
 ## Current
 
@@ -278,19 +282,64 @@ unimplemented and are assigned to later Phase 2 checkpoints.
 
 **Observed verification**
 
-| Check | Result | State |
-|---|---|---|
-| `scripts/verify.ps1` | Exit 0. Python 261 passed / 4 integration tests deselected; Ruff, Ruff format, mypy (13 source files), frontend Prettier, ESLint, TypeScript, OpenAPI drift, Vitest (2 passed), production build, Playwright Chromium (1 passed), Compose config and `git diff --check` passed. | verified |
-| Isolated `scripts/stack-smoke.ps1` | Project `mccarthy-cp5-smoke-20261217-060053-3d7c4609`: images built; PostgreSQL and Redis healthy; migration exited 0; API readiness passed; both Celery workers healthy; all 4 integration tests passed in 8.50 seconds. | verified |
-| Migration lifecycle | Against the isolated PostgreSQL service, upgrade to `head`, `alembic check`, downgrade to `0001_initial`, re-upgrade to `head` and a second `alembic check` all passed in a temporary schema that the test dropped. | verified |
-| PostgreSQL migration SQL | `uv run alembic -c backend/migrations/alembic.ini upgrade head --sql` exited 0 and emitted DDL for both tables, constraints, foreign key and active-session index. | verified |
-| Configuration load | Local settings loaded with 360 absolute hours, 21,600 remembered idle minutes, empty trusted-proxy list and a configured 48-byte auth pepper. Secret values were not printed. | verified |
-| Lockfile | `uv lock --check` resolved 69 packages; no dependency or lockfile change was required for CP1. | verified |
-| Private environment | `.env` remains ignored (`.gitignore` rule confirmed); its secret values were not staged. | verified |
-| Disposable stack cleanup | The isolated test stack was removed after exact resource-name and project-label verification. No normal project container or volume was stopped, removed or migrated. | removed and verified |
+| Check                              | Result                                                                                                                                                                                                                                                                          | State                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `scripts/verify.ps1`               | Exit 0. Python 261 passed / 4 integration tests deselected; Ruff, Ruff format, mypy (13 source files), frontend Prettier, ESLint, TypeScript, OpenAPI drift, Vitest (2 passed), production build, Playwright Chromium (1 passed), Compose config and `git diff --check` passed. | verified             |
+| Isolated `scripts/stack-smoke.ps1` | Project `mccarthy-cp5-smoke-20261217-060053-3d7c4609`: images built; PostgreSQL and Redis healthy; migration exited 0; API readiness passed; both Celery workers healthy; all 4 integration tests passed in 8.50 seconds.                                                       | verified             |
+| Migration lifecycle                | Against the isolated PostgreSQL service, upgrade to `head`, `alembic check`, downgrade to `0001_initial`, re-upgrade to `head` and a second `alembic check` all passed in a temporary schema that the test dropped.                                                             | verified             |
+| PostgreSQL migration SQL           | `uv run alembic -c backend/migrations/alembic.ini upgrade head --sql` exited 0 and emitted DDL for both tables, constraints, foreign key and active-session index.                                                                                                              | verified             |
+| Configuration load                 | Local settings loaded with 360 absolute hours, 21,600 remembered idle minutes, empty trusted-proxy list and a configured 48-byte auth pepper. Secret values were not printed.                                                                                                   | verified             |
+| Lockfile                           | `uv lock --check` resolved 69 packages; no dependency or lockfile change was required for CP1.                                                                                                                                                                                  | verified             |
+| Private environment                | `.env` remains ignored (`.gitignore` rule confirmed); its secret values were not staged.                                                                                                                                                                                        | verified             |
+| Disposable stack cleanup           | The isolated test stack was removed after exact resource-name and project-label verification. No normal project container or volume was stopped, removed or migrated.                                                                                                           | removed and verified |
 
-P2-CP1 is approved for commit and push. `README.md` and the pre-existing untracked
-`HANDOFF.md` remain untouched.
+P2-CP1 is complete, approved, committed and pushed as `a46c93d`. `README.md` and the pre-existing
+untracked `HANDOFF.md` remain untouched.
+
+## P2-CP2 implementation and verification
+
+**State (2026-12-18):** implementation and checkpoint verification are complete; owner review is pending. The checkpoint adds reusable security
+services only; it does not add authentication routes, middleware, API authorization dependencies
+or frontend behavior. Those remain assigned to P2-CP3 and P2-CP4.
+
+**Implementation files**
+
+- `backend/mccarthy_api/accounts/passwords.py`: Argon2id hashing and verification, NFC
+  normalization, 15–128 Unicode-code-point validation, local blocklist checks, dummy verification
+  hash and rehash detection/upgrade.
+- `backend/mccarthy_api/accounts/common_passwords.txt`: small project-authored denylist
+  (`mccarthy-curated-2026-12-18-v1`). It is a defensive baseline, not a complete breached-password
+  corpus; no password is sent to an external service.
+- `backend/mccarthy_api/accounts/sessions.py`: 256-bit random opaque tokens, SHA-256 token digests,
+  anonymous/authenticated creation, session lookup and expiry, coalesced activity writes, login
+  rotation, current/all-session revocation and cookie set/clear helpers.
+- `backend/mccarthy_api/accounts/csrf.py`: session-bound HMAC-SHA-256 token generation and
+  constant-time verification using `SECRET_KEY`.
+- `backend/mccarthy_api/accounts/rate_limits.py`: atomic Redis rolling-window Lua scripts,
+  separate login/registration counters, HMAC email pseudonyms, IP cooldown, progressive backoff,
+  fail-closed Redis errors and trusted-proxy-aware client IP resolution.
+- `backend/pyproject.toml` and `uv.lock`: add `argon2-cffi` and its locked transitive dependencies.
+- `backend/tests/unit/test_auth_services.py`: password, session, cookie, CSRF, pseudonymization,
+  proxy resolution and rate-limiter unit coverage.
+- `backend/tests/integration/test_auth_rate_limits.py` and `test_auth_sessions.py`: real-Redis
+  concurrency/counter checks and real-PostgreSQL session lifecycle checks.
+
+**Observed verification**
+
+| Check                                         | Result                                                                                                                                                                                                                                          | State    |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Argon2id benchmark                            | Five hashes at the approved baseline: median 0.038 s, range 0.033–0.046 s. Hash/verify passed; case-sensitive mismatch rejected.                                                                                                                | verified |
+| Backend wheel contents                        | Built `mccarthy-backend` wheel and confirmed `common_passwords.txt` is included as package data.                                                                                                                                                | verified |
+| `backend/tests/unit/test_auth_services.py`    | 27 passed.                                                                                                                                                                                                                                      | verified |
+| `uv run pytest -q`                            | 288 passed, 7 integration tests deselected.                                                                                                                                                                                                     | verified |
+| `scripts/verify.ps1`                          | Exit 0. Workspace sync/lock, Python formatting/lint/mypy, 288 Python tests, frontend formatting/lint/typecheck/OpenAPI drift, 2 Vitest tests, production build, 1 Playwright Chromium test, Compose config and `git diff --check` all passed.   | verified |
+| `uv lock --check`                             | 73 packages resolved successfully; Argon2 dependencies are locked.                                                                                                                                                                              | verified |
+| Auth-focused live integration                 | 3 passed: concurrent Redis registration limits, independent login counters, and PostgreSQL session lifecycle with migration, token digest, anonymous rotation and revocation.                                                                   | verified |
+| Existing PostgreSQL/Redis service integration | 3 passed: connectivity, migration upgrade/downgrade/re-upgrade, schema check, Redis persistence and eviction policy.                                                                                                                            | verified |
+| Full integration suite                        | 6 passed, 1 failed: the separate CP3 Celery worker smoke test had no workers running. Starting workers was blocked because the stale local backend image lacks migration 0002_accounts_sessions, and Docker could not reach GHCR to rebuild it. | blocked  |
+
+P2-CP2 is not yet complete or owner-approved. `README.md`, private `.env`, and the pre-existing
+untracked `HANDOFF.md` remain untouched.
 
 ## Phase 1 completion
 
@@ -327,25 +376,25 @@ or updated for this checkpoint are:
 
 **Evidence observed during implementation.**
 
-| Check | Result | State |
-|---|---|---|
-| Repository preflight | `main` at `76161e6c8bd46f7ff9420884162f34508074c31f`, equal to `origin/main`; pre-existing `HANDOFF.md` left untouched | verified |
-| PowerShell parser | Windows PowerShell 5.1.26100.10248 parsed both scripts after the final edits with no syntax errors | verified |
-| Docker engine / Compose | Docker Engine `29.9.3`; Docker Compose `v5.7.1` | verified |
-| Existing Compose configuration | `docker compose --env-file .env -f compose.yaml config --quiet` exited 0 | verified |
-| Isolated Compose override | Unique project name, unique prefixed volumes, replacement loopback ports, reduced service limits and Redis 192 MiB/AOF/noeviction override passed `docker compose config --quiet`; no containers were created | verified |
-| Local full quality gate | `scripts/verify.ps1` exited 0: uv lock/sync, Ruff format/lint, mypy (11 source files), pytest (203 passed, 3 integration tests deselected), frontend Prettier, project workflow/documentation Prettier, ESLint, TypeScript, OpenAPI drift, Vitest (2 passed), production build, Playwright Chromium (1 passed), Compose config and `git diff --check` | verified |
-| Workflow/document formatting and relative links | Prettier checked `.github/workflows/ci.yml`, README and all three CP5 docs; all checked relative Markdown links in README, PROGRESS and the three new docs resolved | verified |
-| Integration test selection | `pytest --collect-only` with the CI selector found all 3 integration tests | verified; collection only, not service execution |
-| Smoke-script safety guard | Launched from outside the repository; it refused the running default project with exit 1. Before/after Docker container and volume inventories were identical | verified |
-| Regular Compose project | At the latest read-only inspection, `api`, `worker-ingest` and `worker-train` were running but unhealthy; `postgres` and `redis` were exited (255) | verified; smoke test correctly refuses to overlap the remaining running containers |
-| Isolated Compose override | The script's override passed `docker compose config --quiet`; all three volumes resolved under the unique throwaway project name, and the API/workers received the reduced memory limits. No containers were started | verified; configuration only |
-| Isolated local stack integration | Disposable project `mccarthy-cp5-smoke-20261216-201224-d07257f0` built and started; PostgreSQL and Redis healthy, Alembic migration exited 0, API readiness passed, both workers healthy, and all 3 integration tests passed in 8.51 seconds | verified |
-| Disposable-resource cleanup | Exact project name was entered; all 6 containers, 3 project volumes, the network and the uniquely tagged image were removed. A subsequent Docker inventory check found no remaining resources with that project label; the normal `mccarthy-ai` volumes still exist | verified |
-| Normal Compose project after smoke test | Owner stopped the regular project before the smoke run. After cleanup, its containers remain stopped and its three named volumes (`postgres_data`, `redis_data`, `storage_data`) remain present | verified; data volumes preserved |
-| GitHub Actions hosted run #1 (`49958244801`, commit `134c677`) | Backend quality, frontend quality and Compose integration jobs all completed successfully | verified |
-| Owner local verification (2026-12-17) | `scripts/verify.ps1` exited 0; 203 Python tests, 2 frontend tests and 1 Playwright test passed; lint, formatting, type checks, OpenAPI drift, build and Compose config passed | verified from pasted terminal output |
-| Phase 1 exit and CP5 approval | Owner approved CP5 on 2026-12-17 after reviewing the verification results | completed |
+| Check                                                          | Result                                                                                                                                                                                                                                                                                                                                                | State                                                                              |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Repository preflight                                           | `main` at `76161e6c8bd46f7ff9420884162f34508074c31f`, equal to `origin/main`; pre-existing `HANDOFF.md` left untouched                                                                                                                                                                                                                                | verified                                                                           |
+| PowerShell parser                                              | Windows PowerShell 5.1.26100.10248 parsed both scripts after the final edits with no syntax errors                                                                                                                                                                                                                                                    | verified                                                                           |
+| Docker engine / Compose                                        | Docker Engine `29.9.3`; Docker Compose `v5.7.1`                                                                                                                                                                                                                                                                                                       | verified                                                                           |
+| Existing Compose configuration                                 | `docker compose --env-file .env -f compose.yaml config --quiet` exited 0                                                                                                                                                                                                                                                                              | verified                                                                           |
+| Isolated Compose override                                      | Unique project name, unique prefixed volumes, replacement loopback ports, reduced service limits and Redis 192 MiB/AOF/noeviction override passed `docker compose config --quiet`; no containers were created                                                                                                                                         | verified                                                                           |
+| Local full quality gate                                        | `scripts/verify.ps1` exited 0: uv lock/sync, Ruff format/lint, mypy (11 source files), pytest (203 passed, 3 integration tests deselected), frontend Prettier, project workflow/documentation Prettier, ESLint, TypeScript, OpenAPI drift, Vitest (2 passed), production build, Playwright Chromium (1 passed), Compose config and `git diff --check` | verified                                                                           |
+| Workflow/document formatting and relative links                | Prettier checked `.github/workflows/ci.yml`, README and all three CP5 docs; all checked relative Markdown links in README, PROGRESS and the three new docs resolved                                                                                                                                                                                   | verified                                                                           |
+| Integration test selection                                     | `pytest --collect-only` with the CI selector found all 3 integration tests                                                                                                                                                                                                                                                                            | verified; collection only, not service execution                                   |
+| Smoke-script safety guard                                      | Launched from outside the repository; it refused the running default project with exit 1. Before/after Docker container and volume inventories were identical                                                                                                                                                                                         | verified                                                                           |
+| Regular Compose project                                        | At the latest read-only inspection, `api`, `worker-ingest` and `worker-train` were running but unhealthy; `postgres` and `redis` were exited (255)                                                                                                                                                                                                    | verified; smoke test correctly refuses to overlap the remaining running containers |
+| Isolated Compose override                                      | The script's override passed `docker compose config --quiet`; all three volumes resolved under the unique throwaway project name, and the API/workers received the reduced memory limits. No containers were started                                                                                                                                  | verified; configuration only                                                       |
+| Isolated local stack integration                               | Disposable project `mccarthy-cp5-smoke-20261216-201224-d07257f0` built and started; PostgreSQL and Redis healthy, Alembic migration exited 0, API readiness passed, both workers healthy, and all 3 integration tests passed in 8.51 seconds                                                                                                          | verified                                                                           |
+| Disposable-resource cleanup                                    | Exact project name was entered; all 6 containers, 3 project volumes, the network and the uniquely tagged image were removed. A subsequent Docker inventory check found no remaining resources with that project label; the normal `mccarthy-ai` volumes still exist                                                                                   | verified                                                                           |
+| Normal Compose project after smoke test                        | Owner stopped the regular project before the smoke run. After cleanup, its containers remain stopped and its three named volumes (`postgres_data`, `redis_data`, `storage_data`) remain present                                                                                                                                                       | verified; data volumes preserved                                                   |
+| GitHub Actions hosted run #1 (`49958244801`, commit `134c677`) | Backend quality, frontend quality and Compose integration jobs all completed successfully                                                                                                                                                                                                                                                             | verified                                                                           |
+| Owner local verification (2026-12-17)                          | `scripts/verify.ps1` exited 0; 203 Python tests, 2 frontend tests and 1 Playwright test passed; lint, formatting, type checks, OpenAPI drift, build and Compose config passed                                                                                                                                                                         | verified from pasted terminal output                                               |
+| Phase 1 exit and CP5 approval                                  | Owner approved CP5 on 2026-12-17 after reviewing the verification results                                                                                                                                                                                                                                                                             | completed                                                                          |
 
 No production workflow, authentication, upload, model-training or inference feature is added by
 CP5. Phase 1 is complete as a foundation milestone, not as a complete or production-ready product.
@@ -410,13 +459,13 @@ engine and request-scoped sessions, an Alembic baseline, PostgreSQL and Redis Co
 and real-service integration tests. No auth/session/CSRF, Celery workers, backend image, frontend,
 CI or scripts were added; those remain in their assigned phases/checkpoints.
 
-| Area | Implementation | Owner evidence |
-|---|---|---|
-| App, errors, request IDs, logging and health | `backend/mccarthy_api/app.py`, `core/observability.py`, `core/health.py` | 12 targeted tests passed; Ruff passed. |
-| Database and Alembic | `core/database.py`, `backend/migrations/` | Ruff, formatting, mypy, 198 unit tests and `alembic heads` passed; one `0001_initial` head. |
-| Compose configuration | `compose.yaml`, `.env.example` | `docker compose config --quiet` passed; services listed as `postgres` and `redis`; default test suite: 201 passed, 2 deselected. |
-| Live services | `backend/tests/integration/test_services.py` | Both containers reported healthy; PostgreSQL baseline and `alembic check` passed; Redis AOF, 192 MiB maxmemory, `noeviction` and temporary-key round trip passed. Integration tests: 2 passed in 393.59 s. |
-| Final repository-wide checks | Ruff, formatting, mypy, pytest, lock check, Compose config, Alembic heads, `git diff --check` | All passed in the owner's final run: 36 files formatted; 201 default tests passed, 2 integration tests deselected; 69 packages resolved; one `0001_initial` head; `git diff --check` clean. |
+| Area                                         | Implementation                                                                                | Owner evidence                                                                                                                                                                                             |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App, errors, request IDs, logging and health | `backend/mccarthy_api/app.py`, `core/observability.py`, `core/health.py`                      | 12 targeted tests passed; Ruff passed.                                                                                                                                                                     |
+| Database and Alembic                         | `core/database.py`, `backend/migrations/`                                                     | Ruff, formatting, mypy, 198 unit tests and `alembic heads` passed; one `0001_initial` head.                                                                                                                |
+| Compose configuration                        | `compose.yaml`, `.env.example`                                                                | `docker compose config --quiet` passed; services listed as `postgres` and `redis`; default test suite: 201 passed, 2 deselected.                                                                           |
+| Live services                                | `backend/tests/integration/test_services.py`                                                  | Both containers reported healthy; PostgreSQL baseline and `alembic check` passed; Redis AOF, 192 MiB maxmemory, `noeviction` and temporary-key round trip passed. Integration tests: 2 passed in 393.59 s. |
+| Final repository-wide checks                 | Ruff, formatting, mypy, pytest, lock check, Compose config, Alembic heads, `git diff --check` | All passed in the owner's final run: 36 files formatted; 201 default tests passed, 2 integration tests deselected; 69 packages resolved; one `0001_initial` head; `git diff --check` clean.                |
 
 The integration test run took 393.59 seconds as reported by pytest. No timing breakdown was
 captured, so the cause is not established. The tests are explicitly marked `integration`; normal
@@ -431,15 +480,15 @@ the workers consume only their assigned queue. A named `storage_data` volume is 
 and workers so files written by the API are visible to either worker. PostgreSQL and Redis
 persistence and configuration from CP2 are retained. No accepted ADR was changed.
 
-| Area | Implementation | Evidence state |
-|---|---|---|
-| Backend image | `backend/Dockerfile`, `.dockerignore`; Python 3.12 slim runtime, pinned uv build tool, non-root runtime user, installed workspace packages and Alembic files | `docker compose build` passed |
-| Celery configuration | `backend/mccarthy_api/celery_app.py`; Redis broker, no result backend, explicit queues/routes, late acknowledgement, worker-lost rejection, prefetch 1, hard time limit and visibility timeout above it | unit suite passed; both live workers started with their own queue, exchange and routing key |
-| Queue smoke tasks | `backend/mccarthy_api/tasks/smoke.py`; short-lived Redis acknowledgements without enabling Celery result storage | integration test passed: both workers consumed their routed smoke task |
-| Compose stack | `compose.yaml`; migration gate, API, dedicated workers, health checks, internal service URLs, shared storage and ADR-0009 memory limits | build and `docker compose up -d` passed; migration exited successfully; API, PostgreSQL, Redis and both workers reported healthy |
-| Tests | `backend/tests/unit/test_celery.py`, `backend/tests/integration/test_celery_workers.py` | default suite: 202 passed, 3 deselected; integration suite: 3 passed in 415.75 s |
-| Runtime readiness | `backend/mccarthy_api/core/health.py` | fixed psycopg DSN conversion; `/health/live` and `/health/ready` both returned success, with ready reporting `{"status":"ready"}` |
-| Documentation | `README.md`, this section | updated after verification; final diff and configuration checks recorded below |
+| Area                 | Implementation                                                                                                                                                                                          | Evidence state                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Backend image        | `backend/Dockerfile`, `.dockerignore`; Python 3.12 slim runtime, pinned uv build tool, non-root runtime user, installed workspace packages and Alembic files                                            | `docker compose build` passed                                                                                                     |
+| Celery configuration | `backend/mccarthy_api/celery_app.py`; Redis broker, no result backend, explicit queues/routes, late acknowledgement, worker-lost rejection, prefetch 1, hard time limit and visibility timeout above it | unit suite passed; both live workers started with their own queue, exchange and routing key                                       |
+| Queue smoke tasks    | `backend/mccarthy_api/tasks/smoke.py`; short-lived Redis acknowledgements without enabling Celery result storage                                                                                        | integration test passed: both workers consumed their routed smoke task                                                            |
+| Compose stack        | `compose.yaml`; migration gate, API, dedicated workers, health checks, internal service URLs, shared storage and ADR-0009 memory limits                                                                 | build and `docker compose up -d` passed; migration exited successfully; API, PostgreSQL, Redis and both workers reported healthy  |
+| Tests                | `backend/tests/unit/test_celery.py`, `backend/tests/integration/test_celery_workers.py`                                                                                                                 | default suite: 202 passed, 3 deselected; integration suite: 3 passed in 415.75 s                                                  |
+| Runtime readiness    | `backend/mccarthy_api/core/health.py`                                                                                                                                                                   | fixed psycopg DSN conversion; `/health/live` and `/health/ready` both returned success, with ready reporting `{"status":"ready"}` |
+| Documentation        | `README.md`, this section                                                                                                                                                                               | updated after verification; final diff and configuration checks recorded below                                                    |
 
 **Owner verification commands.** Run from `C:\Dev\mccarthy-ai` in PowerShell. The first group
 checks the source without changing Docker services:
@@ -499,15 +548,15 @@ bundle. The generated API contract uses `openapi-typescript` and `openapi-fetch`
 
 **Implementation.**
 
-| Area | Implementation | Evidence |
-|---|---|---|
-| Application shell | Responsive sidebar/mobile navigation, overview dashboard, route placeholders for datasets, experiments, models, deployments and settings, theme provider, favicon and page metadata | Vite production build and Playwright navigation test passed |
-| API client | `scripts/openapi-types.mjs` exports the FastAPI app-factory OpenAPI document, generates `frontend/src/lib/api/schema.d.ts`, and supports a non-mutating `--check` drift mode | `npm run api:types:check` passed |
-| Health schema | `HealthResponse` model gives the liveness/readiness success responses explicit `status: "live" | "ready"` types | Backend OpenAPI unit test and schema generation passed |
-| Data fetching | Shared TanStack Query client, typed `openapi-fetch` API client, readiness indicator with 30-second polling | Frontend unit tests passed |
-| UI foundation | Tailwind 4, shadcn/ui Radix components, Geist variable font and Lucide icons | Production build passed |
-| Test foundation | Vitest, Testing Library, MSW, Playwright Chromium and browser smoke test | 2 frontend unit tests and 1 browser test passed |
-| Dependencies | Exact frontend versions pinned in `package.json` and `package-lock.json`; jsdom 29.1 selected for Node 24.12 compatibility; generated Vite assets removed/ignored | `npm install` passed; production dependency audit reported 0 vulnerabilities |
+| Area              | Implementation                                                                                                                                                                      | Evidence                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Application shell | Responsive sidebar/mobile navigation, overview dashboard, route placeholders for datasets, experiments, models, deployments and settings, theme provider, favicon and page metadata | Vite production build and Playwright navigation test passed                  |
+| API client        | `scripts/openapi-types.mjs` exports the FastAPI app-factory OpenAPI document, generates `frontend/src/lib/api/schema.d.ts`, and supports a non-mutating `--check` drift mode        | `npm run api:types:check` passed                                             |
+| Health schema     | `HealthResponse` model gives the liveness/readiness success responses explicit `status: "live"                                                                                      | "ready"` types                                                               | Backend OpenAPI unit test and schema generation passed |
+| Data fetching     | Shared TanStack Query client, typed `openapi-fetch` API client, readiness indicator with 30-second polling                                                                          | Frontend unit tests passed                                                   |
+| UI foundation     | Tailwind 4, shadcn/ui Radix components, Geist variable font and Lucide icons                                                                                                        | Production build passed                                                      |
+| Test foundation   | Vitest, Testing Library, MSW, Playwright Chromium and browser smoke test                                                                                                            | 2 frontend unit tests and 1 browser test passed                              |
+| Dependencies      | Exact frontend versions pinned in `package.json` and `package-lock.json`; jsdom 29.1 selected for Node 24.12 compatibility; generated Vite assets removed/ignored                   | `npm install` passed; production dependency audit reported 0 vulnerabilities |
 
 **Verification run (2026-12-15).** In `frontend/`, `npm run typecheck`, `npm run lint`, `npm test`
 (2 passed), `npm run api:types:check`, `npm run build`, `npm run format:check` and
@@ -544,17 +593,17 @@ ADR-0003/0009. No accepted ADR was changed in CP2.
   pasted the output. The date is the day the output was shown to the assistant, 2026-12-04:
   the output itself carries no date.
 
-| Command | Exit | Output as shown | State |
-|---|---|---|---|
-| `uv sync --all-packages` | 0 | Resolved 69 packages; rebuilt and reinstalled `mccarthy-backend` 0.1.0 | verified |
-| `uv run python --version` | 0 | Python 3.12.2 | verified |
-| `uv run ruff check .` | 0 | All checks passed! | verified |
-| `uv run ruff format --check .` | 0 | 24 files already formatted | verified |
-| `uv run mypy` | 0 | Success: no issues found in 4 source files | verified |
-| `uv run pytest -q` | 0 | 183 passed in 2.00s | verified |
-| `uv lock --check` | 0 | Resolved 69 packages | verified |
-| `git check-ignore -v .env .venv` | 0 | `.gitignore:21:.env` and `.gitignore:5:.venv/` | verified |
-| `git status --short -uall` | 0 | 10 modified files, 2 untracked `__init__.py` files and the stray file; nothing staged | failed: the pass criterion was not met (see Known issues) |
+| Command                          | Exit | Output as shown                                                                       | State                                                     |
+| -------------------------------- | ---- | ------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `uv sync --all-packages`         | 0    | Resolved 69 packages; rebuilt and reinstalled `mccarthy-backend` 0.1.0                | verified                                                  |
+| `uv run python --version`        | 0    | Python 3.12.2                                                                         | verified                                                  |
+| `uv run ruff check .`            | 0    | All checks passed!                                                                    | verified                                                  |
+| `uv run ruff format --check .`   | 0    | 24 files already formatted                                                            | verified                                                  |
+| `uv run mypy`                    | 0    | Success: no issues found in 4 source files                                            | verified                                                  |
+| `uv run pytest -q`               | 0    | 183 passed in 2.00s                                                                   | verified                                                  |
+| `uv lock --check`                | 0    | Resolved 69 packages                                                                  | verified                                                  |
+| `git check-ignore -v .env .venv` | 0    | `.gitignore:21:.env` and `.gitignore:5:.venv/`                                        | verified                                                  |
+| `git status --short -uall`       | 0    | 10 modified files, 2 untracked `__init__.py` files and the stray file; nothing staged | failed: the pass criterion was not met (see Known issues) |
 
 The count of 24 files is higher than the 7 Python files. It equals 7 Python files plus 17
 Markdown files, so the Ruff version in use appears to check Markdown too. A sandbox test with
@@ -562,6 +611,7 @@ Ruff 0.17.6 agrees (see the pre-flight section), but the owner's output does not
 
 Owner's follow-up report, made after the run of 2026-12-04 and before the decisions of
 2026-12-05 (`reported`, no output shown):
+
 - `git diff --check` passes.
 - The working tree has 10 modified tracked files and 2 untracked `__init__.py` files, and the
   stray file has been removed.
@@ -579,8 +629,8 @@ project review: see CP1 completion for the list and the sources.
 
 Facts provided by the owner
 
-| Fact | Value | State |
-|---|---|---|
+| Fact                                               | Value                                                        | State                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------- |
 | Docker VM capacity (raised by the owner after CP0) | `CPUs=8 Memory=10429353984 bytes` (about 9,946 MiB, 9.7 GiB) | reported: the output was given by the owner, the command line was not shown |
 
 ## Sandbox pre-flight (not verification)
@@ -598,8 +648,7 @@ owner's machine can be compared with them.
   the locked versions): `.env.example` has 45 keys and `Settings` has 45 fields with the same
   names, every default matches, and the required fields are `app_env`, `database_url` and
   `redis_url`. `test_settings.py` alone: 171 passed. The other two test files hold 9 tests
-  (banned imports) and 3 tests (boundary), counted from the files, which gives the expected
-  183. Only `settings.py`, `.env.example` and `test_settings.py` were copied. Ruff and mypy
+  (banned imports) and 3 tests (boundary), counted from the files, which gives the expected 183. Only `settings.py`, `.env.example` and `test_settings.py` were copied. Ruff and mypy
   were not rerun on the current files.
 - The owner's run of 2026-12-04 matched the pre-flight: 183 tests passed and mypy checked 4
   source files.
@@ -647,6 +696,7 @@ Run "git status --short -uall"
 ```
 
 Pass criteria
+
 - Every command exits 0.
 - `uv run python --version` reports Python 3.12.
 - Ruff, Ruff format and mypy report no problems.
@@ -680,6 +730,7 @@ Run "git diff --stat"
 ```
 
 Expected
+
 - Both Ruff commands exit 0, and the format check still reports 24 files, because no file was
   added.
 - `git diff --check` prints nothing and exits 0.

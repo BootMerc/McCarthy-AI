@@ -5,6 +5,7 @@ description = "McCarthy AI backend: FastAPI API and Celery workers"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20",
+    "argon2-cffi>=25.1",
     "celery>=5.7",
     "fastapi>=0.162",
     "mccarthy-ml",

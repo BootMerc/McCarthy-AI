@@ -1,6 +1,6 @@
 # Phase 2 — Authentication design and checkpoint plan
 
-- Status: design plan approved; P2-CP1 implementation written, technically verified and approved for commit.
+- Status: design plan approved; P2-CP1 implementation complete, committed and pushed; P2-CP2 implementation and scoped live integration verification complete, awaiting owner review.
 - Owner-approved design decisions: 2026-12-17.
 - Governing records: [ADR-0001](adr/0001-browser-authentication-server-side-sessions.md),
   [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md)
@@ -253,8 +253,8 @@ Relevant current state:
 
 Checkpoints are internal to Phase 2 and are completed one at a time under ADR-0011. Each checkpoint
 ends with the owner reviewing the changed files and observed verification output before the next
-checkpoint starts. P2-CP1 has been implemented and technically verified; its owner review remains
-pending. P2-CP2 through P2-CP5 remain proposed and have not started.
+checkpoint starts. P2-CP1 has been implemented, owner-approved, committed and pushed. P2-CP2 is in
+progress; P2-CP3 through P2-CP5 have not started.
 
 ### P2-CP1 — Identity, persistence and configuration
 
