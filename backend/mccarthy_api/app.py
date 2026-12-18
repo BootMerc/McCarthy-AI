@@ -6,12 +6,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
+from redis import Redis
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
+from mccarthy_api.accounts.dependencies import enforce_request_security
+from mccarthy_api.accounts.router import router as authentication_router
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.health import check_dependencies
 from mccarthy_api.core.observability import (
@@ -45,15 +48,26 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
         database_engine = create_database_engine(application_settings)
         application.state.engine = database_engine
         application.state.session_factory = create_session_factory(database_engine)
+        redis_client = Redis.from_url(
+            application_settings.redis_url.get_secret_value(),
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        application.state.redis = redis_client
         try:
             yield
         finally:
+            redis_client.close()
             database_engine.dispose()
 
     application = FastAPI(
         title="McCarthy AI API",
         version="0.1.0",
         lifespan=lifespan,
+        dependencies=[Depends(enforce_request_security)],
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     application.add_middleware(RequestContextMiddleware)
 
@@ -71,17 +85,27 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
             404: ("not_found", "The requested resource was not found."),
             405: ("method_not_allowed", "This method is not allowed for the requested resource."),
         }
-        code, message = known_errors.get(
-            exc.status_code,
-            ("http_error", "The request could not be completed."),
-        )
-        return error_response(
+        detail: dict[str, object] = exc.detail if isinstance(exc.detail, dict) else {}
+        detail_code = detail.get("code")
+        detail_message = detail.get("message")
+        if isinstance(detail_code, str) and isinstance(detail_message, str):
+            code = detail_code
+            message = detail_message
+        else:
+            code, message = known_errors.get(
+                exc.status_code,
+                ("http_error", "The request could not be completed."),
+            )
+        result = error_response(
             status_code=exc.status_code,
             code=code,
             message=message,
             remedies=["Check the request and try again."],
             request_id=request_id,
         )
+        if exc.headers:
+            result.headers.update(exc.headers)
+        return result
 
     @application.exception_handler(RequestValidationError)
     async def handle_validation_error(
@@ -120,5 +144,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
                 request_id=request_id,
             )
         return HealthResponse(status="ready")
+
+    application.include_router(authentication_router)
 
     return application

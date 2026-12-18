@@ -51,6 +51,29 @@ def test_health_success_responses_are_explicit_in_openapi() -> None:
         }
 
 
+def test_authentication_api_is_present_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+
+    expected = {
+        ("get", "/auth/csrf"),
+        ("post", "/auth/register"),
+        ("post", "/auth/login"),
+        ("get", "/auth/me"),
+        ("post", "/auth/logout"),
+        ("post", "/auth/logout-all"),
+        ("patch", "/auth/profile"),
+        ("patch", "/auth/password"),
+    }
+    actual = {
+        (method, path)
+        for path, operations in schema["paths"].items()
+        for method in operations
+        if method in {"get", "post", "patch", "put", "delete"}
+    }
+
+    assert expected <= actual
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)

@@ -1,9 +1,12 @@
 # PROGRESS
 
 - Current phase: Phase 2, authentication implementation
-- Current checkpoint: P2-CP1 is complete, committed and pushed as `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`.
-  P2-CP2 (password, session, CSRF and throttling services) is technically complete and awaiting owner review. Phase 1 is complete.
-  CP5 was technically verified locally and by hosted
+- Current checkpoint: P2-CP3 (authentication API and account settings) is implemented and
+  technically verified; owner review/approval is pending. The full verification script passed
+  with Playwright skipped, and the owner-run PostgreSQL/Redis API integration suite passed.
+  P2-CP1 is complete, committed and pushed as `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`.
+  P2-CP2 (password, session, CSRF and throttling services) is complete, owner-approved, committed
+  and pushed as `93cf94a`. Phase 1 is complete. CP5 was technically verified locally and by hosted
   GitHub Actions, then approved by the owner on 2026-12-17. The CP5 implementation is pushed as
   `134c677fb1b17c6d956daadf2df790874443f826`.
   CP4 was approved on 2026-12-15. The owner confirmed the frontend is working with the running
@@ -16,7 +19,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: P2-CP1 (approved, committed and pushed on 2026-12-18), after Phase 1 CP5.
+- Last checkpoint reviewed: P2-CP2 (approved, committed and pushed); P2-CP3 is the active checkpoint.
 
 ## Evidence states
 
@@ -27,6 +30,49 @@
 | failed   | The output was seen and did not pass.                                       |
 | reported | The owner states that it passed. The output was not shown to the assistant. |
 | not run  | Nothing has been done yet.                                                  |
+
+## Phase 2 / P2-CP3 — authentication API and account settings
+
+**Status: implemented and technically verified; owner review/approval pending.** The implementation adds the eight
+approved `/auth` endpoints, a default-deny application dependency with the explicit health/CSRF/
+registration/login public allowlist, CSRF enforcement on unsafe methods, PostgreSQL-backed account
+operations, Redis-backed login/registration throttling, generic registration/login outcomes,
+session rotation and revocation, and OpenAPI coverage. Frontend screens and route protection remain
+for P2-CP4.
+
+Files written:
+
+- `backend/mccarthy_api/accounts/dependencies.py` — default-deny authentication and CSRF checks.
+- `backend/mccarthy_api/accounts/router.py` — CSRF bootstrap, registration, login, current user,
+  logout, sign-out-everywhere, profile update and password change.
+- `backend/mccarthy_api/app.py` — global request guard, Redis lifecycle, auth router and stable
+  structured authentication errors; API documentation routes are disabled so the public surface
+  remains the approved allowlist.
+- `backend/tests/unit/test_app.py` — OpenAPI route coverage.
+- `backend/tests/unit/test_observability.py` — explicitly bypasses the auth guard in synthetic
+  error-envelope tests so those tests remain scoped to observability rather than API authorization.
+- `backend/tests/integration/test_auth_api.py` — real PostgreSQL/Redis API flows, concurrent
+  duplicate registration, generic login errors, CSRF and default-deny checks.
+- `pyproject.toml` and `uv.lock` — `httpx2` added to the development group for FastAPI `TestClient`
+  integration coverage, avoiding Starlette's `httpx` fallback deprecation warning.
+- `frontend/src/lib/api/schema.d.ts` — regenerated from the updated FastAPI OpenAPI schema.
+- `docs/phase-2-authentication-plan.md` — checkpoint status advanced to P2-CP3.
+
+Evidence:
+
+| Item | State | Notes |
+| --- | --- | --- |
+| Dependency lock/sync | verified | `uv lock`, `uv sync --all-packages`, and `uv lock --check` passed; 77 packages resolved. |
+| Generated frontend API types | verified | `npm run api:types` and `npm run api:types:check` passed; the generated schema is current. |
+| Ruff format and lint | verified | The complete repository check reports 60 files formatted and `All checks passed!`. |
+| Mypy | verified | `uv run mypy` passed: no issues in 19 source files. |
+| Python unit tests | verified | Full default suite: 289 passed, 12 deselected. |
+| Frontend checks | verified | Prettier, ESLint, TypeScript, OpenAPI drift check, Vitest (2 passed) and production build passed. |
+| Compose and whitespace | verified | `docker compose config --quiet` and `git diff --check` passed. |
+| FastAPI TestClient warning | verified | Import passed with `StarletteDeprecationWarning` configured as an error after adding `httpx2`. |
+| PostgreSQL/Redis auth API integration | verified | Owner-run command passed: 5 tests in `backend/tests/integration/test_auth_api.py`; output supplied 2026-12-18. |
+| Playwright browser tests | not run | The verification script was run with `-SkipE2E`; browser tests remain for the final integration gate. |
+| Owner review/approval | pending | Review the changed files and evidence before P2-CP4 begins. |
 
 ## Phase 1 checkpoints
 

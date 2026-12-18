@@ -1,6 +1,6 @@
 # Phase 2 — Authentication design and checkpoint plan
 
-- Status: design plan approved; P2-CP1 implementation complete, committed and pushed; P2-CP2 implementation and scoped live integration verification complete, awaiting owner review.
+- Status: design plan approved; P2-CP1 and P2-CP2 implementations complete, owner-approved, committed and pushed; P2-CP3 implementation is in progress.
 - Owner-approved design decisions: 2026-12-17.
 - Governing records: [ADR-0001](adr/0001-browser-authentication-server-side-sessions.md),
   [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md)
@@ -253,8 +253,8 @@ Relevant current state:
 
 Checkpoints are internal to Phase 2 and are completed one at a time under ADR-0011. Each checkpoint
 ends with the owner reviewing the changed files and observed verification output before the next
-checkpoint starts. P2-CP1 has been implemented, owner-approved, committed and pushed. P2-CP2 is in
-progress; P2-CP3 through P2-CP5 have not started.
+checkpoint starts. P2-CP1 and P2-CP2 have been implemented, owner-approved, committed and pushed.
+P2-CP3 is in progress; P2-CP4 and P2-CP5 have not started.
 
 ### P2-CP1 — Identity, persistence and configuration
 
@@ -415,8 +415,7 @@ confirmation; this does not affect the normal Compose project or its volumes.
 
 ## 6. Not part of this approval
 
-This is a design and planning change only. It does not add models, migrations, settings, routes,
-dependencies, frontend components, tests or runtime behavior. The first implementation change
-must follow the approved P2-CP1 scope under ADR-0011, with the owner reviewing its changed files
-and verification evidence before P2-CP2 begins. This planning approval does not authorize later
-checkpoints or Phase 2 completion.
+The original planning approval authorized the checkpoint plan and product/security decisions, not
+the automatic implementation or completion of later checkpoints. Implementation remains limited
+to the individually approved checkpoint, with changed files and observed verification evidence
+reviewed by the owner under ADR-0011 before the next checkpoint begins.

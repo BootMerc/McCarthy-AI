@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from mccarthy_api import app as app_module
+from mccarthy_api.accounts.dependencies import enforce_request_security
 from mccarthy_api.app import create_app
 from mccarthy_api.core.observability import JsonLogFormatter, request_id_context
 from mccarthy_api.core.settings import Settings
@@ -111,6 +112,8 @@ def test_client_cannot_choose_the_request_id() -> None:
 
 def test_validation_errors_use_the_standard_envelope() -> None:
     app = create_app(settings=make_settings())
+    # This synthetic route is only testing FastAPI's validation envelope, not auth.
+    app.dependency_overrides[enforce_request_security] = lambda: None
 
     @app.get("/test/validate")
     def validate(required_value: int) -> dict[str, int]:
@@ -125,6 +128,7 @@ def test_validation_errors_use_the_standard_envelope() -> None:
 
 def test_http_errors_use_safe_envelope_and_match_request_id() -> None:
     app = create_app(settings=make_settings())
+    app.dependency_overrides[enforce_request_security] = lambda: None
 
     @app.get("/test/missing")
     def missing() -> None:
@@ -140,6 +144,7 @@ def test_http_errors_use_safe_envelope_and_match_request_id() -> None:
 
 def test_unexpected_errors_return_safe_500_envelope() -> None:
     app = create_app(settings=make_settings())
+    app.dependency_overrides[enforce_request_security] = lambda: None
 
     @app.get("/test/crash")
     def crash() -> None:
