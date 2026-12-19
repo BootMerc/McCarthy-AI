@@ -1,8 +1,8 @@
 # Phase 3: Dataset ingestion and lifecycle
 
-**Status:** P3-CP1 is owner-approved, committed and pushed. P3-CP2 (secure upload and dataset API)
-is implemented and technically verified; awaiting owner review/approval. File parsing and worker
-processing are not implemented yet.
+**Status:** P3-CP1 and P3-CP2 are owner-approved, committed and pushed (`5276b9c` and `cd60bf4`).
+P3-CP3 (ingestion engine and worker) is implemented and technically verified; awaiting owner
+review/approval. It is not committed or pushed.
 
 ## Goal
 
@@ -34,9 +34,8 @@ for dataset and job state; Redis/Celery transports work but does not own its lif
   exception text or uploaded content.
 - `IngestionJob` is durable PostgreSQL state. A worker must claim a queued job atomically and
   heartbeat while running. Duplicate Celery messages must not process one version concurrently.
-  A later CP3 dispatch/reconciliation mechanism must recover queued jobs when Redis publication
-  fails; do not make successful upload persistence depend on Redis being available for the
-  database transaction.
+  A dispatcher/reconciliation mechanism recovers queued jobs when Redis publication fails; do not
+  make successful upload persistence depend on Redis being available for the database transaction.
 - A `StorageDeletion` journal entry has no foreign key to the resource being deleted. It must
   survive the dataset/version cascade so a worker can retry file deletion after the rows are gone.
 - Per-user ownership is enforced in database relationships and every API query; opaque UUIDs do
@@ -129,8 +128,7 @@ owner-approved and pushed as `5276b9c` (`feat(datasets): add dataset lifecycle p
 
 ## P3-CP2: Secure upload and dataset API
 
-**Status:** implemented and technically verified; awaiting owner review/approval. Not committed or
-pushed. Hosted GitHub Actions has not run against this uncommitted CP2 candidate.
+**Status:** owner-approved, committed and pushed as `cd60bf4`.
 
 **Exit gate and observed evidence (2026-12-19)**
 
@@ -151,21 +149,80 @@ pushed. Hosted GitHub Actions has not run against this uncommitted CP2 candidate
   checks passed. The exact isolated project was confirmed before its containers, network, three
   disposable volumes and uniquely tagged image were removed.
 - `git diff --check` passed. The normal development database/volumes, `.env`, README and pre-existing
-  `HANDOFF.md` were not changed. CP2 has not been committed or pushed.
+  `HANDOFF.md` were not changed.
+
+## P3-CP3: Ingestion engine and worker
+
+**Status:** implemented and technically verified; awaiting owner review/approval. Not committed or
+pushed. Hosted GitHub Actions has not run against this uncommitted CP3 candidate.
+
+**Implementation delivered (2026-12-20)**
+
+- Added `python-calamine` and PyArrow as production backend dependencies, with `httpx` only in the
+  development dependency group for the real-service integration test.
+- CSV parsing uses strict streaming rows, UTF BOM/UTF-8 detection with Windows-1252 fallback and
+  delimiter sniffing. XLS/XLSX parsing uses Calamine and selects the first worksheet. XLSX ZIP
+  archives are checked for OOXML structure, macro payloads, encrypted members, entry count,
+  compression ratio and total uncompressed size; XLS checks its OLE container signature.
+- All columns are scanned as text before type inference and a second streaming pass writes batched,
+  Zstandard-compressed Parquet. Leading-zero identifiers remain strings; integers outside int64
+  remain strings rather than silently losing precision. Header normalization, malformed CSV,
+  inconsistent row width, cell size and configured row/column limits are enforced.
+- Profiles include column type, null count, bounded distinct-count metadata, representative
+  examples, numeric/date ranges and bounded top values. A ready version stores the Parquet storage
+  key and byte size, row/column counts, profile and completion timestamp.
+- Raw file size and SHA-256 are checked before and after parsing. The Parquet artifact is written
+  under a private staging path, checked against the free-space reserve, fsync'd and atomically
+  published under a server-generated key. Failed or stale work removes its unreferenced snapshot.
+- Added durable PostgreSQL dispatch scheduling, Celery Beat dispatch/reconciliation, atomic job
+  claims, task-ID-bound heartbeat leases, duplicate-delivery protection, exponential retry timing,
+  bounded attempts, stale-worker recovery and terminal safe error codes. PostgreSQL remains the
+  lifecycle source of truth; Redis/Celery transports work.
+- The per-user storage quota now counts both raw uploads and generated Parquet files. Worker
+  completion locks the owner row and checks the combined quota before marking the version ready.
+- Added migration `0004_ingestion_dispatch` for dispatch/retry timing and Parquet artifact size,
+  updated settings and Compose's ingest worker to run Beat, and regenerated frontend OpenAPI types.
+
+**Observed verification (2026-12-20)**
+
+- `uv run ruff check .`, `uv run mypy`, `uv run pytest -q`, `uv lock --check` and `git diff --check`
+  passed. The default Python suite reports 329 passed; real integration tests are deselected from
+  the default local run and exercised in the isolated stack.
+- Alembic head is `0004_ingestion_dispatch`; the isolated migration service completed successfully.
+- `scripts/stack-smoke.ps1` passed all 18 PostgreSQL/Redis integration tests, including real API
+  uploads, raw file access from the worker's shared volume, Parquet output and metadata, malformed
+  CSV rejection, duplicate task delivery and stale worker recovery. The live Chromium authentication
+  regression passed (1 test). API and both workers became healthy.
+- The exact isolated Compose project was confirmed before cleanup. Its six containers, network,
+  three temporary volumes and uniquely tagged backend image were removed. Normal development
+  containers/volumes were not used or changed.
+- Frontend `npm run api:types`, `api:types:check`, `typecheck`, `lint`, `test` (10 passed) and
+  `build` passed. The generated API schema matches FastAPI OpenAPI.
+- Hosted GitHub Actions has not run against the uncommitted CP3 candidate. CP3 has not been
+  committed or pushed; `.env`, README and the pre-existing untracked `HANDOFF.md` were not changed.
+
+**Known CP3 boundaries**
+
+- Excel currently reads the first worksheet only. An Excel numeric cell with a display-only custom
+  format for leading zeroes may be read as a number by the engine; store identifiers as text in the
+  workbook to preserve those zeroes. The XLSX fixture covers text identifier cells; a legacy binary
+  `.xls` fixture is not yet part of the integration suite.
+- Malware scanning, encryption-at-rest, production storage isolation, backup/restore, retention and
+  operational monitoring remain production-readiness work. Dataset UI is CP4; deletion/purge and
+  storage reconciliation are CP5; full Phase 3 acceptance remains CP6.
 
 ## Remaining Phase 3 checkpoints
 
 ### P3-CP2: Secure upload and dataset API
 
-Implemented as described above. Remaining work in Phase 3 is the CP3 ingestion engine/worker,
-CP4 frontend, CP5 safe deletion and CP6 full Phase 3 acceptance.
+Implemented, approved and pushed as `cd60bf4`. Remaining work in Phase 3 is CP4 frontend, CP5 safe
+deletion and CP6 full Phase 3 acceptance.
 
 ### P3-CP3: Ingestion engine and worker
 
-Add the Excel reader and Parquet writer dependencies. Implement CSV/XLSX/XLS parsing, text-first
-loading, explicit type inference, row/column validation, profile generation, Parquet snapshots,
-atomic job claims, heartbeats, retry/failure handling and queued-job redispatch/reconciliation.
-Test real sample files, malformed inputs, worker loss and duplicate delivery.
+Implemented as described above; awaiting owner review and approval. No CP3 commit or push has been
+made. Remaining boundaries are first-sheet-only Excel support, no binary `.xls` fixture yet, and
+production storage controls. CP4 follows after CP3 approval.
 
 ### P3-CP4: Dataset frontend
 

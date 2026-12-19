@@ -120,6 +120,11 @@ def _check_free_space(settings: Settings, root: Path, next_chunk_bytes: int) -> 
         raise StorageSpaceLow("The storage volume is low on free space.")
 
 
+def ensure_storage_reserve(settings: Settings, estimated_next_bytes: int = 0) -> None:
+    """Keep the configured free-space reserve while creating derived artifacts."""
+    _check_free_space(settings, storage_root(settings), estimated_next_bytes)
+
+
 def _copy_bounded(
     source: BinaryIO,
     destination: BinaryIO,

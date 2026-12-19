@@ -1,15 +1,15 @@
 # PROGRESS
 
 - Current phase: Phase 3, dataset ingestion and lifecycle.
-- Current checkpoint: P3-CP2 (secure upload and dataset API) is implemented and technically
-  verified; awaiting owner review/approval. Ruff formatting/lint, mypy and Python unit tests passed
-  (305 passed, 17 integration tests deselected). `scripts/verify.ps1 -SkipE2E` passed after the
-  final CP2 source change: frontend tests/build, TypeScript, OpenAPI drift, docs formatting and
-  Compose config all passed. The isolated `scripts/stack-smoke.ps1` run applied the migrations,
-  passed all 17 real PostgreSQL/Redis integration tests in 14.69s and passed 1 live Chromium test
-  in 4.3s. API and both workers became healthy; the isolated containers, network, three volumes and
-  generated image were removed after exact-name confirmation. P3-CP2 is not committed or pushed;
-  hosted GitHub Actions on this uncommitted candidate has not run.
+- Current checkpoint: P3-CP3 (ingestion engine and worker) is implemented and technically verified;
+  awaiting owner review/approval. Ruff lint, mypy, lockfile validation and Python unit tests passed
+  (329 passed). Frontend OpenAPI generation/drift, TypeScript, ESLint, Vitest (10 passed) and the
+  production build passed. The isolated `scripts/stack-smoke.ps1` run applied migration 0004, passed
+  all 18 real PostgreSQL/Redis integration tests and 1 live Chromium test; the exact isolated
+  containers, network, three temporary volumes and tagged image were removed. CP3 is not committed
+  or pushed; hosted GitHub Actions on this uncommitted candidate has not run.
+- P3-CP2 (secure upload and dataset API) was owner-approved and pushed as `cd60bf4`
+  (`feat(datasets): add authenticated dataset upload API`).
 - P3-CP1 (dataset-domain persistence) was owner-approved on 2026-12-19 and committed/pushed as
   `5276b9c` (`feat(datasets): add dataset lifecycle persistence`).
 - Phase 2 was owner-approved and completed on 2026-12-19. P2-CP5 was committed and pushed as
@@ -219,8 +219,7 @@ untracked and untouched.
 
 ## Phase 3 / P3-CP2 — secure upload and dataset API
 
-**Status: implemented and technically verified; awaiting owner review/approval.** No CP2 commit or
-push has been made. Hosted GitHub Actions has not run against this uncommitted candidate.
+**Status: implemented, technically verified and owner-approved; committed and pushed as `cd60bf4`.**
 
 Files written or changed:
 
@@ -253,11 +252,68 @@ Verification evidence:
 | Git whitespace                         | verified | `git diff --check` passed.                                                                                                                                                    |
 | Hosted GitHub Actions on CP2 candidate | not run  | CP2 is uncommitted; the base branch's latest hosted run (#9) predates CP2.                                                                                                    |
 
-CP2 boundaries: the API accepts only one file per multipart request and validates the filename
-extension, but internal file signature checks and parsing remain CP3. It writes raw files and stores
-queued ingestion jobs but does not dispatch tasks, produce Parquet or profile data. Dataset UI is
-CP4; deletion-impact and storage purge are CP5. The `.env`, README, normal database/volumes and
-pre-existing untracked `HANDOFF.md` were not modified.
+CP2 boundaries at the time of its review: the API accepts only one file per multipart request and
+validates the filename extension; internal file signature checks and parsing were deferred to CP3.
+It writes raw files and stores queued ingestion jobs. Dataset UI is CP4; deletion-impact and storage
+purge are CP5. The `.env`, README, normal database/volumes and pre-existing untracked `HANDOFF.md`
+were not modified.
+
+## Phase 3 / P3-CP3 — ingestion engine and worker
+
+**Status: implemented and technically verified; awaiting owner review/approval.** No CP3 commit or
+push has been made. Hosted GitHub Actions has not run against this uncommitted candidate.
+
+Files written or changed:
+
+- `backend/mccarthy_api/datasets/ingestion.py` — defensive CSV/XLSX/XLS source validation, streaming
+  text-first parsing, header normalization, type inference, row/column checks, bounded profiling,
+  batched Zstandard Parquet output, raw digest rechecks and private atomic snapshot publication.
+- `backend/mccarthy_api/tasks/ingest.py` — atomic PostgreSQL job claims, task-ID-bound heartbeats,
+  completion/failure/retry state transitions, stale lease recovery and durable job dispatch.
+- `backend/mccarthy_api/datasets/models.py` and
+  `backend/migrations/versions/0004_ingestion_dispatch.py` — retry/dispatch timestamps, lookup index
+  and Parquet byte-size metadata/invariant.
+- `backend/mccarthy_api/celery_app.py`, `backend/mccarthy_api/core/settings.py` and `compose.yaml` —
+  Celery task registration, periodic Beat dispatcher, bounded retry/lease settings and ingest-worker
+  Beat startup.
+- `backend/mccarthy_api/datasets/storage.py` and `datasets/router.py` — free-space guard for derived
+  artifacts, Parquet metadata in API responses and combined raw-plus-Parquet storage quota.
+- `backend/tests/unit/test_dataset_ingestion.py` — CSV/XLSX parsing, type inference, identifier
+  preservation, malformed CSV, size/row/column bounds, digest checks and snapshot output.
+- `backend/tests/integration/test_dataset_ingestion_worker.py` — real API uploads on the shared
+  storage volume, worker processing, malformed-file failure, duplicate delivery and stale-worker
+  recovery against PostgreSQL/Redis.
+- `backend/pyproject.toml` and `uv.lock` — `python-calamine` and PyArrow production dependencies;
+  `httpx` is development-only for the integration test.
+- `backend/tests/unit/`, `backend/tests/integration/`, `.env.example`, `scripts/stack-smoke.ps1` and
+  generated `frontend/src/lib/api/schema.d.ts` — settings, migration, service, Compose and API
+  contract coverage/updates.
+- `docs/phase-3-dataset-plan.md`, `docs/architecture.md`, `docs/security.md` and
+  `docs/development_roadmap.md` — CP3 implementation, evidence and boundaries.
+
+Verification evidence:
+
+| Check                                  | State    | Observed result                                                                                                                       |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Ruff lint                              | verified | `uv run ruff check .` passed.                                                                                                         |
+| Mypy                                   | verified | `uv run mypy` passed with no issues.                                                                                                  |
+| Python unit suite                      | verified | 329 passed; 18 integration tests are exercised separately by the isolated stack.                                                      |
+| Dependency lock                        | verified | `uv lock --check` passed.                                                                                                             |
+| Alembic migration                      | verified | Isolated migration service applied `0004_ingestion_dispatch` successfully.                                                            |
+| PostgreSQL/Redis worker integration    | verified | 18 passed in 25.48s, including real upload-to-worker processing, Parquet persistence, malformed CSV, duplicate delivery and recovery. |
+| Live Chromium regression               | verified | 1 authentication test passed in 10.3s against the isolated API.                                                                       |
+| Frontend API types and checks          | verified | API types generated and matched OpenAPI; TypeScript, ESLint, Vitest 10 and Vite production build passed.                              |
+| Isolated resource cleanup              | verified | Exact CP3 project confirmed; its 6 containers, network, 3 temporary volumes and uniquely tagged image were removed.                   |
+| Git whitespace                         | verified | `git diff --check` passed.                                                                                                            |
+| Hosted GitHub Actions on CP3 candidate | not run  | CP3 remains uncommitted; hosted CI has not run against these changes.                                                                 |
+
+CP3 boundaries: Excel currently reads only the first worksheet. A numeric Excel cell with a
+display-only custom number format for leading zeroes may be returned as a number; identifiers that
+must retain leading zeroes should be stored as text. The XLSX fixture exercises text identifiers;
+a legacy binary `.xls` fixture is not yet included. Malware scanning, encryption-at-rest, production
+storage isolation, backup/restore and retention require operational review. Dataset UI remains CP4;
+deletion-impact, purge and storage reconciliation remain CP5; full Phase 3 acceptance remains CP6.
+The `.env`, README, normal database/volumes and pre-existing untracked `HANDOFF.md` were not modified.
 
 ## Phase 1 checkpoints
 

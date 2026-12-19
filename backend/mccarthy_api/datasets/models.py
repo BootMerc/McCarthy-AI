@@ -76,7 +76,12 @@ class DatasetVersion(Base):
             "column_count IS NULL OR column_count >= 0", name="ck_dataset_versions_column_count"
         ),
         CheckConstraint(
-            "status <> 'ready' OR (parquet_storage_key IS NOT NULL AND row_count IS NOT NULL "
+            "parquet_size_bytes IS NULL OR parquet_size_bytes > 0",
+            name="ck_dataset_versions_parquet_size_positive",
+        ),
+        CheckConstraint(
+            "status <> 'ready' OR (parquet_storage_key IS NOT NULL AND parquet_size_bytes IS NOT NULL "
+            "AND row_count IS NOT NULL "
             "AND column_count IS NOT NULL AND profile IS NOT NULL AND completed_at IS NOT NULL)",
             name="ck_dataset_versions_ready_complete",
         ),
@@ -102,6 +107,7 @@ class DatasetVersion(Base):
     raw_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     raw_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     parquet_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    parquet_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="queued", server_default=text("'queued'")
     )
@@ -143,6 +149,12 @@ class IngestionJob(Base):
         UniqueConstraint("dataset_version_id", name="uq_ingestion_jobs_dataset_version"),
         Index("ix_ingestion_jobs_queue", "status", "created_at"),
         Index(
+            "ix_ingestion_jobs_dispatch",
+            "status",
+            "next_attempt_at",
+            "last_dispatched_at",
+        ),
+        Index(
             "ix_ingestion_jobs_running_heartbeat",
             "heartbeat_at",
             postgresql_where=text("status = 'running'"),
@@ -165,6 +177,10 @@ class IngestionJob(Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class StorageDeletion(Base):

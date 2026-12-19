@@ -37,4 +37,12 @@ def test_celery_configures_isolated_queues_and_safe_delivery(monkeypatch) -> Non
     assert tuple(queue.name for queue in application.conf.task_queues) == ("ingest", "training")
     assert application.conf.task_routes["mccarthy_api.tasks.smoke.ingest"]["queue"] == "ingest"
     assert application.conf.task_routes["mccarthy_api.tasks.smoke.training"]["queue"] == "training"
+    assert (
+        application.conf.beat_schedule["dispatch-and-reconcile-dataset-ingestion"]["task"]
+        == "mccarthy_api.tasks.ingest.dispatch_queued_ingestions"
+    )
+    assert (
+        application.conf.beat_schedule["dispatch-and-reconcile-dataset-ingestion"]["schedule"]
+        == settings.ingest_dispatch_interval_seconds
+    )
     get_settings.cache_clear()

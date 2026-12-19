@@ -103,6 +103,7 @@ services:
       - worker
       - --loglevel=INFO
       - --queues=ingest
+      - --beat
       - --concurrency=${INGEST_WORKER_CONCURRENCY:-2}
       - --hostname=ingest@%h
     mem_limit: ${INGEST_WORKER_MEM_LIMIT:-1536m}

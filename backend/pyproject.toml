@@ -10,8 +10,10 @@ dependencies = [
     "fastapi>=0.162",
     "mccarthy-ml",
     "psycopg[binary]>=3.3",
+    "pyarrow>=23",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
+    "python-calamine>=0.11",
     "python-multipart>=0.0.20",
     "redis>=8.1",
     "sqlalchemy>=2.1",
@@ -27,3 +29,8 @@ packages = ["mccarthy_api"]
 
 [tool.uv.sources]
 mccarthy-ml = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+]

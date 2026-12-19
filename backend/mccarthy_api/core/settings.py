@@ -122,6 +122,11 @@ class Settings(BaseSettings):
     max_queued_ingest_jobs: int = Field(default=20, gt=0)
     train_worker_concurrency: int = Field(default=1, gt=0)
     ingest_worker_concurrency: int = Field(default=2, gt=0)
+    ingest_max_attempts: int = Field(default=3, gt=0, le=10)
+    ingest_heartbeat_interval_seconds: int = Field(default=15, gt=0, le=300)
+    ingest_stale_after_seconds: int = Field(default=120, gt=0, le=3600)
+    ingest_dispatch_interval_seconds: int = Field(default=15, gt=0, le=300)
+    ingest_dispatch_grace_seconds: int = Field(default=60, gt=0, le=3600)
     train_n_jobs: int = Field(default=2, gt=0)
 
     # --- memory protection (budgets in MiB, container limits in Docker format) ---
@@ -287,6 +292,14 @@ class Settings(BaseSettings):
             problems.append(
                 "LOGIN_PROGRESSIVE_BACKOFF_BASE_SECONDS must not exceed "
                 "LOGIN_PROGRESSIVE_BACKOFF_MAX_SECONDS"
+            )
+        if self.ingest_stale_after_seconds <= self.ingest_heartbeat_interval_seconds * 2:
+            problems.append(
+                "INGEST_STALE_AFTER_SECONDS must exceed twice INGEST_HEARTBEAT_INTERVAL_SECONDS"
+            )
+        if self.ingest_dispatch_grace_seconds < self.ingest_dispatch_interval_seconds:
+            problems.append(
+                "INGEST_DISPATCH_GRACE_SECONDS must be at least INGEST_DISPATCH_INTERVAL_SECONDS"
             )
         return problems
 

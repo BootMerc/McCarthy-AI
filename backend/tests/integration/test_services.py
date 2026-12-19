@@ -18,7 +18,7 @@ pytestmark = pytest.mark.integration
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_CONFIG = REPOSITORY_ROOT / "backend" / "migrations" / "alembic.ini"
-DATASETS_REVISION = "0003_datasets_ingestion"
+DATASETS_REVISION = "0004_ingestion_dispatch"
 
 
 def test_postgres_connectivity_and_dataset_migration() -> None:

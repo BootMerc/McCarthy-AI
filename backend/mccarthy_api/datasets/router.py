@@ -62,6 +62,7 @@ class DatasetVersionResponse(BaseModel):
     original_filename: str
     source_format: Literal["csv", "xlsx", "xls"]
     raw_size_bytes: int
+    parquet_size_bytes: int | None
     status: Literal["queued", "processing", "ready", "failed"]
     row_count: int | None
     column_count: int | None
@@ -190,7 +191,10 @@ def _lock_owner(db: Session, user_id: UUID) -> None:
 
 def _storage_used_bytes(db: Session, user_id: UUID) -> int:
     used = db.scalar(
-        select(func.coalesce(func.sum(DatasetVersion.raw_size_bytes), 0))
+        select(
+            func.coalesce(func.sum(DatasetVersion.raw_size_bytes), 0)
+            + func.coalesce(func.sum(DatasetVersion.parquet_size_bytes), 0)
+        )
         .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
         .where(Dataset.owner_id == user_id)
     )

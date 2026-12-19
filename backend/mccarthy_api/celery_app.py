@@ -19,13 +19,20 @@ def create_celery_app(settings: Settings) -> Celery:
         "mccarthy",
         broker=settings.redis_url.get_secret_value(),
         backend=None,
-        include=["mccarthy_api.tasks.smoke"],
+        include=["mccarthy_api.tasks.smoke", "mccarthy_api.tasks.ingest"],
     )
     application.conf.update(
         accept_content=("json",),
         broker_connection_retry_on_startup=True,
         broker_transport_options={
             "visibility_timeout": settings.training_time_limit_s + 600,
+        },
+        beat_schedule={
+            "dispatch-and-reconcile-dataset-ingestion": {
+                "task": "mccarthy_api.tasks.ingest.dispatch_queued_ingestions",
+                "schedule": float(settings.ingest_dispatch_interval_seconds),
+                "options": {"queue": "ingest"},
+            }
         },
         enable_utc=True,
         result_backend=None,
@@ -55,6 +62,6 @@ def create_celery_app(settings: Settings) -> Celery:
 celery_app = create_celery_app(get_settings())
 
 
-def celery_task(*, name: str) -> Callable[[TaskFunction], TaskFunction]:
+def celery_task(*, name: str, bind: bool = False) -> Callable[[TaskFunction], TaskFunction]:
     """Preserve the wrapped task's type despite Celery's untyped decorator API."""
-    return cast(Callable[[TaskFunction], TaskFunction], celery_app.task(name=name))
+    return cast(Callable[[TaskFunction], TaskFunction], celery_app.task(name=name, bind=bind))

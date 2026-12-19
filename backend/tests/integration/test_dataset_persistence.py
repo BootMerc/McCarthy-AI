@@ -111,7 +111,8 @@ def test_dataset_constraints_and_deletion_journal_survive_owner_cascade() -> Non
                 connection.execute(
                     text(
                         "UPDATE dataset_versions SET status = 'ready', "
-                        "parquet_storage_key = :key, row_count = 10, column_count = 3, "
+                        "parquet_storage_key = :key, parquet_size_bytes = 256, "
+                        "row_count = 10, column_count = 3, "
                         "profile = '{}'::jsonb, completed_at = now() WHERE id = :id"
                     ),
                     {"id": version_id, "key": f"parquet/{version_id.hex}"},

@@ -11,7 +11,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 MIGRATIONS_DIR = REPOSITORY_ROOT / "backend" / "migrations"
 INITIAL_REVISION = "0001_initial"
 ACCOUNTS_REVISION = "0002_accounts_sessions"
-DATASETS_REVISION = "0003_datasets_ingestion"
+DATASETS_REVISION = "0004_ingestion_dispatch"
 
 
 def test_alembic_scripts_live_in_the_approved_backend_migrations_directory() -> None:
@@ -42,11 +42,11 @@ def test_accounts_revision_follows_the_initial_baseline() -> None:
     assert revision.down_revision == INITIAL_REVISION
 
 
-def test_datasets_revision_follows_accounts_and_is_the_only_head() -> None:
+def test_dataset_dispatch_revision_follows_dataset_schema_and_is_the_only_head() -> None:
     config = Config(str(MIGRATIONS_DIR / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
 
     assert scripts.get_heads() == [DATASETS_REVISION]
     revision = scripts.get_revision(DATASETS_REVISION)
     assert revision is not None
-    assert revision.down_revision == ACCOUNTS_REVISION
+    assert revision.down_revision == "0003_datasets_ingestion"

@@ -391,6 +391,8 @@ export interface components {
             source_format: "csv" | "xlsx" | "xls";
             /** Raw Size Bytes */
             raw_size_bytes: number;
+            /** Parquet Size Bytes */
+            parquet_size_bytes: number | null;
             /**
              * Status
              * @enum {string}

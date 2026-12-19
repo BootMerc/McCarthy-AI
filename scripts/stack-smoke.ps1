@@ -12,7 +12,7 @@ $composeFile = Join-Path $repositoryRoot "compose.yaml"
 $environmentFile = Join-Path $repositoryRoot ".env"
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 8)
-$projectName = "mccarthy-cp5-smoke-$timestamp-$suffix"
+$projectName = "mccarthy-cp3-smoke-$timestamp-$suffix"
 $imageName = "mccarthy-backend:$projectName"
 $overrideFile = Join-Path $env:TEMP "$projectName.override.yaml"
 $locationPushed = $false
@@ -86,7 +86,7 @@ try {
     Push-Location $repositoryRoot
     $locationPushed = $true
 
-    Write-Host "CP5 isolated stack smoke test" -ForegroundColor Cyan
+Write-Host "CP3 isolated stack smoke test" -ForegroundColor Cyan
     Write-Host "Disposable Compose project: $projectName"
     Write-Host "The regular Compose project and its volumes will not be stopped or removed."
 
@@ -232,6 +232,7 @@ services:
         $env:APP_ENV = "development"
         $env:DATABASE_URL = "postgresql+psycopg://${encodedDatabaseUser}:${encodedDatabasePassword}@127.0.0.1:${postgresPort}/${encodedDatabaseName}"
         $env:REDIS_URL = "redis://127.0.0.1:${redisPort}/0"
+        $env:API_PROXY_TARGET = "http://127.0.0.1:$apiPort"
 
         Write-Host "`nRunning integration tests against the isolated PostgreSQL, Redis and worker services..." -ForegroundColor Cyan
         & uv run pytest -q -o "addopts=-ra --strict-markers --strict-config --import-mode=importlib" -m integration backend/tests/integration
@@ -240,7 +241,6 @@ services:
             throw "Integration tests failed (exit $testExitCode)."
         }
 
-        $env:API_PROXY_TARGET = "http://127.0.0.1:$apiPort"
         $env:MCCARTHY_LIVE_E2E = "1"
         Write-Host "`nRunning the live Chromium authentication flow against the isolated API..." -ForegroundColor Cyan
         & npm --prefix frontend run test:e2e -- --grep "@live" --workers=1

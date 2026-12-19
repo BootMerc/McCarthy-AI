@@ -40,6 +40,11 @@ APPROVED_DEFAULTS: dict[str, Any] = {
     "max_queued_ingest_jobs": 20,
     "train_worker_concurrency": 1,
     "ingest_worker_concurrency": 2,
+    "ingest_max_attempts": 3,
+    "ingest_heartbeat_interval_seconds": 15,
+    "ingest_stale_after_seconds": 120,
+    "ingest_dispatch_interval_seconds": 15,
+    "ingest_dispatch_grace_seconds": 60,
     "train_n_jobs": 2,
     "train_memory_budget_mb": 2560,
     "ingest_memory_budget_mb": 1024,
@@ -279,6 +284,14 @@ def test_the_default_budgets_leave_at_least_20_percent_headroom() -> None:
         (
             {"login_progressive_backoff_base_seconds": 31},
             "LOGIN_PROGRESSIVE_BACKOFF_BASE_SECONDS must not exceed",
+        ),
+        (
+            {"ingest_heartbeat_interval_seconds": 60, "ingest_stale_after_seconds": 120},
+            "INGEST_STALE_AFTER_SECONDS must exceed twice",
+        ),
+        (
+            {"ingest_dispatch_interval_seconds": 30, "ingest_dispatch_grace_seconds": 15},
+            "INGEST_DISPATCH_GRACE_SECONDS must be at least",
         ),
     ],
 )

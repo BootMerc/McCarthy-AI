@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
+from mccarthy_api.accounts.models import User  # noqa: F401
 from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob, StorageDeletion
 
 
@@ -35,6 +36,7 @@ def test_dataset_versions_are_ordered_immutable_file_records() -> None:
         "ck_dataset_versions_raw_sha256",
         "ck_dataset_versions_status",
         "ck_dataset_versions_ready_complete",
+        "ck_dataset_versions_parquet_size_positive",
         "uq_dataset_versions_number",
         "uq_dataset_versions_raw_storage_key",
         "uq_dataset_versions_parquet_storage_key",
