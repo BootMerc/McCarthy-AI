@@ -24,6 +24,9 @@ from mccarthy_api.core.observability import (
     request_id_context,
 )
 from mccarthy_api.core.settings import Settings, get_settings
+from mccarthy_api.datasets.middleware import UploadRequestLimitMiddleware
+from mccarthy_api.datasets.router import router as datasets_router
+from mccarthy_api.datasets.router import system_router
 
 
 class HealthResponse(BaseModel):
@@ -69,6 +72,8 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    # Request context is outermost so early body-limit rejections receive a request ID.
+    application.add_middleware(UploadRequestLimitMiddleware)
     application.add_middleware(RequestContextMiddleware)
 
     @application.exception_handler(StarletteHTTPException)
@@ -146,5 +151,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
         return HealthResponse(status="ready")
 
     application.include_router(authentication_router)
+    application.include_router(datasets_router)
+    application.include_router(system_router)
 
     return application

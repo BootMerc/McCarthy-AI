@@ -1,0 +1,520 @@
+"""Authenticated dataset library, metadata and bounded source-upload endpoints."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated, Literal, cast
+from uuid import UUID, uuid4
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile
+
+from mccarthy_api.accounts.dependencies import get_current_user
+from mccarthy_api.accounts.models import User
+from mccarthy_api.core.database import get_db
+from mccarthy_api.core.settings import Settings
+from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob
+from mccarthy_api.datasets.storage import (
+    MEBIBYTE,
+    EmptyUpload,
+    StorageQuotaExceeded,
+    StorageSpaceLow,
+    StorageUnavailable,
+    StoredUpload,
+    UnsupportedFileType,
+    UploadTooLarge,
+    remove_storage_key,
+    store_upload,
+)
+
+router = APIRouter(prefix="/datasets", tags=["datasets"])
+system_router = APIRouter(prefix="/system", tags=["system"])
+INGEST_QUEUE_LOCK_ID = 1_296_255_316  # Stable PostgreSQL advisory-lock key for queue admission.
+MAX_UPLOAD_FORM_FIELD_BYTES = 64 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetUploadForm:
+    """The one file and optional display name accepted by dataset multipart routes."""
+
+    upload: UploadFile
+    name: str | None
+
+
+class DatasetVersionResponse(BaseModel):
+    """Public version metadata; storage keys and filesystem paths remain private."""
+
+    id: UUID
+    version_number: int
+    original_filename: str
+    source_format: Literal["csv", "xlsx", "xls"]
+    raw_size_bytes: int
+    status: Literal["queued", "processing", "ready", "failed"]
+    row_count: int | None
+    column_count: int | None
+    error_code: str | None
+    created_at: datetime
+    completed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DatasetSummaryResponse(BaseModel):
+    """A dataset row shown in the user's library."""
+
+    id: UUID
+    name: str
+    created_at: datetime
+    updated_at: datetime
+    version_count: int
+    latest_version_number: int | None
+
+
+class DatasetListResponse(BaseModel):
+    items: list[DatasetSummaryResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class DatasetDetailResponse(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
+    updated_at: datetime
+    versions: list[DatasetVersionResponse]
+
+
+class DatasetUploadResponse(BaseModel):
+    dataset: DatasetSummaryResponse
+    version: DatasetVersionResponse
+    message: str
+
+
+class DatasetRenameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class DatasetLimitsResponse(BaseModel):
+    max_upload_bytes: int
+    max_dataset_rows: int
+    max_dataset_columns: int
+    max_queued_ingest_jobs: int
+    storage_quota_bytes: int
+    storage_used_bytes: int
+    storage_remaining_bytes: int
+
+
+def _settings(request: Request) -> Settings:
+    return cast(Settings, request.app.state.settings)
+
+
+async def parse_upload_form(request: Request) -> AsyncIterator[DatasetUploadForm]:
+    """Parse at most one file and one small text field; always close the spooled upload."""
+    form = await request.form(
+        max_files=1,
+        max_fields=1,
+        max_part_size=MAX_UPLOAD_FORM_FIELD_BYTES,
+    )
+    try:
+        keys = list(form.keys())
+        file_values = form.getlist("file")
+        name_values = form.getlist("name")
+        if (
+            "file" not in keys
+            or len(file_values) != 1
+            or not isinstance(file_values[0], UploadFile)
+            or len(name_values) > 1
+            or set(keys) - {"file", "name"}
+        ):
+            raise _raise_error(
+                400, "invalid_multipart", "Upload exactly one file and an optional dataset name."
+            )
+        name = name_values[0] if name_values else None
+        if name is not None and not isinstance(name, str):
+            raise _raise_error(400, "invalid_multipart", "The dataset name field is invalid.")
+        yield DatasetUploadForm(upload=file_values[0], name=name)
+    finally:
+        await form.close()
+
+
+def _raise_error(
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    retry_after: int | None = None,
+) -> HTTPException:
+    headers = {"Retry-After": str(retry_after)} if retry_after is not None else None
+    return HTTPException(
+        status_code=status_code,
+        detail={"code": code, "message": message},
+        headers=headers,
+    )
+
+
+def _normalise_dataset_name(value: str) -> str:
+    name = value.strip()
+    if not 1 <= len(name) <= 255:
+        raise _raise_error(
+            422,
+            "invalid_dataset_name",
+            "Dataset names must contain between 1 and 255 characters.",
+        )
+    if any(ord(character) < 32 or ord(character) == 127 for character in name):
+        raise _raise_error(
+            422, "invalid_dataset_name", "Dataset name contains unsupported characters."
+        )
+    return name
+
+
+def _lock_owner(db: Session, user_id: UUID) -> None:
+    """Serialize one owner's quota checks and uploads across concurrent requests."""
+    owner = db.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    if owner is None:
+        raise HTTPException(status_code=401)
+
+
+def _storage_used_bytes(db: Session, user_id: UUID) -> int:
+    used = db.scalar(
+        select(func.coalesce(func.sum(DatasetVersion.raw_size_bytes), 0))
+        .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
+        .where(Dataset.owner_id == user_id)
+    )
+    return int(used or 0)
+
+
+def _lock_ingest_queue(db: Session, settings: Settings) -> None:
+    """Atomically reserve a slot in the globally bounded PostgreSQL ingestion queue."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": INGEST_QUEUE_LOCK_ID})
+    queued = db.scalar(
+        select(func.count()).select_from(IngestionJob).where(IngestionJob.status == "queued")
+    )
+    if int(queued or 0) >= settings.max_queued_ingest_jobs:
+        raise _raise_error(
+            429,
+            "queue_full",
+            "The dataset processing queue is full. Try again later.",
+            retry_after=30,
+        )
+
+
+def _dataset_summary(db: Session, dataset: Dataset) -> DatasetSummaryResponse:
+    version_count, latest_version_number = db.execute(
+        select(func.count(DatasetVersion.id), func.max(DatasetVersion.version_number)).where(
+            DatasetVersion.dataset_id == dataset.id
+        )
+    ).one()
+    return DatasetSummaryResponse(
+        id=dataset.id,
+        name=dataset.name,
+        created_at=dataset.created_at,
+        updated_at=dataset.updated_at,
+        version_count=int(version_count or 0),
+        latest_version_number=latest_version_number,
+    )
+
+
+def _upload_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, UnsupportedFileType):
+        return _raise_error(415, "unsupported_file_type", str(exc))
+    if isinstance(exc, EmptyUpload):
+        return _raise_error(422, "empty_file", "The uploaded file is empty.")
+    if isinstance(exc, UploadTooLarge):
+        return _raise_error(413, "file_too_large", "The file exceeds the configured upload limit.")
+    if isinstance(exc, StorageQuotaExceeded):
+        return _raise_error(
+            413, "storage_quota_exceeded", "The upload would exceed your storage quota."
+        )
+    if isinstance(exc, StorageSpaceLow):
+        return _raise_error(507, "storage_space_low", "The storage volume is low on free space.")
+    if isinstance(exc, StorageUnavailable):
+        return _raise_error(
+            503, "storage_unavailable", "Dataset storage is temporarily unavailable."
+        )
+    raise exc
+
+
+def _persist_upload(
+    db: Session,
+    request: Request,
+    user: User,
+    upload: UploadFile,
+    *,
+    dataset: Dataset | None,
+    new_dataset_name: str | None = None,
+) -> DatasetUploadResponse:
+    """Create the immutable upload/version/job rows and clean up the file on DB failure."""
+    settings = _settings(request)
+    _lock_owner(db, user.id)
+
+    if dataset is not None:
+        locked_dataset = db.scalar(
+            select(Dataset)
+            .where(Dataset.id == dataset.id, Dataset.owner_id == user.id)
+            .with_for_update()
+        )
+        if locked_dataset is None:
+            raise HTTPException(status_code=404)
+        dataset = locked_dataset
+        latest_version = db.scalar(
+            select(func.max(DatasetVersion.version_number)).where(
+                DatasetVersion.dataset_id == dataset.id
+            )
+        )
+        version_number = int(latest_version or 0) + 1
+    else:
+        if new_dataset_name is None:
+            raise RuntimeError("new datasets require a display name")
+        dataset = Dataset(id=uuid4(), owner_id=user.id, name=new_dataset_name)
+        version_number = 1
+
+    _lock_ingest_queue(db, settings)
+    used_bytes = _storage_used_bytes(db, user.id)
+    quota_bytes = settings.user_storage_quota_mb * MEBIBYTE
+    quota_remaining = quota_bytes - used_bytes
+
+    version_id = uuid4()
+    stored: StoredUpload | None = None
+    try:
+        stored = store_upload(
+            upload,
+            settings,
+            owner_id=user.id,
+            dataset_id=dataset.id,
+            version_id=version_id,
+            quota_remaining_bytes=quota_remaining,
+        )
+        version = DatasetVersion(
+            id=version_id,
+            dataset_id=dataset.id,
+            version_number=version_number,
+            original_filename=stored.original_filename,
+            source_format=stored.source_format,
+            declared_content_type=stored.declared_content_type,
+            raw_storage_key=stored.storage_key,
+            raw_size_bytes=stored.size_bytes,
+            raw_sha256=stored.sha256,
+            status="queued",
+        )
+        job = IngestionJob(dataset_version_id=version_id, status="queued")
+        if version_number > 1:
+            dataset.updated_at = datetime.now(UTC)
+        db.add_all([dataset, version, job])
+        db.flush()
+        db.refresh(dataset)
+        db.refresh(version)
+        result = DatasetUploadResponse(
+            dataset=_dataset_summary(db, dataset),
+            version=DatasetVersionResponse.model_validate(version),
+            message="The upload was saved and added to the processing queue.",
+        )
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        if stored is not None:
+            remove_storage_key(settings, stored.storage_key)
+        raise
+
+
+@router.get("", response_model=DatasetListResponse)
+def list_datasets(
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DatasetListResponse:
+    """List only the authenticated owner's datasets, newest first."""
+    response.headers["Cache-Control"] = "no-store"
+    total = int(
+        db.scalar(select(func.count()).select_from(Dataset).where(Dataset.owner_id == user.id)) or 0
+    )
+    datasets = list(
+        db.scalars(
+            select(Dataset)
+            .where(Dataset.owner_id == user.id)
+            .order_by(Dataset.created_at.desc(), Dataset.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+    return DatasetListResponse(
+        items=[_dataset_summary(db, dataset) for dataset in datasets],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("", response_model=DatasetUploadResponse, status_code=status.HTTP_201_CREATED)
+def create_dataset(
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    upload_form: Annotated[DatasetUploadForm, Depends(parse_upload_form)],
+) -> DatasetUploadResponse:
+    """Create a dataset and its first immutable source version from one multipart upload."""
+    if upload_form.name is None:
+        raise _raise_error(422, "invalid_dataset_name", "A dataset name is required.")
+    try:
+        result = _persist_upload(
+            db,
+            request,
+            user,
+            upload_form.upload,
+            dataset=None,
+            new_dataset_name=_normalise_dataset_name(upload_form.name),
+        )
+    except (
+        UnsupportedFileType,
+        EmptyUpload,
+        UploadTooLarge,
+        StorageQuotaExceeded,
+        StorageSpaceLow,
+        StorageUnavailable,
+    ) as exc:
+        raise _upload_error(exc) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.get("/{dataset_id}", response_model=DatasetDetailResponse)
+def get_dataset(
+    dataset_id: UUID,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> DatasetDetailResponse:
+    """Return one dataset and its version history after checking ownership."""
+    dataset = db.scalar(
+        select(Dataset).where(Dataset.id == dataset_id, Dataset.owner_id == user.id)
+    )
+    if dataset is None:
+        raise HTTPException(status_code=404)
+    versions = list(
+        db.scalars(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id == dataset.id)
+            .order_by(DatasetVersion.version_number.desc())
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return DatasetDetailResponse(
+        id=dataset.id,
+        name=dataset.name,
+        created_at=dataset.created_at,
+        updated_at=dataset.updated_at,
+        versions=[DatasetVersionResponse.model_validate(version) for version in versions],
+    )
+
+
+@router.patch("/{dataset_id}", response_model=DatasetDetailResponse)
+def rename_dataset(
+    dataset_id: UUID,
+    payload: DatasetRenameRequest,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> DatasetDetailResponse:
+    """Rename an owned dataset without changing its immutable versions."""
+    dataset = db.scalar(
+        select(Dataset)
+        .where(Dataset.id == dataset_id, Dataset.owner_id == user.id)
+        .with_for_update()
+    )
+    if dataset is None:
+        raise HTTPException(status_code=404)
+    dataset.name = _normalise_dataset_name(payload.name)
+    dataset.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(dataset)
+    versions = list(
+        db.scalars(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id == dataset.id)
+            .order_by(DatasetVersion.version_number.desc())
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return DatasetDetailResponse(
+        id=dataset.id,
+        name=dataset.name,
+        created_at=dataset.created_at,
+        updated_at=dataset.updated_at,
+        versions=[DatasetVersionResponse.model_validate(version) for version in versions],
+    )
+
+
+@router.post(
+    "/{dataset_id}/versions",
+    response_model=DatasetUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_dataset_version(
+    dataset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    upload_form: Annotated[DatasetUploadForm, Depends(parse_upload_form)],
+) -> DatasetUploadResponse:
+    """Add a new immutable version to an owned dataset."""
+    dataset = db.scalar(
+        select(Dataset).where(Dataset.id == dataset_id, Dataset.owner_id == user.id)
+    )
+    if dataset is None:
+        raise HTTPException(status_code=404)
+    if upload_form.name is not None:
+        raise _raise_error(400, "invalid_multipart", "Version uploads must contain only a file.")
+    try:
+        result = _persist_upload(db, request, user, upload_form.upload, dataset=dataset)
+    except (
+        UnsupportedFileType,
+        EmptyUpload,
+        UploadTooLarge,
+        StorageQuotaExceeded,
+        StorageSpaceLow,
+        StorageUnavailable,
+    ) as exc:
+        raise _upload_error(exc) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@system_router.get("/limits", response_model=DatasetLimitsResponse)
+def get_dataset_limits(
+    response: Response,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> DatasetLimitsResponse:
+    """Expose effective non-secret dataset and storage limits for the authenticated owner."""
+    settings = _settings(request)
+    quota_bytes = settings.user_storage_quota_mb * MEBIBYTE
+    used_bytes = _storage_used_bytes(db, user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return DatasetLimitsResponse(
+        max_upload_bytes=settings.max_upload_mb * MEBIBYTE,
+        max_dataset_rows=settings.max_dataset_rows,
+        max_dataset_columns=settings.max_dataset_columns,
+        max_queued_ingest_jobs=settings.max_queued_ingest_jobs,
+        storage_quota_bytes=quota_bytes,
+        storage_used_bytes=used_bytes,
+        storage_remaining_bytes=max(0, quota_bytes - used_bytes),
+    )

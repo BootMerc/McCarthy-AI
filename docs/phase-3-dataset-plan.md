@@ -1,7 +1,8 @@
 # Phase 3: Dataset ingestion and lifecycle
 
-**Status:** P3-CP1 is implemented and technically verified; awaiting owner review/approval. No
-upload or processing behavior is implemented yet.
+**Status:** P3-CP1 is owner-approved, committed and pushed. P3-CP2 (secure upload and dataset API)
+is implemented and technically verified; awaiting owner review/approval. File parsing and worker
+processing are not implemented yet.
 
 ## Goal
 
@@ -65,6 +66,39 @@ for dataset and job state; Redis/Celery transports work but does not own its lif
 - Dataset listing/details API (P3-CP2) and visual exploration (Phase 4).
 - Deletion-impact endpoints, purge worker and reconciliation command (P3-CP5).
 
+**Implementation delivered (2026-12-19)**
+
+- Authenticated `GET /datasets` with owner-scoped pagination and version-count summaries.
+- Authenticated `GET /datasets/{id}` with version history and `PATCH /datasets/{id}` for renaming.
+- `POST /datasets` creates a dataset and first version; `POST /datasets/{id}/versions` adds the
+  next immutable version. Both accept exactly one multipart file; creation additionally accepts
+  the dataset display name.
+- `GET /system/limits` returns the active upload, row, column, queue and per-user storage limits,
+  plus the authenticated user's used and remaining raw-upload quota.
+- Files are copied in bounded chunks to a private staging file, SHA-256 hashed, `fsync`'d and
+  atomically moved to a server-generated storage key. The API does not disclose storage keys or
+  filesystem paths. Filename path components are stripped and the supported extensions are CSV,
+  XLSX and XLS; the client MIME type is treated as untrusted metadata.
+- Upload request-body size is bounded before Starlette spools multipart content. The per-file
+  byte limit, per-user quota and minimum free-space reserve are enforced while copying. Per-owner
+  row locking serializes quota checks; a PostgreSQL transaction-scoped advisory lock serializes
+  the global queued-job cap.
+- Dataset/version/job records are committed together. A database failure rolls back and removes
+  the staged/published file. The job is persisted as `queued`; CP2 does not publish a Celery task.
+- All reads and writes are scoped to the authenticated owner. Responses use `Cache-Control:
+no-store`, stable error codes and no storage-path fields.
+
+**Known CP2 boundaries**
+
+- The extension is checked at upload time, but the actual file signature/content validation and
+  defensive parsing are deferred to the CP3 ingestion worker. The declared content type is not
+  trusted.
+- Uploading `.xls`/`.xlsx` at CP2 stores the original bytes; it does not prove that the workbook
+  parses. Row/column limits, type inference, Parquet conversion and profiling are CP3.
+- A queued `IngestionJob` is durable state only. Worker dispatch, atomic job claims, heartbeats,
+  retries and recovery/reconciliation are CP3.
+- Dataset deletion, impact previews and storage purge remain CP5. There is no dataset frontend yet.
+
 **Exit gate**
 
 - Migration upgrades from the Phase 2 schema, downgrade removes only Phase 3 tables, and a fresh
@@ -87,20 +121,44 @@ for dataset and job state; Redis/Celery transports work but does not own its lif
 - The same isolated smoke run passed one live Chromium authentication test against the API. The
   six containers, network, three disposable volumes and uniquely tagged image were removed after
   the exact generated Compose project name was confirmed.
-- Hosted GitHub Actions has not run on this uncommitted CP1 candidate. The latest hosted run on the
-  previous `main` commit passed; that result is not evidence for this candidate.
+- Hosted GitHub Actions results for commit `5276b9c` are not recorded in this checkpoint. The
+  latest previously inspected hosted run was on the base `main` commit, not on the CP1 commit.
 
-The normal development database and its named volumes were not used or changed. P3-CP1 has not
-been committed or pushed and is waiting for owner review.
+The normal development database and its named volumes were not used or changed. P3-CP1 was
+owner-approved and pushed as `5276b9c` (`feat(datasets): add dataset lifecycle persistence`).
+
+## P3-CP2: Secure upload and dataset API
+
+**Status:** implemented and technically verified; awaiting owner review/approval. Not committed or
+pushed. Hosted GitHub Actions has not run against this uncommitted CP2 candidate.
+
+**Exit gate and observed evidence (2026-12-19)**
+
+- `python-multipart` is an explicit backend dependency; `uv.lock` is updated and the locked
+  workspace resolves 78 packages.
+- Unit tests cover filename normalization, path traversal rejection, server-generated keys,
+  SHA-256 accuracy, empty/oversized uploads, staging cleanup and per-user remaining-quota checks.
+- Real PostgreSQL/Redis tests cover create/list/detail/rename, immutable version numbering,
+  persisted queued job state, stored file bytes, non-disclosure of storage keys, owner isolation,
+  per-user quota, per-file and total-request size limits, multipart field abuse and global queue
+  saturation.
+- `scripts/verify.ps1 -SkipE2E` passed after the final CP2 source change: 305 Python unit tests,
+  10 frontend tests, Ruff formatting/lint, mypy (24 source files), Prettier, ESLint, TypeScript,
+  generated OpenAPI type consistency, Vite production build and Compose config.
+- `scripts/stack-smoke.ps1` applied the existing migration chain to a disposable PostgreSQL
+  database and passed all 17 real PostgreSQL/Redis integration tests in 14.69 seconds. The live
+  Chromium authentication regression also passed (1 test, 4.3 seconds). API and both worker health
+  checks passed. The exact isolated project was confirmed before its containers, network, three
+  disposable volumes and uniquely tagged image were removed.
+- `git diff --check` passed. The normal development database/volumes, `.env`, README and pre-existing
+  `HANDOFF.md` were not changed. CP2 has not been committed or pushed.
 
 ## Remaining Phase 3 checkpoints
 
 ### P3-CP2: Secure upload and dataset API
 
-Implement authenticated dataset CRUD/list/detail endpoints, streaming upload with byte and free
-space checks, per-user quota enforcement, server-generated storage keys, hashing, safe temporary
-file handling and durable creation of dataset/version/job records. API responses use stable error
-codes and do not expose storage paths. Verify cross-user access is denied.
+Implemented as described above. Remaining work in Phase 3 is the CP3 ingestion engine/worker,
+CP4 frontend, CP5 safe deletion and CP6 full Phase 3 acceptance.
 
 ### P3-CP3: Ingestion engine and worker
 

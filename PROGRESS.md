@@ -1,14 +1,17 @@
 # PROGRESS
 
 - Current phase: Phase 3, dataset ingestion and lifecycle.
-- Current checkpoint: P3-CP1 (dataset domain and persistence) is implemented and technically
-  verified locally. Ruff formatting/lint, mypy and Python unit tests passed (295 passed, 13
-  integration tests deselected). `scripts/verify.ps1 -SkipE2E` passed. The isolated
-  `scripts/stack-smoke.ps1` run passed all 13 real PostgreSQL/Redis integration tests in 11.91s,
-  plus 1 live Chromium authentication test. The migration, API readiness and both workers passed;
-  the isolated project resources were removed after exact-name confirmation. P3-CP1 awaits owner
-  review/approval and is not committed or pushed. Hosted GitHub Actions on this uncommitted CP1
-  candidate has not run.
+- Current checkpoint: P3-CP2 (secure upload and dataset API) is implemented and technically
+  verified; awaiting owner review/approval. Ruff formatting/lint, mypy and Python unit tests passed
+  (305 passed, 17 integration tests deselected). `scripts/verify.ps1 -SkipE2E` passed after the
+  final CP2 source change: frontend tests/build, TypeScript, OpenAPI drift, docs formatting and
+  Compose config all passed. The isolated `scripts/stack-smoke.ps1` run applied the migrations,
+  passed all 17 real PostgreSQL/Redis integration tests in 14.69s and passed 1 live Chromium test
+  in 4.3s. API and both workers became healthy; the isolated containers, network, three volumes and
+  generated image were removed after exact-name confirmation. P3-CP2 is not committed or pushed;
+  hosted GitHub Actions on this uncommitted candidate has not run.
+- P3-CP1 (dataset-domain persistence) was owner-approved on 2026-12-19 and committed/pushed as
+  `5276b9c` (`feat(datasets): add dataset lifecycle persistence`).
 - Phase 2 was owner-approved and completed on 2026-12-19. P2-CP5 was committed and pushed as
   `778d66839419b05fa4333e99f80a720bc7a1a977`; hosted GitHub Actions run #8 passed all three jobs.
   `scripts/verify.ps1` passed, including 289 Python tests, 10 frontend tests and 9 Playwright tests
@@ -169,7 +172,7 @@ root `HANDOFF.md` remains untracked and was not modified. The README and `.env` 
 
 ## Phase 3 / P3-CP1 — dataset domain and persistence
 
-**Status: implemented and technically verified; awaiting owner review/approval.**
+**Status: implemented, technically verified and owner-approved; committed and pushed as `5276b9c`.**
 This checkpoint creates the persistence foundation only. It does not implement upload endpoints,
 file storage, parsing, Parquet generation, worker execution or frontend dataset workflows.
 
@@ -194,25 +197,67 @@ Files written or changed:
 
 Verification evidence:
 
-| Check                                            | State    | Observed result                                                                                                                                                 |
-| ------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ruff formatting                                  | verified | 64 Python files already formatted.                                                                                                                              |
-| Ruff lint                                        | verified | All checks passed.                                                                                                                                              |
-| Mypy                                             | verified | No issues in 21 source files.                                                                                                                                   |
-| Python unit suite                                | verified | 295 passed, 13 integration tests deselected.                                                                                                                    |
-| `scripts/verify.ps1 -SkipE2E`                    | verified | Exit 0; backend and frontend checks, 295 Python tests, 10 frontend tests, API type drift, production frontend build, docs formatting and Compose config passed. |
-| Isolated PostgreSQL migration and schema checks  | verified | `scripts/stack-smoke.ps1` applied the Phase 3 migration; `alembic check`, temporary-schema downgrade/upgrade and lifecycle constraints passed.                  |
-| Real PostgreSQL/Redis integration suite          | verified | 13 integration tests passed in 11.91 seconds, including dataset version, digest/format/state, ownership-cascade and storage-journal checks.                     |
-| Live Chromium regression                         | verified | 1 real-browser authentication test passed in 5.2 seconds against the isolated API.                                                                              |
-| Isolated resource cleanup                        | verified | Exact project name confirmed; its 6 containers, network, 3 temporary volumes and tagged image were removed.                                                     |
-| Frontend tests/build                             | verified | Vitest 10 passed; TypeScript and production Vite build passed. No frontend source was changed.                                                                  |
-| Git whitespace and documentation formatting      | verified | Prettier and `git diff --check` passed after final documentation updates.                                                                                       |
-| Hosted GitHub Actions on P3-CP1 candidate commit | not run  | P3-CP1 is not committed; the base branch's latest hosted run (#9) passed before this checkpoint.                                                                |
+| Check                                           | State    | Observed result                                                                                                                                                 |
+| ----------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ruff formatting                                 | verified | 64 Python files already formatted.                                                                                                                              |
+| Ruff lint                                       | verified | All checks passed.                                                                                                                                              |
+| Mypy                                            | verified | No issues in 21 source files.                                                                                                                                   |
+| Python unit suite                               | verified | 295 passed, 13 integration tests deselected.                                                                                                                    |
+| `scripts/verify.ps1 -SkipE2E`                   | verified | Exit 0; backend and frontend checks, 295 Python tests, 10 frontend tests, API type drift, production frontend build, docs formatting and Compose config passed. |
+| Isolated PostgreSQL migration and schema checks | verified | `scripts/stack-smoke.ps1` applied the Phase 3 migration; `alembic check`, temporary-schema downgrade/upgrade and lifecycle constraints passed.                  |
+| Real PostgreSQL/Redis integration suite         | verified | 13 integration tests passed in 11.91 seconds, including dataset version, digest/format/state, ownership-cascade and storage-journal checks.                     |
+| Live Chromium regression                        | verified | 1 real-browser authentication test passed in 5.2 seconds against the isolated API.                                                                              |
+| Isolated resource cleanup                       | verified | Exact project name confirmed; its 6 containers, network, 3 temporary volumes and tagged image were removed.                                                     |
+| Frontend tests/build                            | verified | Vitest 10 passed; TypeScript and production Vite build passed. No frontend source was changed.                                                                  |
+| Git whitespace and documentation formatting     | verified | Prettier and `git diff --check` passed after final documentation updates.                                                                                       |
+| Owner review/approval                           | approved | Owner approved P3-CP1 on 2026-12-19. The changes were committed and pushed as `5276b9c`.                                                                        |
 
 The schema was applied only to the disposable CP1 smoke database and a temporary PostgreSQL test
 schema, not the normal development database. The disposable smoke resources were removed. No
 `.env`, README or existing database volume was changed. The pre-existing root `HANDOFF.md` remains
-untracked and untouched. P3-CP1 is awaiting owner review; no commit or push has been made.
+untracked and untouched.
+
+## Phase 3 / P3-CP2 — secure upload and dataset API
+
+**Status: implemented and technically verified; awaiting owner review/approval.** No CP2 commit or
+push has been made. Hosted GitHub Actions has not run against this uncommitted candidate.
+
+Files written or changed:
+
+- `backend/mccarthy_api/datasets/storage.py` — filename normalization, private root/path validation,
+  random staging files, bounded chunk copy, SHA-256, per-file size/per-user quota/free-space checks,
+  fsync, atomic publish and failed-transaction cleanup.
+- `backend/mccarthy_api/datasets/middleware.py` — caps upload request bytes before Starlette spools
+  multipart content.
+- `backend/mccarthy_api/datasets/router.py` — owner-scoped list/detail/rename, initial dataset
+  upload, immutable version upload and authenticated `/system/limits` endpoint. Jobs are persisted
+  as queued; there is no Celery dispatch or parsing in this checkpoint.
+- `backend/mccarthy_api/app.py` — registers upload middleware and dataset/system routers.
+- `backend/pyproject.toml`, `uv.lock` — add `python-multipart` as a locked dependency.
+- `frontend/src/lib/api/schema.d.ts` — regenerated from the FastAPI OpenAPI schema.
+- `backend/tests/unit/test_dataset_storage.py` — storage/filename/hash/quota/path/cleanup tests.
+- `backend/tests/integration/test_dataset_api.py` — real-service tests for uploads, versions,
+  ownership isolation, quota, file/request limits, multipart abuse and global queue admission.
+
+Verification evidence:
+
+| Check                                  | State    | Observed result                                                                                                                                                               |
+| -------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ruff formatting/lint                   | verified | 71 Python files formatted; all Ruff checks passed.                                                                                                                            |
+| Mypy                                   | verified | No issues in 24 source files.                                                                                                                                                 |
+| Python unit suite                      | verified | 305 passed, 17 integration tests deselected.                                                                                                                                  |
+| `scripts/verify.ps1 -SkipE2E`          | verified | Exit 0 after final CP2 source change: frontend formatting/lint/type-check, API types, Vitest 10, production build, docs formatting and Compose config also passed.            |
+| Real PostgreSQL/Redis integration      | verified | 17 passed in 14.69 seconds, including create/version/list/detail/rename, queued job persistence, isolation, byte and quota limits, multipart validation and queue saturation. |
+| Live Chromium                          | verified | 1 authentication regression passed in 4.3 seconds against isolated API.                                                                                                       |
+| Isolated stack lifecycle               | verified | Migration, API readiness and both worker health checks passed; exact project cleanup removed 6 containers, network, 3 volumes and tagged backend image.                       |
+| Git whitespace                         | verified | `git diff --check` passed.                                                                                                                                                    |
+| Hosted GitHub Actions on CP2 candidate | not run  | CP2 is uncommitted; the base branch's latest hosted run (#9) predates CP2.                                                                                                    |
+
+CP2 boundaries: the API accepts only one file per multipart request and validates the filename
+extension, but internal file signature checks and parsing remain CP3. It writes raw files and stores
+queued ingestion jobs but does not dispatch tasks, produce Parquet or profile data. Dataset UI is
+CP4; deletion-impact and storage purge are CP5. The `.env`, README, normal database/volumes and
+pre-existing untracked `HANDOFF.md` were not modified.
 
 ## Phase 1 checkpoints
 

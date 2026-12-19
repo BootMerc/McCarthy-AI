@@ -50,6 +50,10 @@ settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-ses
 
 ## Phase 3 — Dataset ingestion and lifecycle
 
+**Checkpoint status:** P3-CP1 is owner-approved and pushed as `5276b9c`. P3-CP2 is implemented
+and technically verified, awaiting owner review; it is not committed or pushed. See the
+[Phase 3 dataset plan](phase-3-dataset-plan.md) for implementation boundaries and evidence.
+
 Add authenticated dataset upload and management, enforcing size and row/column limits while data
 is streamed. Parse CSV, XLSX and XLS on the ingest worker, preserve identifier text, profile the
 dataset, and write immutable raw uploads plus Parquet snapshots. Add the deletion-impact and
