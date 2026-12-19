@@ -1,7 +1,7 @@
 # Architecture
 
-This document describes the repository as it exists at the end of CP4 / during CP5. Accepted
-architecture decisions describe the intended MVP, not proof that those features already exist.
+This document describes the repository after Phase 2 and during P3-CP1. Accepted architecture
+decisions describe the intended MVP, not proof that those features already exist.
 The implementation status and its evidence are tracked in [PROGRESS.md](../PROGRESS.md).
 
 ## Runtime at a glance
@@ -30,19 +30,20 @@ flowchart LR
 ```
 
 The diagram shows the configured runtime connections, not a claim that dataset ingestion or
-model training is already implemented. The current worker tasks are queue smoke tasks. The
-`storage_data` volume is mounted for the future upload and artifact workflows.
+model training is already implemented. The current worker tasks are queue smoke tasks. P3-CP1 adds
+the dataset persistence schema only; the `storage_data` volume is still mounted for the future
+upload and artifact workflows.
 
 ## Repository boundaries
 
-| Area                         | Responsibility                    | Current implementation                                                                                                                           |
-| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `frontend/`                  | Browser user interface            | React 19 / TypeScript SPA shell, navigation placeholders, theme and UI foundation, typed API client, unit and browser tests                      |
-| `backend/mccarthy_api/`      | HTTP API and application services | FastAPI app factory, settings, request IDs, safe error envelopes, structured logs, PostgreSQL/Redis readiness checks, Celery app and smoke tasks |
-| `backend/migrations/`        | Database schema evolution         | Alembic configuration and an initial empty baseline revision; product tables arrive with their owning phases                                     |
-| `ml_engine/src/mccarthy_ml/` | Framework-independent ML code     | Package boundary and import restrictions; algorithms and pipeline implementation are future work                                                 |
-| `compose.yaml`               | Local service orchestration       | PostgreSQL, Redis, migration gate, API, ingest worker and training worker                                                                        |
-| `docs/adr/`                  | Accepted architectural decisions  | ADR-0001 through ADR-0014; acceptance does not imply implementation                                                                              |
+| Area                         | Responsibility                    | Current implementation                                                                                                                                                                                 |
+| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `frontend/`                  | Browser user interface            | React 19 / TypeScript SPA shell, authentication and account settings, navigation placeholders, theme and UI foundation, typed API client, unit and browser tests                                       |
+| `backend/mccarthy_api/`      | HTTP API and application services | FastAPI app factory, account/session services, dataset-domain persistence models, settings, request IDs, safe error envelopes, structured logs, PostgreSQL/Redis readiness, Celery app and smoke tasks |
+| `backend/migrations/`        | Database schema evolution         | Alembic baseline, user/session tables and the P3-CP1 dataset lifecycle tables; upload/processing services are not yet implemented                                                                      |
+| `ml_engine/src/mccarthy_ml/` | Framework-independent ML code     | Package boundary and import restrictions; algorithms and pipeline implementation are future work                                                                                                       |
+| `compose.yaml`               | Local service orchestration       | PostgreSQL, Redis, migration gate, API, ingest worker and training worker                                                                                                                              |
+| `docs/adr/`                  | Accepted architectural decisions  | ADR-0001 through ADR-0014; acceptance does not imply implementation                                                                                                                                    |
 
 The dependency direction is deliberate: the backend may depend on `mccarthy_ml`, but the ML
 engine must not import FastAPI, SQLAlchemy, Celery or Redis. This keeps model preparation and
@@ -62,8 +63,8 @@ execution independent of the web and task-queue layers.
    successfully before the API or either worker starts.
 6. The Celery application publishes to separate `ingest` and `training` queues. Each worker
    subscribes only to its assigned queue. Celery result storage is disabled; the eventual job
-   lifecycle will use PostgreSQL as its source of truth, but that lifecycle is not implemented in
-   the current checkpoint.
+   lifecycle will use PostgreSQL as its source of truth. P3-CP1 now persists dataset versions,
+   ingestion-job state and storage-deletion journal entries, but does not yet upload or process files.
 
 ## Compose services and persistence
 
@@ -88,15 +89,14 @@ configuration yet.
 
 The intended end-to-end workflow is: authenticate, upload a dataset, create an experiment, inspect
 and prepare the data, submit a training job, monitor it, evaluate and compare results, register a
-model version, then deploy it and make guarded predictions. The relevant domain services, tables,
-and user-facing flows are delivered phase by phase; they are not part of the current CP4 frontend
-shell or the CP5 quality checkpoint.
+model version, then deploy it and make guarded predictions. The relevant domain services and
+user-facing flows are delivered phase by phase; most are not yet implemented.
 
 The design separates slow or memory-intensive work from HTTP requests. Upload parsing belongs on
-the ingest queue, and model fitting belongs on the training queue. The raw upload is intended to
-remain immutable, with a Parquet snapshot used by later stages. Training is intended to persist
-job state in PostgreSQL, acknowledge Celery messages late, and use worker heartbeats to detect
-lost jobs. Those product-level behaviors require their later phase implementations and tests.
+the ingest queue, and model fitting belongs on the training queue. P3-CP1 creates the durable
+dataset, immutable-version, ingestion-job and storage-deletion records. The raw upload remains
+immutable, with a Parquet snapshot intended for later stages. File I/O, upload endpoints, ingestion,
+worker heartbeats/retries and reconciliation still require their Phase 3 implementations and tests.
 
 ## Related decisions
 
@@ -104,5 +104,6 @@ lost jobs. Those product-level behaviors require their later phase implementatio
 - [ADR-0004](adr/0004-artifact-format-skops.md): safe model artifacts and compatibility gate.
 - [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md): preprocessing and dense/sparse data policy.
 - [ADR-0006](adr/0006-live-updates-by-polling.md): polling rather than WebSockets or server-sent events.
+- [Phase 3 dataset plan](phase-3-dataset-plan.md): dataset persistence, ingestion, upload and deletion checkpoint design.
 - [ADR-0012](adr/0012-toolchain-baseline.md): Python, Node, frontend and quality-tool baseline.
 - [ADR-0013](adr/0013-architecture-style.md): package boundaries and architecture style.

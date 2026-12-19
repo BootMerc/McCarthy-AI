@@ -1,4 +1,4 @@
-"""Real PostgreSQL, Alembic and Redis integration checks for CP2."""
+"""Real PostgreSQL, Alembic and Redis integration checks."""
 
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ pytestmark = pytest.mark.integration
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_CONFIG = REPOSITORY_ROOT / "backend" / "migrations" / "alembic.ini"
-ACCOUNTS_REVISION = "0002_accounts_sessions"
+DATASETS_REVISION = "0003_datasets_ingestion"
 
 
-def test_postgres_connectivity_and_account_migration() -> None:
-    """Connect to PostgreSQL, apply account/session migrations and compare schema metadata."""
+def test_postgres_connectivity_and_dataset_migration() -> None:
+    """Connect to PostgreSQL, apply all migrations and compare the current domain schema."""
     settings = get_settings()
     engine = create_database_engine(settings)
     try:
@@ -35,20 +35,28 @@ def test_postgres_connectivity_and_account_migration() -> None:
 
         with engine.connect() as connection:
             current_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert current_revision == ACCOUNTS_REVISION
+        assert current_revision == DATASETS_REVISION
 
         with engine.connect() as connection:
             tables = set(connection.dialect.get_table_names(connection))
-        assert {"users", "user_sessions", "alembic_version"} <= tables
+        assert {
+            "users",
+            "user_sessions",
+            "datasets",
+            "dataset_versions",
+            "ingestion_jobs",
+            "storage_deletions",
+            "alembic_version",
+        } <= tables
     finally:
         engine.dispose()
 
 
-def test_account_migration_can_upgrade_downgrade_and_upgrade_in_temporary_schema() -> None:
+def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema() -> None:
     """Exercise the migration lifecycle without changing the database's public schema."""
     settings = get_settings()
     engine = create_database_engine(settings)
-    schema_name = f"p2cp1_{uuid4().hex}"
+    schema_name = f"p3cp1_{uuid4().hex}"
     try:
         with engine.begin() as connection:
             connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
@@ -60,17 +68,37 @@ def test_account_migration_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                 command.upgrade(config, "head")
                 command.check(config)
                 tables = set(inspect(connection).get_table_names(schema=schema_name))
-                assert {"users", "user_sessions", "alembic_version"} <= tables
+                assert {
+                    "users",
+                    "user_sessions",
+                    "datasets",
+                    "dataset_versions",
+                    "ingestion_jobs",
+                    "storage_deletions",
+                    "alembic_version",
+                } <= tables
 
                 command.downgrade(config, "0001_initial")
                 tables = set(inspect(connection).get_table_names(schema=schema_name))
                 assert "users" not in tables
                 assert "user_sessions" not in tables
+                assert "datasets" not in tables
+                assert "dataset_versions" not in tables
+                assert "ingestion_jobs" not in tables
+                assert "storage_deletions" not in tables
 
                 command.upgrade(config, "head")
                 command.check(config)
                 tables = set(inspect(connection).get_table_names(schema=schema_name))
-                assert {"users", "user_sessions", "alembic_version"} <= tables
+                assert {
+                    "users",
+                    "user_sessions",
+                    "datasets",
+                    "dataset_versions",
+                    "ingestion_jobs",
+                    "storage_deletions",
+                    "alembic_version",
+                } <= tables
             finally:
                 connection.execute(text(f'DROP SCHEMA "{schema_name}" CASCADE'))
     finally:

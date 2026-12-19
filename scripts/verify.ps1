@@ -50,7 +50,7 @@ try {
     try {
         Invoke-Check "Check frontend formatting" { npm run format:check }
         Invoke-Check "Check workflow and project documentation formatting" {
-            npm exec -- prettier --check ../.github/workflows/ci.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md
+            npm exec -- prettier --check ../.github/workflows/ci.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/phase-3-dataset-plan.md
         }
         Invoke-Check "Lint frontend" { npm run lint }
         Invoke-Check "Type-check frontend" { npm run typecheck }

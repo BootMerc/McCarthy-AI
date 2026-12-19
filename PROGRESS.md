@@ -1,24 +1,27 @@
 # PROGRESS
 
-- Current phase: Phase 3, dataset ingestion and lifecycle (planning not started)
-- Current checkpoint: Phase 2 is owner-approved and complete as of 2026-12-19. P2-CP5 (security
-  integration and Phase 2 exit gate) was approved after local technical verification.
-  `scripts/verify.ps1` passed, including
-  289 Python tests, 10 frontend tests and 9 Playwright tests (the live test is intentionally
-  skipped outside the isolated stack). `scripts/stack-smoke.ps1` passed against disposable real
-  PostgreSQL/Redis services: 12 integration tests and 1 live Chromium authentication test passed.
-  P2-CP4 was approved by the owner when they directed work to proceed to CP5 on 2026-12-18. Hosted
-  GitHub Actions was not run against a CP5 candidate commit because CP5 remains uncommitted; this
-  evidence is not claimed. P2-CP3
-  (authentication API and account settings) is implemented, technically verified, committed and
-  pushed as `9e75adb`; the owner directed work to proceed to CP4 on 2026-12-18.
-  P2-CP1 is complete, committed and pushed as `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`.
-  P2-CP2 (password, session, CSRF and throttling services) is complete, owner-approved, committed
-  and pushed as `93cf94a`. Phase 1 is complete. CP5 was technically verified locally and by hosted
-  GitHub Actions, then approved by the owner on 2026-12-17. The CP5 implementation is pushed as
-  `134c677fb1b17c6d956daadf2df790874443f826`.
-  CP4 was approved on 2026-12-15. The owner confirmed the frontend is working with the running
-  stack (`reported`; raw runtime output was not provided).
+- Current phase: Phase 3, dataset ingestion and lifecycle.
+- Current checkpoint: P3-CP1 (dataset domain and persistence) is implemented and technically
+  verified locally. Ruff formatting/lint, mypy and Python unit tests passed (295 passed, 13
+  integration tests deselected). `scripts/verify.ps1 -SkipE2E` passed. The isolated
+  `scripts/stack-smoke.ps1` run passed all 13 real PostgreSQL/Redis integration tests in 11.91s,
+  plus 1 live Chromium authentication test. The migration, API readiness and both workers passed;
+  the isolated project resources were removed after exact-name confirmation. P3-CP1 awaits owner
+  review/approval and is not committed or pushed. Hosted GitHub Actions on this uncommitted CP1
+  candidate has not run.
+- Phase 2 was owner-approved and completed on 2026-12-19. P2-CP5 was committed and pushed as
+  `778d66839419b05fa4333e99f80a720bc7a1a977`; hosted GitHub Actions run #8 passed all three jobs.
+  `scripts/verify.ps1` passed, including 289 Python tests, 10 frontend tests and 9 Playwright tests
+  (the live test is intentionally skipped outside the isolated stack). `scripts/stack-smoke.ps1`
+  passed against disposable real PostgreSQL/Redis services: 12 integration tests and 1 live
+  Chromium authentication test passed.
+- The later McCarthy logo change was pushed as `1b8bde177e3abbadadc24138bd04cf8da8e3f96c`;
+  hosted GitHub Actions run #9 passed backend quality, frontend quality and Compose integration.
+- P2-CP3 (authentication API and account settings) is implemented, technically verified,
+  committed and pushed as `9e75adb`; P2-CP1 is pushed as
+  `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`; P2-CP2 is pushed as `93cf94a`.
+- Phase 1 is complete. Its CP5 implementation is pushed as
+  `134c677fb1b17c6d956daadf2df790874443f826`. The owner approved CP4 and CP5 as recorded below.
 - CP1 remains completed. Its implementation was committed as `86d95e4`; the later documentation
   update is `b0dd631` (see the CP1 completion evidence and handoff notes).
 - CP1 evidence in short: the corrections were verified in the owner's run of 2026-12-04, except
@@ -27,7 +30,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last completed Phase 2 checkpoint: P2-CP5 (owner-approved 2026-12-19); no CP5 commit or push has been made.
+- Last completed Phase 2 checkpoint: P2-CP5 (owner-approved 2026-12-19, committed and pushed).
 
 ## Evidence states
 
@@ -158,11 +161,58 @@ Verification evidence:
 | Live Chromium authentication                  | verified | 1 real-browser test passed in 4.1 seconds against the isolated API; registration, login, profile, password change, remembered cookie and sign-out-everywhere covered.                                                                                              |
 | Isolated resource cleanup                     | verified | The exact generated Compose project name was confirmed; its containers, network and three disposable volumes were removed. No existing project volumes were targeted.                                                                                              |
 | Security documentation                        | verified | `docs/security.md`, the Phase 2 plan and `PROGRESS.md` pass the final repository Prettier and whitespace checks.                                                                                                                                                   |
-| Hosted GitHub Actions on CP5 candidate commit | not run  | CP5 remains uncommitted, so there is no candidate commit for a hosted workflow run. Local verification and the isolated real-service stack smoke both passed.                                                                                                      |
+| Hosted GitHub Actions on CP5 candidate commit | verified | Run #8 passed backend quality, frontend quality and Compose integration on commit `778d66839419b05fa4333e99f80a720bc7a1a977`.                                                                                                                                      |
 | Owner review/approval                         | approved | The owner explicitly approved P2-CP5 on 2026-12-19; Phase 2 is complete.                                                                                                                                                                                           |
 
-No commit or push was made for P2-CP5. The pre-existing root `HANDOFF.md` remains untracked and was
-not modified. The README and `.env` were not modified.
+P2-CP5 was committed and pushed as `778d66839419b05fa4333e99f80a720bc7a1a977`. The pre-existing
+root `HANDOFF.md` remains untracked and was not modified. The README and `.env` were not modified.
+
+## Phase 3 / P3-CP1 — dataset domain and persistence
+
+**Status: implemented and technically verified; awaiting owner review/approval.**
+This checkpoint creates the persistence foundation only. It does not implement upload endpoints,
+file storage, parsing, Parquet generation, worker execution or frontend dataset workflows.
+
+Files written or changed:
+
+- `backend/mccarthy_api/datasets/models.py` — `Dataset`, `DatasetVersion`, `IngestionJob` and
+  `StorageDeletion` SQLAlchemy models with ownership, lifecycle, version and storage-key constraints.
+- `backend/migrations/versions/0003_datasets_ingestion.py` — migration after the Phase 2 account
+  schema; downgrade removes the four Phase 3 tables in dependency order.
+- `backend/migrations/env.py` — registers dataset metadata with Alembic.
+- `backend/tests/unit/test_dataset_models.py` — schema, relationship, index and PostgreSQL DDL
+  contract tests.
+- `backend/tests/unit/test_migrations.py` — verifies the Phase 2 and Phase 3 migration chain.
+- `backend/tests/integration/test_services.py` — updates the schema integration checks to expect
+  the Phase 3 head and dataset tables.
+- `backend/tests/integration/test_dataset_persistence.py` — real PostgreSQL checks for uniqueness,
+  digest/state constraints, atomic lifecycle invariants and deletion-journal survival after owner
+  cascade.
+- `docs/phase-3-dataset-plan.md` — Phase 3 design contract and checkpoint gates.
+- `docs/architecture.md`, `docs/development_roadmap.md` and `docs/phase-2-authentication-plan.md` —
+  status and architecture documentation corrections.
+
+Verification evidence:
+
+| Check                                            | State    | Observed result                                                                                                                                                 |
+| ------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ruff formatting                                  | verified | 64 Python files already formatted.                                                                                                                              |
+| Ruff lint                                        | verified | All checks passed.                                                                                                                                              |
+| Mypy                                             | verified | No issues in 21 source files.                                                                                                                                   |
+| Python unit suite                                | verified | 295 passed, 13 integration tests deselected.                                                                                                                    |
+| `scripts/verify.ps1 -SkipE2E`                    | verified | Exit 0; backend and frontend checks, 295 Python tests, 10 frontend tests, API type drift, production frontend build, docs formatting and Compose config passed. |
+| Isolated PostgreSQL migration and schema checks  | verified | `scripts/stack-smoke.ps1` applied the Phase 3 migration; `alembic check`, temporary-schema downgrade/upgrade and lifecycle constraints passed.                  |
+| Real PostgreSQL/Redis integration suite          | verified | 13 integration tests passed in 11.91 seconds, including dataset version, digest/format/state, ownership-cascade and storage-journal checks.                     |
+| Live Chromium regression                         | verified | 1 real-browser authentication test passed in 5.2 seconds against the isolated API.                                                                              |
+| Isolated resource cleanup                        | verified | Exact project name confirmed; its 6 containers, network, 3 temporary volumes and tagged image were removed.                                                     |
+| Frontend tests/build                             | verified | Vitest 10 passed; TypeScript and production Vite build passed. No frontend source was changed.                                                                  |
+| Git whitespace and documentation formatting      | verified | Prettier and `git diff --check` passed after final documentation updates.                                                                                       |
+| Hosted GitHub Actions on P3-CP1 candidate commit | not run  | P3-CP1 is not committed; the base branch's latest hosted run (#9) passed before this checkpoint.                                                                |
+
+The schema was applied only to the disposable CP1 smoke database and a temporary PostgreSQL test
+schema, not the normal development database. The disposable smoke resources were removed. No
+`.env`, README or existing database volume was changed. The pre-existing root `HANDOFF.md` remains
+untracked and untouched. P3-CP1 is awaiting owner review; no commit or push has been made.
 
 ## Phase 1 checkpoints
 

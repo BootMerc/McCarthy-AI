@@ -8,6 +8,7 @@ from alembic import context
 from sqlalchemy import Connection, engine_from_config, pool
 
 import mccarthy_api.accounts.models  # noqa: F401
+import mccarthy_api.datasets.models  # noqa: F401
 from mccarthy_api.core.database import Base
 from mccarthy_api.core.settings import get_settings
 

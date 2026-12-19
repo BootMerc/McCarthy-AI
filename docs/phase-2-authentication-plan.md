@@ -441,9 +441,10 @@ separate `scripts/stack-smoke.ps1` run passed: 12 real-service integration tests
 12.07 seconds and the live Chromium authentication test passed in 4.1 seconds. The disposable
 stack's containers, network and three volumes were removed after the exact project name was
 confirmed. `docs/security.md` was updated to distinguish implemented controls from remaining
-limitations. The owner approved P2-CP5 on 2026-12-19, completing Phase 2. Hosted GitHub Actions was
-not run against a CP5 candidate commit because CP5 remains uncommitted; this is recorded as not
-run rather than inferred from earlier workflow runs. No commit or push has been made for CP5.
+limitations. The owner approved P2-CP5 on 2026-12-19, completing Phase 2. The checkpoint was
+committed and pushed as `778d66839419b05fa4333e99f80a720bc7a1a977`; hosted GitHub Actions run #8
+passed all backend-quality, frontend-quality and Compose-integration jobs on that commit. The later
+logo polish commit `1b8bde177e3abbadadc24138bd04cf8da8e3f96c` also passed hosted Actions run #9.
 
 ## 5. Phase 2 exit checklist
 
@@ -458,7 +459,7 @@ run rather than inferred from earlier workflow runs. No commit or push has been 
 - [x] Protected API endpoints deny unauthenticated access and enforce per-user ownership.
 - [x] Frontend redirects, safe return paths, login, registration and account settings work.
 - [x] Real-service integration tests and browser tests pass; documentation and owner approval are
-      recorded (owner-approved 2026-12-19). Hosted CI on a CP5 candidate commit remains not run.
+      recorded (owner-approved 2026-12-19). Hosted CI passed on the pushed CP5 commit in run #8.
 
 ## 6. Not part of this approval
 

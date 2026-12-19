@@ -9,14 +9,14 @@ only when its implementation, acceptance checks and owner review are recorded in
 **Goal:** establish the repository, backend and ML package boundaries, local service stack,
 frontend shell, repeatable verification and project documentation before product workflows begin.
 
-| Checkpoint | Scope                                                                                                               | Current state                              |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| CP0        | Read-only environment and repository preflight                                                                      | Owner-reported and approved                |
-| CP1        | Python workspace, settings, resource validation, lint and package boundaries                                        | Complete                                   |
-| CP2        | FastAPI application, PostgreSQL, Redis, Alembic baseline and integration tests                                      | Complete                                   |
-| CP3        | Backend image, migration gate, separate Celery workers and queues                                                   | Complete                                   |
-| CP4        | React frontend shell, typed OpenAPI client, frontend test/build foundation                                          | Complete                                   |
-| CP5        | CI, local verification and isolated stack-smoke scripts, architecture/roadmap/security docs and Phase 1 exit checks | In progress; see evidence in `PROGRESS.md` |
+| Checkpoint | Scope                                                                                                               | Current state               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| CP0        | Read-only environment and repository preflight                                                                      | Owner-reported and approved |
+| CP1        | Python workspace, settings, resource validation, lint and package boundaries                                        | Complete                    |
+| CP2        | FastAPI application, PostgreSQL, Redis, Alembic baseline and integration tests                                      | Complete                    |
+| CP3        | Backend image, migration gate, separate Celery workers and queues                                                   | Complete                    |
+| CP4        | React frontend shell, typed OpenAPI client, frontend test/build foundation                                          | Complete                    |
+| CP5        | CI, local verification and isolated stack-smoke scripts, architecture/roadmap/security docs and Phase 1 exit checks | Complete                    |
 
 **Phase 1 exit gate:** Python and frontend lockfiles resolve without mutation; Ruff, mypy, pytest,
 frontend lint/type/unit/build/format checks and OpenAPI drift checks pass; the browser smoke test
@@ -31,13 +31,13 @@ session expiry, CSRF protection, login rate limits and the deliberately narrow a
 surface. The browser uses an opaque HttpOnly session cookie; unsafe requests require a
 session-bound CSRF token. Email verification and password reset remain outside the MVP.
 
-| Checkpoint | Scope                                                               | Exit gate                                                                   |
-| ---------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| P2-CP1     | User/session persistence, migrations and validated configuration    | Real PostgreSQL migration and settings tests pass                           |
-| P2-CP2     | Password, session, CSRF and Redis throttling services               | Unit and real-Redis tests prove security invariants                         |
-| P2-CP3     | Authentication API, default-deny authorization and account settings | Real-service API tests prove privacy, session and ownership behavior        |
-| P2-CP4     | Registration/login UX, protected routes and account settings UI     | Frontend tests and browser flows pass                                       |
-| P2-CP5     | Full security integration and Phase 2 exit gate                     | Local verification, isolated stack smoke, hosted CI and owner approval pass |
+| Checkpoint | Scope                                                               | Exit gate                                                                               |
+| ---------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| P2-CP1     | User/session persistence, migrations and validated configuration    | Real PostgreSQL migration and settings tests pass                                       |
+| P2-CP2     | Password, session, CSRF and Redis throttling services               | Unit and real-Redis tests prove security invariants                                     |
+| P2-CP3     | Authentication API, default-deny authorization and account settings | Real-service API tests prove privacy, session and ownership behavior                    |
+| P2-CP4     | Registration/login UX, protected routes and account settings UI     | Frontend tests and browser flows pass                                                   |
+| P2-CP5     | Full security integration and Phase 2 exit gate                     | Complete; local verification, isolated stack smoke, hosted CI and owner approval passed |
 
 The detailed owner-approved decisions, exact defaults and checkpoint acceptance criteria are in
 the [Phase 2 authentication plan](phase-2-authentication-plan.md). Checkpoints are completed one
@@ -53,7 +53,8 @@ settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-ses
 Add authenticated dataset upload and management, enforcing size and row/column limits while data
 is streamed. Parse CSV, XLSX and XLS on the ingest worker, preserve identifier text, profile the
 dataset, and write immutable raw uploads plus Parquet snapshots. Add the deletion-impact and
-confirmed-cascade flow with a retryable storage-deletion journal and reconciliation.
+confirmed-cascade flow with a retryable storage-deletion journal and reconciliation. The detailed
+design and checkpoint gates are in the [Phase 3 dataset plan](phase-3-dataset-plan.md).
 
 **Acceptance:** unit and real-service tests cover accepted/rejected file types, limits, parsing,
 type inference, storage quota, worker failure/retry, persisted dataset state, deletion impact,
