@@ -165,6 +165,8 @@ jobs:
         run: docker compose up --detach --build --wait --wait-timeout 240
 
       - name: Run PostgreSQL, Redis, migration and worker integration tests
+        env:
+          API_PROXY_TARGET: http://127.0.0.1:8000
         run: uv run pytest -q -o "addopts=-ra --strict-markers --strict-config --import-mode=importlib" -m integration backend/tests/integration
 
       - name: Show service logs on failure
