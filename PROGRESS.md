@@ -1,9 +1,11 @@
 # PROGRESS
 
 - Current phase: Phase 2, authentication implementation
-- Current checkpoint: P2-CP3 (authentication API and account settings) is implemented and
-  technically verified; owner review/approval is pending. The full verification script passed
-  with Playwright skipped, and the owner-run PostgreSQL/Redis API integration suite passed.
+- Current checkpoint: P2-CP4 (frontend authentication and account experience) is implemented and
+  technically verified; owner review/approval is pending. The repository verification script
+  passed with Playwright skipped, and the separate Chromium suite passed all 9 tests. P2-CP3
+  (authentication API and account settings) is implemented, technically verified, committed and
+  pushed as `9e75adb`; the owner directed work to proceed to CP4 on 2026-12-18.
   P2-CP1 is complete, committed and pushed as `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`.
   P2-CP2 (password, session, CSRF and throttling services) is complete, owner-approved, committed
   and pushed as `93cf94a`. Phase 1 is complete. CP5 was technically verified locally and by hosted
@@ -19,7 +21,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint reviewed: P2-CP2 (approved, committed and pushed); P2-CP3 is the active checkpoint.
+- Last checkpoint before CP4: P2-CP3 (committed and pushed); P2-CP4 is implemented and awaiting owner review.
 
 ## Evidence states
 
@@ -33,7 +35,7 @@
 
 ## Phase 2 / P2-CP3 — authentication API and account settings
 
-**Status: implemented and technically verified; owner review/approval pending.** The implementation adds the eight
+**Status: implemented, technically verified, committed and pushed.** The implementation adds the eight
 approved `/auth` endpoints, a default-deny application dependency with the explicit health/CSRF/
 registration/login public allowlist, CSRF enforcement on unsafe methods, PostgreSQL-backed account
 operations, Redis-backed login/registration throttling, generic registration/login outcomes,
@@ -60,19 +62,62 @@ Files written:
 
 Evidence:
 
-| Item | State | Notes |
-| --- | --- | --- |
-| Dependency lock/sync | verified | `uv lock`, `uv sync --all-packages`, and `uv lock --check` passed; 77 packages resolved. |
-| Generated frontend API types | verified | `npm run api:types` and `npm run api:types:check` passed; the generated schema is current. |
-| Ruff format and lint | verified | The complete repository check reports 60 files formatted and `All checks passed!`. |
-| Mypy | verified | `uv run mypy` passed: no issues in 19 source files. |
-| Python unit tests | verified | Full default suite: 289 passed, 12 deselected. |
-| Frontend checks | verified | Prettier, ESLint, TypeScript, OpenAPI drift check, Vitest (2 passed) and production build passed. |
-| Compose and whitespace | verified | `docker compose config --quiet` and `git diff --check` passed. |
-| FastAPI TestClient warning | verified | Import passed with `StarletteDeprecationWarning` configured as an error after adding `httpx2`. |
+| Item                                  | State    | Notes                                                                                                          |
+| ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| Dependency lock/sync                  | verified | `uv lock`, `uv sync --all-packages`, and `uv lock --check` passed; 77 packages resolved.                       |
+| Generated frontend API types          | verified | `npm run api:types` and `npm run api:types:check` passed; the generated schema is current.                     |
+| Ruff format and lint                  | verified | The complete repository check reports 60 files formatted and `All checks passed!`.                             |
+| Mypy                                  | verified | `uv run mypy` passed: no issues in 19 source files.                                                            |
+| Python unit tests                     | verified | Full default suite: 289 passed, 12 deselected.                                                                 |
+| Frontend checks                       | verified | Prettier, ESLint, TypeScript, OpenAPI drift check, Vitest (2 passed) and production build passed.              |
+| Compose and whitespace                | verified | `docker compose config --quiet` and `git diff --check` passed.                                                 |
+| FastAPI TestClient warning            | verified | Import passed with `StarletteDeprecationWarning` configured as an error after adding `httpx2`.                 |
 | PostgreSQL/Redis auth API integration | verified | Owner-run command passed: 5 tests in `backend/tests/integration/test_auth_api.py`; output supplied 2026-12-18. |
-| Playwright browser tests | not run | The verification script was run with `-SkipE2E`; browser tests remain for the final integration gate. |
-| Owner review/approval | pending | Review the changed files and evidence before P2-CP4 begins. |
+| Playwright browser tests              | not run  | The verification script was run with `-SkipE2E`; browser tests remain for the final integration gate.          |
+| Owner progression decision            | reported | After CP3 was pushed, the owner instructed work to proceed to P2-CP4 on 2026-12-18.                            |
+
+## Phase 2 / P2-CP4 — frontend authentication and account experience
+
+**Status: implemented and technically verified; owner review/approval pending.** The frontend now
+has registration and login screens, Remember me, password visibility, client-side validation,
+structured API errors, a module-memory-only CSRF token, credentialed same-origin requests, current-
+user session queries, protected routes and safe internal return paths. The workspace displays the
+authenticated user's details and provides current-session sign-out. Settings supports display-name
+updates, password changes and sign-out-everywhere. Email is displayed read-only because email
+change was not part of the approved CP4 API.
+
+Files written or changed:
+
+- `frontend/src/lib/api/client.ts` — same-origin credentials, CSRF request header, cached error
+  envelope parsing, stale-token invalidation and protected-request 401 expiry event.
+- `frontend/src/lib/api/csrf-token.ts` — in-memory CSRF token provider; no browser persistence.
+- `frontend/src/features/auth/auth-api.ts` — typed API functions, CSRF bootstrap/refresh, and
+  explicit manual-resubmit behavior after a stale-CSRF rejection.
+- `frontend/src/features/auth/auth-session.tsx` — current-user query, protected/public route
+  guards, expiry monitor and safe return-path validation.
+- `frontend/src/features/auth/auth-shell.tsx`, `login-page.tsx`, `register-page.tsx` and
+  `settings-page.tsx` — shared accessible auth layout, account forms and feedback states.
+- `frontend/src/app/router.tsx` — public authentication routes and protected workspace routes.
+- `frontend/src/components/layout/app-shell.tsx` — authenticated account details and sign-out menu.
+- `frontend/src/features/auth/auth-pages.test.tsx` — component/API middleware tests.
+- `frontend/e2e/auth.spec.ts` — browser coverage for registration, normal and remembered cookies,
+  password changes, profile updates, sign-out, expiry and external redirect rejection.
+- `frontend/e2e/workspace.spec.ts` — updated workspace smoke test with an authenticated mock API.
+
+Verification evidence:
+
+| Check                              | State    | Observed result                                                                                                                                                               |
+| ---------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/verify.ps1 -SkipE2E`      | verified | Exit 0; Python 289 passed / 12 deselected, frontend 10 passed, formatting, Ruff, mypy, ESLint, TypeScript, OpenAPI drift, build, Compose config and whitespace checks passed. |
+| Frontend Playwright                | verified | `npm run test:e2e -- --workers=1`: 9 Chromium tests passed, including the existing workspace smoke test.                                                                      |
+| Frontend build                     | verified | 2,484 modules transformed; JavaScript 437.67 kB (138.16 kB gzip), CSS 46.47 kB (8.88 kB gzip).                                                                                |
+| CSRF handling                      | verified | Unit test confirms a stale token is refreshed and the rejected unsafe request is not replayed; another confirms protected-request 401 expiry signaling.                       |
+| Browser token storage              | verified | Browser tests confirm the session cookie is HttpOnly and inaccessible through `document.cookie`; component test confirms no local-storage token is written.                   |
+| Real PostgreSQL/Redis browser flow | not run  | Reserved for P2-CP5; the CP4 Playwright tests use an intercepted API.                                                                                                         |
+| Owner review/approval              | pending  | Awaiting review of this checkpoint before P2-CP5.                                                                                                                             |
+
+No commit or push was made for P2-CP4. The pre-existing root `HANDOFF.md` remains untracked and was
+not modified. The README and `.env` were not modified.
 
 ## Phase 1 checkpoints
 

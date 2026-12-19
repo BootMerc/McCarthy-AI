@@ -1,6 +1,47 @@
 import { expect, test } from "@playwright/test"
 
 test("workspace shell and primary navigation load", async ({ page }) => {
+  await page.route("**/api/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname
+
+    if (!pathname.startsWith("/api/")) {
+      await route.continue()
+      return
+    }
+
+    if (pathname === "/api/auth/csrf") {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          "set-cookie":
+            "mccarthy_session=mock-auth-session; HttpOnly; Path=/; SameSite=Lax",
+        },
+        json: { csrf_token: "mock-csrf-token" },
+      })
+      return
+    }
+
+    if (pathname === "/api/auth/me") {
+      await route.fulfill({
+        status: 200,
+        json: {
+          id: "5018eb87-a823-4f44-a37b-36e27ac79862",
+          email: "member@example.test",
+          display_name: "Workspace Member",
+          created_at: "2026-12-18T10:00:00Z",
+        },
+      })
+      return
+    }
+
+    if (pathname === "/api/health/ready") {
+      await route.fulfill({ status: 200, json: { status: "ready" } })
+      return
+    }
+
+    await route.fulfill({ status: 404, json: { detail: "Not found" } })
+  })
+
   await page.goto("/")
 
   await expect(

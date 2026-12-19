@@ -10,10 +10,13 @@ import {
   Settings2,
   Workflow,
 } from "lucide-react"
-import { NavLink, Outlet, useLocation } from "react-router"
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router"
+import { useQueryClient } from "@tanstack/react-query"
 
 import { AmbientAscii } from "@/components/layout/ambient-ascii"
 import { ApiStatus } from "@/components/layout/api-status"
+import { logoutCurrentSession } from "@/features/auth/auth-api"
+import { useCurrentUser } from "@/features/auth/auth-session"
 import { cn } from "@/lib/utils"
 
 const SIDEBAR_STORAGE_KEY = "mccarthy-sidebar-collapsed"
@@ -62,9 +65,21 @@ const settingsNavigation = {
 
 export function AppShell() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const { data: user } = useCurrentUser()
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
   )
+  const [signOutBusy, setSignOutBusy] = useState(false)
+  const [signOutError, setSignOutError] = useState<string | null>(null)
+  const initials = user?.display_name
+    .split(/\s+/)
+    .map((part) => part[0] ?? "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase()
+  const currentInitials = initials || "MA"
   const currentPage =
     [...primaryNavigation, settingsNavigation].find(
       (item) => item.to === location.pathname
@@ -73,6 +88,24 @@ export function AppShell() {
   useEffect(() => {
     localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isSidebarCollapsed))
   }, [isSidebarCollapsed])
+
+  async function handleSignOut() {
+    setSignOutError(null)
+    setSignOutBusy(true)
+    try {
+      await logoutCurrentSession()
+      queryClient.clear()
+      navigate("/login", { replace: true })
+    } catch (error) {
+      setSignOutError(
+        error instanceof Error
+          ? error.message
+          : "Could not sign out. Please try again."
+      )
+    } finally {
+      setSignOutBusy(false)
+    }
+  }
 
   return (
     <div className="relative isolate min-h-svh bg-muted/30 text-foreground">
@@ -187,7 +220,7 @@ export function AppShell() {
             title={isSidebarCollapsed ? "My workspace · Personal" : undefined}
           >
             <div className="grid size-8 shrink-0 place-items-center rounded-full bg-background text-xs font-semibold">
-              MA
+              {currentInitials}
             </div>
             <div
               className={cn(
@@ -196,8 +229,12 @@ export function AppShell() {
               )}
               aria-hidden={isSidebarCollapsed}
             >
-              <p className="truncate text-xs font-medium">My workspace</p>
-              <p className="text-[11px] text-muted-foreground">Personal</p>
+              <p className="truncate text-xs font-medium">
+                {user?.display_name ?? "My workspace"}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {user?.email ?? "Personal"}
+              </p>
             </div>
           </div>
         </div>
@@ -234,24 +271,70 @@ export function AppShell() {
             </div>
           </div>
 
-          <details className="relative shrink-0">
-            <summary
-              aria-label="System status"
-              title="System status"
-              className="grid size-9 cursor-pointer list-none place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
-            >
-              <Activity className="size-4" aria-hidden="true" />
-            </summary>
-            <div className="absolute top-11 right-0 z-30 w-72 origin-top-right animate-in rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg duration-150 fade-in-0 zoom-in-95 motion-reduce:animate-none">
-              <p className="text-sm font-semibold">System status</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Live connection to the McCarthy AI backend.
-              </p>
-              <div className="mt-3">
-                <ApiStatus />
+          <div className="flex items-center gap-1.5">
+            <details className="relative shrink-0">
+              <summary
+                aria-label="Account menu"
+                title="Account menu"
+                className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+              >
+                <span className="grid size-6 place-items-center rounded-full bg-muted text-[10px] font-semibold">
+                  {currentInitials}
+                </span>
+                <span className="hidden max-w-32 truncate sm:inline">
+                  {user?.display_name ?? "Account"}
+                </span>
+              </summary>
+              <div className="absolute top-11 right-0 z-30 w-64 origin-top-right rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg">
+                <p className="truncate text-sm font-semibold">
+                  {user?.display_name}
+                </p>
+                <p className="mb-3 truncate text-xs text-muted-foreground">
+                  {user?.email}
+                </p>
+                <NavLink
+                  to="/settings"
+                  className="block rounded-md px-2.5 py-2 text-sm hover:bg-muted"
+                >
+                  Account settings
+                </NavLink>
+                {signOutError && (
+                  <p
+                    role="alert"
+                    className="px-2.5 py-2 text-xs text-destructive"
+                  >
+                    {signOutError}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  disabled={signOutBusy}
+                  onClick={() => void handleSignOut()}
+                  className="mt-1 w-full rounded-md px-2.5 py-2 text-left text-sm text-destructive hover:bg-destructive/5 disabled:opacity-50"
+                >
+                  {signOutBusy ? "Signing out…" : "Sign out"}
+                </button>
               </div>
-            </div>
-          </details>
+            </details>
+            <details className="relative shrink-0">
+              <summary
+                aria-label="System status"
+                title="System status"
+                className="grid size-9 cursor-pointer list-none place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+              >
+                <Activity className="size-4" aria-hidden="true" />
+              </summary>
+              <div className="absolute top-11 right-0 z-30 w-72 origin-top-right animate-in rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg duration-150 fade-in-0 zoom-in-95 motion-reduce:animate-none">
+                <p className="text-sm font-semibold">System status</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Live connection to the McCarthy AI backend.
+                </p>
+                <div className="mt-3">
+                  <ApiStatus />
+                </div>
+              </div>
+            </details>
+          </div>
         </header>
 
         <nav

@@ -3,6 +3,14 @@ import { RouterProvider } from "react-router/dom"
 
 import { AppShell } from "@/components/layout/app-shell"
 import { DashboardPage } from "@/features/dashboard/dashboard-page"
+import { LoginPage } from "@/features/auth/login-page"
+import {
+  PublicOnly,
+  RequireAuth,
+  SessionExpiryMonitor,
+} from "@/features/auth/auth-session"
+import { RegisterPage } from "@/features/auth/register-page"
+import { SettingsPage } from "@/features/auth/settings-page"
 import { SectionPage } from "@/features/shared/section-page"
 
 function RouteErrorPage() {
@@ -24,69 +32,89 @@ function RouteErrorPage() {
 
 const router = createBrowserRouter([
   {
+    path: "/login",
+    element: (
+      <PublicOnly>
+        <LoginPage />
+      </PublicOnly>
+    ),
+    errorElement: <RouteErrorPage />,
+  },
+  {
+    path: "/register",
+    element: (
+      <PublicOnly>
+        <RegisterPage />
+      </PublicOnly>
+    ),
+    errorElement: <RouteErrorPage />,
+  },
+  {
     path: "/",
-    element: <AppShell />,
+    element: <RequireAuth />,
     errorElement: <RouteErrorPage />,
     children: [
-      { index: true, element: <DashboardPage /> },
       {
-        path: "datasets",
-        element: (
-          <SectionPage
-            title="Datasets"
-            description="Upload, inspect, and manage the datasets used in your experiments."
-          />
-        ),
-      },
-      {
-        path: "experiments",
-        element: (
-          <SectionPage
-            title="Experiments"
-            description="Configure preprocessing, choose an algorithm, and train models."
-          />
-        ),
-      },
-      {
-        path: "models",
-        element: (
-          <SectionPage
-            title="Models"
-            description="Review registered model versions and their evaluation results."
-          />
-        ),
-      },
-      {
-        path: "deployments",
-        element: (
-          <SectionPage
-            title="Deployments"
-            description="Manage model deployments and the prediction APIs they expose."
-          />
-        ),
-      },
-      {
-        path: "settings",
-        element: (
-          <SectionPage
-            title="Settings"
-            description="Manage your account and workspace preferences."
-          />
-        ),
-      },
-      {
-        path: "*",
-        element: (
-          <SectionPage
-            title="Page not found"
-            description="The page you requested does not exist in this workspace."
-          />
-        ),
+        element: <AppShell />,
+        children: [
+          { index: true, element: <DashboardPage /> },
+          {
+            path: "datasets",
+            element: (
+              <SectionPage
+                title="Datasets"
+                description="Upload, inspect, and manage the datasets used in your experiments."
+              />
+            ),
+          },
+          {
+            path: "experiments",
+            element: (
+              <SectionPage
+                title="Experiments"
+                description="Configure preprocessing, choose an algorithm, and train models."
+              />
+            ),
+          },
+          {
+            path: "models",
+            element: (
+              <SectionPage
+                title="Models"
+                description="Review registered model versions and their evaluation results."
+              />
+            ),
+          },
+          {
+            path: "deployments",
+            element: (
+              <SectionPage
+                title="Deployments"
+                description="Manage model deployments and the prediction APIs they expose."
+              />
+            ),
+          },
+          { path: "settings", element: <SettingsPage /> },
+          {
+            path: "*",
+            element: (
+              <SectionPage
+                title="Page not found"
+                description="The page you requested does not exist in this workspace."
+              />
+            ),
+          },
+        ],
       },
     ],
   },
 ])
 
 export function AppRouter() {
-  return <RouterProvider router={router} />
+  return (
+    <>
+      <SessionExpiryMonitor />
+      <RouterProvider router={router} />
+    </>
+  )
 }

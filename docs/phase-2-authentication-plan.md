@@ -1,6 +1,6 @@
 # Phase 2 — Authentication design and checkpoint plan
 
-- Status: design plan approved; P2-CP1 and P2-CP2 implementations complete, owner-approved, committed and pushed; P2-CP3 implementation is in progress.
+- Status: design plan approved; P2-CP1, P2-CP2 and P2-CP3 implementations are complete, committed and pushed; P2-CP4 implementation and automated verification are complete, awaiting owner review.
 - Owner-approved design decisions: 2026-12-17.
 - Governing records: [ADR-0001](adr/0001-browser-authentication-server-side-sessions.md),
   [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md)
@@ -376,6 +376,27 @@ confirmation; this does not affect the normal Compose project or its volumes.
 - Tests prove CSRF tokens stay in memory and unsafe requests are not automatically replayed after
   a `403`.
 - Frontend lint, typecheck, unit tests, production build and Playwright Chromium tests pass.
+
+**Implementation and verification (2026-12-18).** The frontend now includes the in-memory CSRF
+provider and same-origin API middleware, registration and login forms, protected route handling,
+safe internal return paths, session-expiry signaling, the account settings surface, and current-
+session/sign-out-everywhere actions. Password changes revoke the current account's sessions and
+return the user to sign-in. Stale CSRF responses refresh the token and ask the user to resubmit;
+unsafe requests are not replayed. The browser stores no session or CSRF token in local storage.
+
+The implementation is recorded in `frontend/src/lib/api/client.ts`,
+`frontend/src/lib/api/csrf-token.ts`, `frontend/src/features/auth/`,
+`frontend/src/app/router.tsx`, and `frontend/src/components/layout/app-shell.tsx`. Component tests
+are in `frontend/src/features/auth/auth-pages.test.tsx`; browser flows are in
+`frontend/e2e/auth.spec.ts`, and the existing workspace smoke test now supplies a mocked session
+in `frontend/e2e/workspace.spec.ts`.
+
+Observed verification: `scripts/verify.ps1 -SkipE2E` passed, including 289 Python tests (12
+deselected), 10 frontend tests, formatting, Ruff, mypy, ESLint, TypeScript, OpenAPI type drift,
+production build, Compose configuration and `git diff --check`. The separate
+`npm run test:e2e -- --workers=1` run passed all 9 Chromium tests. The browser tests mock the API;
+they verify browser behavior and cookie handling but do not replace the real PostgreSQL/Redis
+authentication integration gate in P2-CP5. No commit or push has been made for P2-CP4.
 
 ### P2-CP5 — Security integration and Phase 2 exit gate
 
