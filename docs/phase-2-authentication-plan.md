@@ -396,7 +396,8 @@ deselected), 10 frontend tests, formatting, Ruff, mypy, ESLint, TypeScript, Open
 production build, Compose configuration and `git diff --check`. The separate
 `npm run test:e2e -- --workers=1` run passed all 9 Chromium tests. The browser tests mock the API;
 they verify browser behavior and cookie handling but do not replace the real PostgreSQL/Redis
-authentication integration gate in P2-CP5. No commit or push has been made for P2-CP4.
+authentication integration gate in P2-CP5. The owner directed work to proceed to P2-CP5 on
+2026-12-18, approving the CP4 checkpoint. CP4 was committed and pushed as `c745252`.
 
 ### P2-CP5 — Security integration and Phase 2 exit gate
 
@@ -419,20 +420,45 @@ authentication integration gate in P2-CP5. No commit or push has been made for P
 - The complete Phase 2 acceptance list in the roadmap is evidenced, and the owner approves the
   checkpoint before Phase 3 planning begins.
 
+**Implementation and verification (2026-12-18).** Added a live Playwright authentication flow
+that runs against the API in the disposable PostgreSQL/Redis Compose stack. It exercises
+registration, manual sign-in, HttpOnly cookie rotation, profile update, password change,
+Remember me and sign-out-everywhere. The live test is skipped during the ordinary mock-based
+Playwright suite and is explicitly enabled by `scripts/stack-smoke.ps1`. The Vite proxy accepts a
+temporary API target so the browser remains same-origin while the API uses the isolated random
+host port. The Playwright configuration does not reuse an unrelated development server for this
+live test.
+
+The stack runner now builds the shared backend image once, starts its unique Compose project,
+waits for PostgreSQL, Redis, the API and both workers, runs the integration suite, runs the live
+Chromium test, and then removes only the uniquely named project after exact-name confirmation.
+The owner’s other Compose resources and volumes are not targeted.
+
+Observed verification: `scripts/verify.ps1` passed with 289 Python tests (12 deselected), 10
+frontend tests, 9 mock-based Chromium tests passed and the live test intentionally skipped, plus
+formatting, lint, type checks, OpenAPI drift, production build and Compose validation. The
+separate `scripts/stack-smoke.ps1` run passed: 12 real-service integration tests passed in
+12.07 seconds and the live Chromium authentication test passed in 4.1 seconds. The disposable
+stack's containers, network and three volumes were removed after the exact project name was
+confirmed. `docs/security.md` was updated to distinguish implemented controls from remaining
+limitations. The owner approved P2-CP5 on 2026-12-19, completing Phase 2. Hosted GitHub Actions was
+not run against a CP5 candidate commit because CP5 remains uncommitted; this is recorded as not
+run rather than inferred from earlier workflow runs. No commit or push has been made for CP5.
+
 ## 5. Phase 2 exit checklist
 
-- [ ] Open registration with normalized unique email and 4–50 character display name.
-- [ ] Registration does not disclose email existence and does not authenticate the new user.
-- [ ] Argon2id password hashing, Unicode policy, local blocklist and generic login failures work.
-- [ ] Normal and Remember me sessions enforce idle and 15-day absolute expiry.
-- [ ] Anonymous CSRF sessions expire after 30 minutes idle or 2 hours absolute.
-- [ ] Login rotates the anonymous session; logout and revoke-all work; password changes revoke all.
-- [ ] CSRF is required and session-bound on every unsafe method.
-- [ ] Login and registration rate limits work across concurrent requests and Redis failure.
-- [ ] Protected API endpoints deny unauthenticated access and enforce per-user ownership.
-- [ ] Frontend redirects, safe return paths, login, registration and account settings work.
-- [ ] Real-service integration tests and browser tests pass; documentation and owner approval are
-      recorded.
+- [x] Open registration with normalized unique email and 4–50 character display name.
+- [x] Registration does not disclose email existence and does not authenticate the new user.
+- [x] Argon2id password hashing, Unicode policy, local blocklist and generic login failures work.
+- [x] Normal and Remember me sessions enforce idle and 15-day absolute expiry.
+- [x] Anonymous CSRF sessions expire after 30 minutes idle or 2 hours absolute.
+- [x] Login rotates the anonymous session; logout and revoke-all work; password changes revoke all.
+- [x] CSRF is required and session-bound on every unsafe method.
+- [x] Login and registration rate limits work across concurrent requests and Redis failure.
+- [x] Protected API endpoints deny unauthenticated access and enforce per-user ownership.
+- [x] Frontend redirects, safe return paths, login, registration and account settings work.
+- [x] Real-service integration tests and browser tests pass; documentation and owner approval are
+      recorded (owner-approved 2026-12-19). Hosted CI on a CP5 candidate commit remains not run.
 
 ## 6. Not part of this approval
 

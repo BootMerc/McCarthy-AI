@@ -12,7 +12,8 @@ export default defineConfig({
   webServer: {
     command: "npm run dev",
     url: "http://127.0.0.1:5173",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer:
+      !process.env.CI && process.env.MCCARTHY_LIVE_E2E !== "1",
     timeout: 30_000,
   },
 })

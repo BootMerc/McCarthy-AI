@@ -90,7 +90,7 @@ try {
     Write-Host "Disposable Compose project: $projectName"
     Write-Host "The regular Compose project and its volumes will not be stopped or removed."
 
-    foreach ($commandName in @("docker", "uv")) {
+    foreach ($commandName in @("docker", "uv", "npm")) {
         if (-not (Get-Command $commandName -ErrorAction SilentlyContinue)) {
             throw "Required command '$commandName' was not found on PATH."
         }
@@ -176,10 +176,13 @@ services:
     Write-Host "`nValidating isolated Compose configuration..." -ForegroundColor Cyan
     Invoke-Compose -Arguments @("config", "--quiet")
 
-    Write-Host "`nBuilding and starting the isolated services..." -ForegroundColor Cyan
+    Write-Host "`nBuilding the shared backend image once..." -ForegroundColor Cyan
     $smokeStarted = $true
+    Invoke-Compose -Arguments @("build", "api")
+
+    Write-Host "`nStarting the isolated services..." -ForegroundColor Cyan
     Invoke-Compose -Arguments @(
-        "up", "--detach", "--build", "--wait", "--wait-timeout", [string]$WaitTimeoutSeconds
+        "up", "--detach", "--no-build", "--wait", "--wait-timeout", [string]$WaitTimeoutSeconds
     )
 
     $migrationContainer = Get-ComposeOutput -Arguments @("ps", "--all", "--quiet", "migrate")
@@ -221,7 +224,7 @@ services:
     $postgresPort = Get-HostPort -Service "postgres" -ContainerPort 5432
     $redisPort = Get-HostPort -Service "redis" -ContainerPort 6379
     $previousEnvironment = @{}
-    foreach ($name in @("APP_ENV", "DATABASE_URL", "REDIS_URL")) {
+    foreach ($name in @("APP_ENV", "DATABASE_URL", "REDIS_URL", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E")) {
         $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
     }
 
@@ -235,6 +238,15 @@ services:
         $testExitCode = $LASTEXITCODE
         if ($testExitCode -ne 0) {
             throw "Integration tests failed (exit $testExitCode)."
+        }
+
+        $env:API_PROXY_TARGET = "http://127.0.0.1:$apiPort"
+        $env:MCCARTHY_LIVE_E2E = "1"
+        Write-Host "`nRunning the live Chromium authentication flow against the isolated API..." -ForegroundColor Cyan
+        & npm --prefix frontend run test:e2e -- --grep "@live" --workers=1
+        $browserExitCode = $LASTEXITCODE
+        if ($browserExitCode -ne 0) {
+            throw "Live browser authentication tests failed (exit $browserExitCode)."
         }
     }
     finally {

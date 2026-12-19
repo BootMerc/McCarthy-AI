@@ -1,9 +1,15 @@
 # PROGRESS
 
-- Current phase: Phase 2, authentication implementation
-- Current checkpoint: P2-CP4 (frontend authentication and account experience) is implemented and
-  technically verified; owner review/approval is pending. The repository verification script
-  passed with Playwright skipped, and the separate Chromium suite passed all 9 tests. P2-CP3
+- Current phase: Phase 3, dataset ingestion and lifecycle (planning not started)
+- Current checkpoint: Phase 2 is owner-approved and complete as of 2026-12-19. P2-CP5 (security
+  integration and Phase 2 exit gate) was approved after local technical verification.
+  `scripts/verify.ps1` passed, including
+  289 Python tests, 10 frontend tests and 9 Playwright tests (the live test is intentionally
+  skipped outside the isolated stack). `scripts/stack-smoke.ps1` passed against disposable real
+  PostgreSQL/Redis services: 12 integration tests and 1 live Chromium authentication test passed.
+  P2-CP4 was approved by the owner when they directed work to proceed to CP5 on 2026-12-18. Hosted
+  GitHub Actions was not run against a CP5 candidate commit because CP5 remains uncommitted; this
+  evidence is not claimed. P2-CP3
   (authentication API and account settings) is implemented, technically verified, committed and
   pushed as `9e75adb`; the owner directed work to proceed to CP4 on 2026-12-18.
   P2-CP1 is complete, committed and pushed as `a46c93d6a60d76e4bb524c3b5122026c802fd9e8`.
@@ -21,7 +27,7 @@
   verified from the terminal output of 2026-12-06, supplied and reviewed in the ChatGPT project
   review. The commit's file list, hash, branch and push also agree with the repository, read by
   the assistant (see CP1 completion).
-- Last checkpoint before CP4: P2-CP3 (committed and pushed); P2-CP4 is implemented and awaiting owner review.
+- Last completed Phase 2 checkpoint: P2-CP5 (owner-approved 2026-12-19); no CP5 commit or push has been made.
 
 ## Evidence states
 
@@ -78,7 +84,7 @@ Evidence:
 
 ## Phase 2 / P2-CP4 — frontend authentication and account experience
 
-**Status: implemented and technically verified; owner review/approval pending.** The frontend now
+**Status: implemented, technically verified and owner-approved.** The frontend now
 has registration and login screens, Remember me, password visibility, client-side validation,
 structured API errors, a module-memory-only CSRF token, credentialed same-origin requests, current-
 user session queries, protected routes and safe internal return paths. The workspace displays the
@@ -114,9 +120,48 @@ Verification evidence:
 | CSRF handling                      | verified | Unit test confirms a stale token is refreshed and the rejected unsafe request is not replayed; another confirms protected-request 401 expiry signaling.                       |
 | Browser token storage              | verified | Browser tests confirm the session cookie is HttpOnly and inaccessible through `document.cookie`; component test confirms no local-storage token is written.                   |
 | Real PostgreSQL/Redis browser flow | not run  | Reserved for P2-CP5; the CP4 Playwright tests use an intercepted API.                                                                                                         |
-| Owner review/approval              | pending  | Awaiting review of this checkpoint before P2-CP5.                                                                                                                             |
+| Owner review/approval              | approved | The owner approved CP4 by directing work to proceed to CP5 on 2026-12-18.                                                                                                     |
 
 No commit or push was made for P2-CP4. The pre-existing root `HANDOFF.md` remains untracked and was
+not modified. The README and `.env` were not modified.
+
+## Phase 2 / P2-CP5 — security integration and Phase 2 exit gate
+
+**Status: implemented, technically verified and owner-approved (2026-12-19).** The isolated
+stack smoke now exercises the backend integration suite and a real Chromium browser against the
+same disposable PostgreSQL/Redis-backed API. The live browser flow covers registration, manual
+login, HttpOnly session-cookie rotation, profile update, password change, remembered re-login and
+sign-out-everywhere. `docs/security.md` now describes the implemented controls and explicitly lists
+remaining product and deployment limitations.
+
+Files written or changed:
+
+- `frontend/e2e/auth-live.spec.ts` — one real-service browser flow, skipped during ordinary E2E
+  runs unless the isolated-stack runner explicitly enables it.
+- `frontend/vite.config.ts` — configurable same-origin API proxy target for the isolated API port.
+- `frontend/playwright.config.ts` — prevents reusing an unrelated Vite server for the live test.
+- `scripts/stack-smoke.ps1` — builds the shared backend image once, starts a unique disposable
+  Compose project, runs backend integration and live Chromium tests, then removes only that
+  project's containers, network and volumes after exact-name confirmation.
+- `docs/security.md` — updated Phase 2 implementation status, session/cookie/CSRF/rate-limit
+  behavior and remaining production/product limitations.
+- `docs/phase-2-authentication-plan.md` — records CP4 approval and CP5 evidence.
+- `PROGRESS.md` — this checkpoint's files, results and owner-review state.
+
+Verification evidence:
+
+| Check                                         | State    | Observed result                                                                                                                                                                                                                                                    |
+| --------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `scripts/verify.ps1`                          | verified | Exit 0; lock/sync, Ruff format/lint, mypy, Python 289 passed / 12 deselected, frontend formatting, ESLint, TypeScript, OpenAPI drift, Vitest 10 passed, production build, Playwright 9 passed / 1 intentionally skipped, Compose config and whitespace all passed. |
+| Isolated Compose build and startup            | verified | Shared backend image built; PostgreSQL and Redis became healthy; Alembic migrations completed; API readiness passed; both Celery workers became healthy.                                                                                                           |
+| Real-service backend integration              | verified | `scripts/stack-smoke.ps1`: 12 integration tests passed in 12.07 seconds against the disposable PostgreSQL/Redis/worker stack.                                                                                                                                      |
+| Live Chromium authentication                  | verified | 1 real-browser test passed in 4.1 seconds against the isolated API; registration, login, profile, password change, remembered cookie and sign-out-everywhere covered.                                                                                              |
+| Isolated resource cleanup                     | verified | The exact generated Compose project name was confirmed; its containers, network and three disposable volumes were removed. No existing project volumes were targeted.                                                                                              |
+| Security documentation                        | verified | `docs/security.md`, the Phase 2 plan and `PROGRESS.md` pass the final repository Prettier and whitespace checks.                                                                                                                                                   |
+| Hosted GitHub Actions on CP5 candidate commit | not run  | CP5 remains uncommitted, so there is no candidate commit for a hosted workflow run. Local verification and the isolated real-service stack smoke both passed.                                                                                                      |
+| Owner review/approval                         | approved | The owner explicitly approved P2-CP5 on 2026-12-19; Phase 2 is complete.                                                                                                                                                                                           |
+
+No commit or push was made for P2-CP5. The pre-existing root `HANDOFF.md` remains untracked and was
 not modified. The README and `.env` were not modified.
 
 ## Phase 1 checkpoints
