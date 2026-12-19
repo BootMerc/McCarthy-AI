@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { Activity } from "lucide-react"
 
 import {
   Card,
@@ -24,8 +23,12 @@ export function AuthShell({
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,var(--color-muted),transparent_60%)]" />
       <div className="relative w-full max-w-md">
         <div className="mb-7 flex items-center justify-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-            <Activity className="size-5" aria-hidden="true" />
+          <div
+            role="img"
+            aria-label="McCarthy AI"
+            className="size-10 shrink-0 overflow-hidden rounded-xl shadow-sm"
+          >
+            <img src="/favicon.svg" alt="" className="size-full" />
           </div>
           <div>
             <p className="text-sm font-semibold tracking-tight">McCarthy AI</p>

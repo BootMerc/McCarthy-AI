@@ -122,8 +122,12 @@ export function AppShell() {
             isSidebarCollapsed ? "justify-center px-2" : "gap-3 px-5"
           )}
         >
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
-            <Activity className="size-5" aria-hidden="true" />
+          <div
+            role="img"
+            aria-label="McCarthy AI"
+            className="size-9 shrink-0 overflow-hidden rounded-xl"
+          >
+            <img src="/favicon.svg" alt="" className="size-full" />
           </div>
           <div
             className={cn(
