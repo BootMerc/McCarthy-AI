@@ -1,11 +1,10 @@
 # Phase 3: Dataset ingestion and lifecycle
 
-**Status:** P3-CP1 through P3-CP4 are owner-approved, committed and pushed
-(`5276b9c`, `cd60bf4`, `a6961f2` and `8d2a3cb`). P3-CP3 was approved on 2026-12-21. Hosted GitHub
-Actions run #13 passed all three jobs on follow-up commit `1573568`, including Compose integration
-after the CI job was given its required `API_PROXY_TARGET`. P3-CP5 is owner-approved, committed and
-pushed; all 21 real PostgreSQL/Redis/worker integration tests and the live-browser test passed.
-Hosted CI for CP5 remains pending.
+**Status:** P3-CP1 through P3-CP5 are owner-approved, committed and pushed. Hosted Actions run #13
+passed on follow-up `1573568`. CP5's first hosted run (#15) exposed a missing test `.env`; the
+CI-only fix `feb6bdd` creates it from `.env.example`, and run #16 passed all three jobs. P3-CP6 is
+implemented and its local unit, real-service integration and live Chromium checks passed; exact-name
+cleanup of its isolated stack and owner review remain. CP6 is not committed or pushed.
 
 ## Goal
 
@@ -311,7 +310,8 @@ Delivered:
   exact project name, all six disposable containers, three volumes, network, tagged image and
   temporary override were removed and absence was verified. The normal stack was not changed.
 - The owner approved CP5 and instructed the assistant to remove the isolated stack and push the
-  checkpoint. The commit is pushed; hosted CI is pending.
+  checkpoint. The commit is pushed. Hosted CI run #15 exposed the test-environment setup gap; the
+  workflow-only follow-up `feb6bdd` fixed it and run #16 passed all three jobs.
 
 ### P3-CP6: Integration and Phase 3 exit
 
@@ -319,6 +319,27 @@ Exercise registration/login through upload, processing, list, detail/preview and
 real PostgreSQL, Redis, workers and Chromium. Include invalid/oversized files, quota, ownership,
 worker retries, stale deletion confirmation and storage cleanup. Update architecture/security/progress
 records and obtain owner approval before Phase 4 begins.
+
+**CP6 implementation and observed results:**
+
+- The existing real-service suite covers file/request limits, quota, owner isolation, malformed CSV,
+  worker retry/recovery, stale deletion tokens, active-job blockers and old-orphan reconciliation.
+- `backend/tests/integration/test_dataset_ingestion_worker.py` now completes the real lifecycle by
+  deleting the processed datasets through the API and waiting for the deployed ingest worker to
+  mark all five expected raw/Parquet deletion-journal rows done. It also verifies the deleted
+  datasets return `404`.
+- `frontend/e2e/auth-live.spec.ts` now exercises registration/login, browser CSV upload, worker
+  processing, ready state, preview with leading-zero identifiers, column profile, library/detail
+  navigation and explicitly confirmed deletion against the real stack.
+- Observed checks: 336 Python unit tests passed; all 21 PostgreSQL/Redis/worker integration tests
+  passed in 25.65s; the live Chromium lifecycle passed in 14.7s; the regular Playwright suite passed
+  9 tests with the live test skipped by design. Ruff, mypy, Prettier, ESLint, TypeScript, OpenAPI
+  drift, 18 Vitest tests, production build, Compose validation and `git diff --check` passed.
+- Isolated project `mccarthy-stack-smoke-20261221-030706-ee79694b` remains active pending exact-name
+  owner confirmation for removal. The normal development project and `.env` were not changed.
+
+CP6 code and documentation are awaiting owner review; do not start Phase 4 until approval. No CP6
+changes have been committed or pushed.
 
 ## Verification policy
 

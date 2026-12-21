@@ -1,15 +1,20 @@
 # PROGRESS
 
 - Current phase: Phase 3, dataset ingestion and lifecycle.
-- Current checkpoint: P3-CP6 (integration and Phase 3 exit gate) is next. P3-CP1 through P3-CP5 are
-  owner-approved and pushed; CP4 is `8d2a3cb` and CP5 is the latest Phase 3 checkpoint.
-- CP5 verification: 336 Python tests passed (21 real-service integration tests deselected), Ruff,
-  mypy, lockfile, Compose configuration and whitespace checks passed. Frontend OpenAPI drift,
-  TypeScript, ESLint, 18 Vitest tests, production build and Playwright (9 passed, 1 skipped) passed.
-  The isolated stack passed all 21 PostgreSQL/Redis integration tests and the live Chromium
-  authentication test (1 passed). Its six containers, three volumes, network, tagged image and
-  temporary override were removed after exact-name confirmation. The normal development stack is
-  untouched. Hosted CI for the CP5 commit is pending.
+- Current checkpoint: P3-CP6 (integration and Phase 3 exit gate) is implemented and locally verified;
+  isolated test-resource cleanup and owner review remain. P3-CP1 through P3-CP5 are owner-approved
+  and pushed; CP5 is `361c7f9`.
+- CP5 hosted CI follow-up: run #15 exposed that the backend quality job did not create `.env` before
+  pytest. CI-only fix `feb6bdd` creates it from `.env.example`; GitHub Actions run #16 passed all
+  three jobs. The local-only file contains no production secrets and does not start services.
+- CP6 verification: 336 Python unit tests, 21 real PostgreSQL/Redis/worker integration tests and
+  one live Chromium dataset-lifecycle test passed. Ruff, mypy, lockfile, Compose configuration,
+  OpenAPI drift, TypeScript, ESLint, 18 Vitest tests, production build and whitespace checks passed;
+  the regular Playwright suite passed 9 tests with its live test skipped by design.
+- The CP6 isolated project `mccarthy-stack-smoke-20261221-030706-ee79694b` is still running while
+  awaiting exact-name cleanup confirmation. It has six containers, three dedicated volumes, one
+  network, one uniquely tagged backend image and one temporary Compose override. The normal
+  development stack and its volumes are untouched.
 - P3-CP4 (dataset library and detail UI) was owner-approved and pushed as `8d2a3cb`
   (`feat(datasets): add dataset library UI and previews`).
 - P3-CP3 (ingestion engine and worker) was owner-approved on 2026-12-21 and pushed as `a6961f2`.
@@ -339,8 +344,9 @@ three disposable volumes and uniquely tagged image were removed after exact proj
 **Status: owner-approved, implemented, technically verified, committed and pushed.** After the owner
 stopped the normal development stack, the isolated project started successfully and passed real
 PostgreSQL/Redis/worker and live-browser checks. The owner then confirmed the exact project name;
-all isolated resources were removed and their absence verified. Hosted CI for the CP5 commit remains
-pending.
+all isolated resources were removed and their absence verified. Initial hosted CI run #15 exposed a
+missing local-only `.env` in the backend quality job. The CI-only follow-up `feb6bdd` added the
+same `.env.example` setup used by the local verification script; hosted run #16 passed all three jobs.
 
 Implemented:
 
@@ -371,18 +377,57 @@ Implemented:
 
 Observed local verification:
 
-| Check                               | State    | Result                                                                                                                                  |
-| ----------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Ruff / formatting                   | verified | `uv run ruff check .` passed; `uv run ruff format --check .` passed with 85 files already formatted.                                    |
-| Mypy                                | verified | `uv run mypy` passed with no issues in 31 source files.                                                                                 |
-| Backend unit suite                  | verified | 336 passed; 21 integration tests deselected.                                                                                            |
-| Lockfile / Compose / whitespace     | verified | `uv lock --check`, `docker compose config --quiet` and `git diff --check` passed.                                                       |
-| Frontend                            | verified | OpenAPI type drift, Prettier, TypeScript, ESLint, 18 Vitest tests and production build passed.                                          |
-| Mocked-API Playwright               | verified | 9 passed, 1 live-service test intentionally skipped.                                                                                    |
-| PostgreSQL/Redis/worker integration | verified | Final rerun: 21 passed in 23.27s against isolated PostgreSQL/Redis and both workers; includes deletion, purge and reconciliation cases. |
-| Live Chromium                       | verified | Final rerun: 1 passed in 6.4s against the isolated API.                                                                                 |
+| Check                               | State    | Result                                                                                                                                                       |
+| ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ruff / formatting                   | verified | `uv run ruff check .` passed; `uv run ruff format --check .` passed with 85 files already formatted.                                                         |
+| Mypy                                | verified | `uv run mypy` passed with no issues in 31 source files.                                                                                                      |
+| Backend unit suite                  | verified | 336 passed; 21 integration tests deselected.                                                                                                                 |
+| Lockfile / Compose / whitespace     | verified | `uv lock --check`, `docker compose config --quiet` and `git diff --check` passed.                                                                            |
+| Frontend                            | verified | OpenAPI type drift, Prettier, TypeScript, ESLint, 18 Vitest tests and production build passed.                                                               |
+| Mocked-API Playwright               | verified | 9 passed, 1 live-service test intentionally skipped.                                                                                                         |
+| PostgreSQL/Redis/worker integration | verified | Final rerun: 21 passed in 23.27s against isolated PostgreSQL/Redis and both workers; includes deletion, purge and reconciliation cases.                      |
+| Live Chromium                       | verified | Final rerun: 1 passed in 6.4s against the isolated API.                                                                                                      |
 | Isolated resource cleanup           | verified | Exact project `mccarthy-stack-smoke-20261221-023946-5047a2de`: six containers, three volumes, network, image and override removed. Normal project untouched. |
-| Hosted GitHub Actions               | pending  | CP5 commit has been pushed; hosted workflow result has not yet been verified.                                                           |
+| Hosted GitHub Actions               | verified | Run #15 exposed missing test environment setup; CI-only follow-up `feb6bdd` fixed it and run #16 passed all three jobs.                                      |
+
+## Phase 3 / P3-CP6 — integration and Phase 3 exit gate
+
+**Status: implemented and locally verified; awaiting isolated-resource cleanup and owner review.
+Not committed or pushed.** The existing API integration suite already covered upload limits,
+per-user quota, ownership isolation, malformed input, stale-worker recovery/retry, stale deletion
+confirmation, active-job blockers and orphan reconciliation. CP6 closes the remaining end-to-end
+gaps by exercising the browser lifecycle and proving that a real API deletion is consumed by the
+running ingest worker.
+
+Implemented:
+
+- `backend/tests/integration/test_dataset_ingestion_worker.py` now deletes each real dataset through
+  the owner-scoped API after processing. It waits for the live ingest worker to mark all five
+  expected deletion-journal rows done (three raw uploads and two Parquet snapshots), then verifies
+  the deleted datasets are no longer accessible.
+- `frontend/e2e/auth-live.spec.ts` now continues beyond registration/login through dataset upload,
+  worker processing, ready state, preview (including leading-zero identifiers), column profile,
+  dataset-library navigation, deletion-impact review, explicit acknowledgement and confirmed
+  deletion. Existing account-settings, password-change, Remember me and sign-out assertions remain.
+- `scripts/stack-smoke.ps1` describes the expanded real Chromium authentication and dataset-lifecycle
+  flow in its console output.
+
+Observed local verification:
+
+| Check                               | State    | Result                                                                                                                       |
+| ----------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Python unit suite                   | verified | 336 passed; 21 integration tests deselected in the unit-only run.                                                            |
+| Ruff / mypy / formatting            | verified | Ruff lint and format passed; mypy reported no issues in 31 source files.                                                     |
+| Frontend quality                    | verified | Prettier, ESLint, TypeScript, OpenAPI drift, 18 Vitest tests and production build passed.                                    |
+| PostgreSQL/Redis/worker integration | verified | 21 passed in 25.65s; includes API-triggered cascade and actual worker completion of all five file-purge journal entries.     |
+| Live Chromium lifecycle             | verified | 1 passed in 14.7s against the isolated API and real workers; upload, ready preview/profile and confirmed deletion succeeded. |
+| Regular Playwright suite            | verified | 9 passed; the separate real-service browser test is intentionally skipped outside the isolated stack.                        |
+| Compose / whitespace                | verified | Compose configuration and `git diff --check` passed.                                                                         |
+| Isolated resource cleanup           | pending  | Exact project `mccarthy-stack-smoke-20261221-030706-ee79694b` is running pending the owner's exact-name confirmation.        |
+
+The regular `mccarthy-ai` development project was already stopped and was not changed. The `.env`
+file and pre-existing untracked `HANDOFF.md` were left untouched. CP6 remains uncommitted and
+unpushed; Phase 4 must not begin until the owner reviews and approves the Phase 3 exit evidence.
 
 ## Phase 1 checkpoints
 

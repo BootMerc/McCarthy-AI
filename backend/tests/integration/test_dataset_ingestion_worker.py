@@ -15,7 +15,7 @@ from mccarthy_api.accounts.models import User
 from mccarthy_api.accounts.passwords import hash_password
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import get_settings
-from mccarthy_api.datasets.models import DatasetVersion, IngestionJob
+from mccarthy_api.datasets.models import DatasetVersion, IngestionJob, StorageDeletion
 
 pytestmark = pytest.mark.integration
 
@@ -48,6 +48,30 @@ def _wait_for_terminal_jobs(
                 return jobs
         time.sleep(0.25)
     raise AssertionError("Dataset ingestion worker did not finish within the integration timeout.")
+
+
+def _wait_for_storage_deletions(
+    factory,
+    version_ids: list[UUID],
+    expected_count: int,
+    timeout_seconds: int = 45,
+):
+    """Wait until the live ingest worker has completed every deletion journal entry."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        with factory() as db:
+            entries = list(
+                db.scalars(
+                    select(StorageDeletion).where(
+                        StorageDeletion.source_type == "dataset_version",
+                        StorageDeletion.source_id.in_(version_ids),
+                    )
+                )
+            )
+            if len(entries) == expected_count and all(entry.status == "done" for entry in entries):
+                return entries
+        time.sleep(0.25)
+    raise AssertionError("The ingest worker did not finish the dataset storage purge.")
 
 
 def test_worker_parses_csv_rejects_malformed_input_and_recovers_stale_jobs() -> None:
@@ -199,6 +223,46 @@ def test_worker_parses_csv_rejects_malformed_input_and_recovers_stale_jobs() -> 
                 "truncated": True,
                 "columns_truncated": False,
             }
+
+            # Delete all three real datasets through the API. The API publishes purge tasks;
+            # this poll proves the running ingest worker consumed them and completed the journal.
+            with factory() as db:
+                versions = list(
+                    db.scalars(
+                        select(DatasetVersion).where(DatasetVersion.id.in_(version_ids.values()))
+                    )
+                )
+                dataset_ids = list(dict.fromkeys(version.dataset_id for version in versions))
+                expected_deletions = sum(
+                    1 + (version.parquet_storage_key is not None) for version in versions
+                )
+
+            for dataset_id in dataset_ids:
+                impact = client.get(f"/datasets/{dataset_id}/deletion-impact")
+                assert impact.status_code == 200, impact.text
+                assert impact.json()["blockers"] == []
+                csrf = client.get("/auth/csrf").json()["csrf_token"]
+                deleted = client.delete(
+                    f"/datasets/{dataset_id}",
+                    params={
+                        "cascade": "true",
+                        "impact_token": impact.json()["impact_token"],
+                    },
+                    headers={"X-CSRF-Token": csrf},
+                )
+                assert deleted.status_code == 202, deleted.text
+
+            deletion_entries = _wait_for_storage_deletions(
+                factory,
+                list(version_ids.values()),
+                expected_deletions,
+            )
+            assert len(deletion_entries) == expected_deletions == 5
+            assert all(entry.status == "done" for entry in deletion_entries)
+            assert sum(entry.file_kind == "raw_upload" for entry in deletion_entries) == 3
+            assert sum(entry.file_kind == "parquet_snapshot" for entry in deletion_entries) == 2
+            for dataset_id in dataset_ids:
+                assert client.get(f"/datasets/{dataset_id}").status_code == 404
     finally:
         with factory() as db:
             user = db.get(User, owner_id)

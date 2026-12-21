@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the repository after Phase 2 and during P3-CP5. Accepted architecture
+This document describes the repository after Phase 2 and during P3-CP6. Accepted architecture
 decisions describe the intended MVP, not proof that those features already exist.
 The implementation status and its evidence are tracked in [PROGRESS.md](../PROGRESS.md).
 
@@ -38,7 +38,11 @@ file from shared storage, validates/parses CSV or the first Excel worksheet, pro
 atomically publishes a Parquet snapshot. It also runs startup orphan reconciliation before the
 worker starts. Beat dispatches due ingestion jobs, purges the storage-deletion journal every 30
 seconds and schedules daily orphan reconciliation. PostgreSQL remains authoritative for dataset,
-job and deletion-journal state; Redis/Celery is only the delivery transport.
+job and deletion-journal state; Redis/Celery is only the delivery transport. P3-CP6 integration
+evidence exercises the real browser-to-API-to-worker lifecycle and confirms that API-triggered
+dataset deletion is consumed by the running ingest worker, which completes the raw/Parquet storage
+deletion journal. The detailed scope and observed results are in the
+[Phase 3 dataset plan](phase-3-dataset-plan.md) and [PROGRESS.md](../PROGRESS.md).
 
 ## Repository boundaries
 

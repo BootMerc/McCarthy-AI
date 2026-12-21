@@ -50,12 +50,13 @@ settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-ses
 
 ## Phase 3 — Dataset ingestion and lifecycle
 
-**Checkpoint status:** P3-CP1 through P3-CP5 are owner-approved and pushed
-(`5276b9c`, `cd60bf4`, `a6961f2`, `8d2a3cb`, and the CP5 commit on `main`). Hosted CI run #13 passed
-all three jobs on follow-up commit `1573568`; CP5 hosted CI is pending. The CP5 local unit/frontend
-checks, all 21 isolated PostgreSQL/Redis integration tests and the live Chromium test passed. The
-disposable smoke-test project and all of its isolated resources were removed after exact-name
-confirmation; the normal development stack was untouched.
+**Checkpoint status:** P3-CP1 through P3-CP5 are owner-approved and pushed. Hosted CI run #15 exposed
+a missing `.env` setup in backend tests; the CI-only follow-up `feb6bdd` fixed it and run #16 passed
+all three jobs. P3-CP6 is implemented and locally verified: 336 Python unit tests, all 21 isolated
+PostgreSQL/Redis/worker integration tests and one live Chromium dataset-lifecycle test passed, as did
+the frontend, type, lint, build and formatting checks. Its isolated smoke-test project remains active
+pending exact-name cleanup confirmation. CP6 is awaiting owner review and is not yet committed or
+pushed; Phase 4 cannot start until the Phase 3 exit gate is approved.
 See the [Phase 3 dataset plan](phase-3-dataset-plan.md) for details.
 
 Add authenticated dataset upload and management, enforcing size and row/column limits while data
@@ -68,6 +69,12 @@ design and checkpoint gates are in the [Phase 3 dataset plan](phase-3-dataset-pl
 type inference, storage quota, worker failure/retry, persisted dataset state, deletion impact,
 stale confirmation and file cleanup. See [ADR-0003](adr/0003-ingest-and-training-workers.md) and
 [ADR-0008](adr/0008-deletion-by-confirmed-cascade.md).
+
+**P3-CP6 exit evidence:** the live Chromium flow covers registration/login through dataset upload,
+worker processing, preview/profile, library/detail navigation and confirmed deletion. The real
+worker integration test also proves that deletion journal rows created by the API are consumed and
+all associated raw/Parquet files are removed. See the [Phase 3 dataset plan](phase-3-dataset-plan.md)
+and [PROGRESS.md](../PROGRESS.md) for exact test results and the remaining owner-review gate.
 
 ## Phase 4 — Exploration and experiment preparation
 
