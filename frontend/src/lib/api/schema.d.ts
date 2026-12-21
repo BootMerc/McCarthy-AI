@@ -232,6 +232,26 @@ export interface paths {
         patch: operations["rename_dataset_datasets__dataset_id__patch"];
         trace?: never;
     };
+    "/datasets/{dataset_id}/versions/{version_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Dataset Version
+         * @description Return a small, owner-scoped preview from a ready Parquet snapshot.
+         */
+        get: operations["preview_dataset_version_datasets__dataset_id__versions__version_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/versions": {
         parameters: {
             query?: never;
@@ -331,6 +351,28 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** DatasetPreviewResponse */
+        DatasetPreviewResponse: {
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: {
+                [key: string]: components["schemas"]["PreviewCell"];
+            }[];
+            /** Total Rows */
+            total_rows: number;
+            /** Returned Rows */
+            returned_rows: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Columns Truncated */
+            columns_truncated: boolean;
+        };
         /** DatasetRenameRequest */
         DatasetRenameRequest: {
             /** Name */
@@ -402,6 +444,10 @@ export interface components {
             row_count: number | null;
             /** Column Count */
             column_count: number | null;
+            /** Profile */
+            profile?: {
+                [key: string]: unknown;
+            } | null;
             /** Error Code */
             error_code: string | null;
             /**
@@ -452,6 +498,7 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        PreviewCell: string | number | boolean | null;
         /** ProfileUpdateRequest */
         ProfileUpdateRequest: {
             /** Display Name */
@@ -872,6 +919,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_dataset_version_datasets__dataset_id__versions__version_id__preview_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetPreviewResponse"];
                 };
             };
             /** @description Validation Error */

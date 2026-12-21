@@ -1,8 +1,10 @@
 # Phase 3: Dataset ingestion and lifecycle
 
-**Status:** P3-CP1 and P3-CP2 are owner-approved, committed and pushed (`5276b9c` and `cd60bf4`).
-P3-CP3 (ingestion engine and worker) is implemented and technically verified; awaiting owner
-review/approval. It is not committed or pushed.
+**Status:** P3-CP1, P3-CP2 and P3-CP3 are owner-approved, committed and pushed
+(`5276b9c`, `cd60bf4` and `a6961f2`). P3-CP3 was approved on 2026-12-21. Hosted GitHub Actions
+run #13 passed all three jobs on follow-up commit `1573568`, including Compose integration after
+the CI job was given its required `API_PROXY_TARGET`. P3-CP4 (dataset frontend) is implemented
+locally and awaiting owner review; its focused unit and browser tests pass.
 
 ## Goal
 
@@ -153,8 +155,10 @@ owner-approved and pushed as `5276b9c` (`feat(datasets): add dataset lifecycle p
 
 ## P3-CP3: Ingestion engine and worker
 
-**Status:** implemented and technically verified; awaiting owner review/approval. Not committed or
-pushed. Hosted GitHub Actions has not run against this uncommitted CP3 candidate.
+**Status:** owner-approved on 2026-12-21, committed and pushed as `a6961f2`
+(`feat(datasets): add ingestion worker and parquet snapshots`). Hosted CI run #13 passed all three
+jobs on follow-up commit `1573568` after the workflow supplied `API_PROXY_TARGET` to the isolated
+integration test.
 
 **Implementation delivered (2026-12-20)**
 
@@ -198,8 +202,11 @@ pushed. Hosted GitHub Actions has not run against this uncommitted CP3 candidate
   containers/volumes were not used or changed.
 - Frontend `npm run api:types`, `api:types:check`, `typecheck`, `lint`, `test` (10 passed) and
   `build` passed. The generated API schema matches FastAPI OpenAPI.
-- Hosted GitHub Actions has not run against the uncommitted CP3 candidate. CP3 has not been
-  committed or pushed; `.env`, README and the pre-existing untracked `HANDOFF.md` were not changed.
+- Owner approval was recorded on 2026-12-21. Implementation was committed and pushed as
+  `a6961f2`. Hosted GitHub Actions run #12 initially exposed a missing `API_PROXY_TARGET` in the
+  Compose integration step; workflow-only fix `1573568` supplied `http://127.0.0.1:8000`, and run
+  #13 passed Backend quality, Frontend quality and Compose integration. The `.env`, normal
+  development database/volumes and pre-existing untracked `HANDOFF.md` were not changed.
 
 **Known CP3 boundaries**
 
@@ -220,15 +227,44 @@ deletion and CP6 full Phase 3 acceptance.
 
 ### P3-CP3: Ingestion engine and worker
 
-Implemented as described above; awaiting owner review and approval. No CP3 commit or push has been
-made. Remaining boundaries are first-sheet-only Excel support, no binary `.xls` fixture yet, and
-production storage controls. CP4 follows after CP3 approval.
+Owner-approved and pushed as `a6961f2`. Hosted CI run #13 passed on follow-up commit `1573568`.
+Remaining known boundaries are first-sheet-only Excel support, no binary `.xls` fixture yet, and
+production storage controls.
 
 ### P3-CP4: Dataset frontend
 
-Replace the `/datasets` placeholder with a dataset library, upload/dropzone experience, progress and
-failure states, dataset details, column metadata and a bounded data preview. Use real APIs and
-server-driven limits; the frontend must not be treated as the security boundary.
+**Status:** implemented locally; focused frontend tests, full local quality checks and mocked-API
+browser tests pass. Real PostgreSQL/Redis/worker verification of the Parquet preview route passed in the isolated
+stack smoke. Not committed or pushed.
+
+Delivered:
+
+- Replaced the `/datasets` placeholder with a responsive dataset library, paginated owner dataset
+  list, drag-and-drop/file-picker upload for CSV/XLSX/XLS, upload feedback and server-driven file,
+  row, column, queue and storage-quota information.
+- Added dataset details, rename, immutable version uploads, version history and queued/processing/
+  ready/failed states. Detail pages refresh while ingestion remains queued or processing.
+- Exposed the stored bounded ingestion profile from dataset-version detail responses.
+- Added an authenticated, owner-scoped Parquet preview endpoint. It returns at most 50 rows and
+  50 columns (the UI requests 20 rows), truncates text cells to 200 characters and sets
+  `Cache-Control: no-store`. Non-ready versions return a stable conflict; foreign dataset/version
+  IDs return 404.
+- Added frontend tests for list/quota, CSRF-protected upload and navigation, size-limit feedback,
+  queued state, profile and preview rendering. Added integration assertions for profile/preview
+  content and cross-owner preview rejection.
+- Updated the workspace browser smoke test to exercise a dataset upload through the real UI with a
+  mocked API, including the CSRF header and queued processing state.
+
+**Observed local verification (2026-12-21)**
+
+- Backend: Ruff format/check, mypy, default pytest (`329 passed, 18 deselected`), `uv lock --check`,
+  Compose config and `git diff --check` passed.
+- Frontend: Prettier, OpenAPI type drift, TypeScript, ESLint, Vitest (`15 passed`), production build
+  and Playwright (`9 passed, 1 skipped` with one worker) passed.
+- The isolated `scripts/stack-smoke.ps1` run applied migration 0004 and passed all 18 real
+  PostgreSQL/Redis integration tests, including dataset profile, Parquet preview and cross-owner
+  preview assertions. The live Chromium authentication test also passed (1 test). The API and both
+  workers became healthy. After explicit approval, all six temporary containers, the isolated network, three disposable volumes and the uniquely tagged image were removed. The normal development stack and volumes were not used or changed.
 
 ### P3-CP5: Safe deletion and storage reconciliation
 

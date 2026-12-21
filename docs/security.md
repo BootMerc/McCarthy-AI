@@ -1,10 +1,11 @@
 # Security
 
 This is a development-stage security baseline, not a production security certification. Phase 2
-implements browser authentication and account settings. Phase 3 CP1/CP2/CP3 now implement dataset
+implements browser authentication and account settings. Phase 3 CP1/CP2/CP3 implement dataset
 persistence, a bounded owner-scoped raw-upload API, defensive ingestion, Parquet snapshots and
-worker recovery. Model artifacts and inference controls arrive in their assigned phases. The exact implementation and verification
-state is tracked in [PROGRESS.md](../PROGRESS.md).
+worker recovery. CP4 adds an owner-scoped bounded Parquet preview endpoint and its browser UI. Model
+artifacts and inference controls arrive in their assigned phases. The exact implementation and
+verification state is tracked in [PROGRESS.md](../PROGRESS.md).
 
 ## Current controls
 
@@ -23,7 +24,7 @@ state is tracked in [PROGRESS.md](../PROGRESS.md).
 | Browser session handling  | The frontend uses same-origin credentialed requests, protected routes and safe internal return paths. It stores neither session credentials nor CSRF tokens in local storage.                                                                                                                                                                                                     | Browser end-to-end tests against mocked APIs complement, but do not replace, the real-service browser test in the isolated stack smoke.                                        |
 | API errors                | Request IDs are server-generated; error responses use a stable envelope and do not include exception text. Structured logs include the request ID and exception type rather than exception contents.                                                                                                                                                                              | This does not replace a future audit log or a full logging/privacy review.                                                                                                     |
 | Task queues               | Celery accepts JSON content only, uses separate ingest/training queues, disables its result backend and uses late acknowledgement. PostgreSQL stores job lifecycle, retry due times and dispatch timestamps. The Beat dispatcher publishes due jobs; workers claim jobs atomically and refresh task-ID-bound heartbeat leases.                                                    | Redis/Celery is transport, not the source of truth. A lost lease is reconciled and retried up to a bounded attempt count; worker completion must still own the lease.          |
-| Dataset API authorization | Dataset list/detail/rename and upload/version routes require a valid account session. Queries are owner-scoped; cross-user dataset IDs return 404. Responses are `no-store` and do not expose storage keys or filesystem paths.                                                                                                                                                   | Dataset deletion and deletion-impact confirmation are CP5. No dataset UI exists yet.                                                                                           |
+| Dataset API authorization | Dataset list/detail/rename, upload/version and Parquet preview routes require a valid account session. Queries are owner-scoped; cross-user dataset IDs return 404. Responses are `no-store` and do not expose storage keys or filesystem paths.                                                                                                                                  | Dataset deletion and deletion-impact confirmation are CP5. The CP4 dataset library and detail UI are implemented locally and awaiting review.                                  |
 | Upload request boundary   | Multipart requests are capped before Starlette spools them; each request accepts one file and a small bounded name field. Per-file bytes are counted during chunked copying; the file extension is allowlisted; the declared MIME type is treated as untrusted.                                                                                                                   | Actual content-signature checks and parsing are performed in CP3, not in the request handler. Extension alone does not prove a file is valid.                                  |
 | Private dataset storage   | Server-generated owner/dataset/version keys; path traversal rejected; staging files created under a private root; 1 MiB bounded copy chunks; incremental SHA-256; fsync and atomic publish; cleanup on DB failure. Generated Parquet snapshots use the same private root and atomic staging. Combined raw-plus-Parquet per-user quota and minimum free-space reserve are checked. | This is local filesystem storage on the shared volume. Production isolation, encryption-at-rest, malware scanning, retention and backup/restore still need operational review. |
 | Upload admission          | Per-owner row lock serializes quota calculation; transaction-scoped PostgreSQL advisory lock serializes the global queued-job count. Configured per-file, per-user quota, minimum-free-space and queued-job limits are used.                                                                                                                                                      | The queue limit counts database jobs in `queued` state; worker dispatch/recovery and queue lifecycle are CP3.                                                                  |
@@ -103,8 +104,7 @@ The snapshot is staged privately and atomically renamed into its generated key. 
 counts both original and derived bytes. Celery delivery is idempotent at the database boundary:
 claims are atomic, heartbeats require the current task ID, retry attempts are bounded, and stale
 leases are requeued or terminally failed. Safe error codes are persisted; raw exception details and
-uploaded content are not placed in user-visible error responses. Dataset deletion and storage purge
-remain CP5.
+uploaded content are not placed in user-visible error responses. Dataset deletion and storage purge remain CP5. CP4 exposes only a small preview from a ready Parquet snapshot: at most 50 rows and 50 columns per request, text cells truncated to 200 characters, owner-scoped lookup and `Cache-Control: no-store`.
 
 The accepted artifact format is skops, not pickle/joblib. The planned loader must verify the
 artifact hash and library versions, use a fixed code-owned trust allowlist, validate the pipeline

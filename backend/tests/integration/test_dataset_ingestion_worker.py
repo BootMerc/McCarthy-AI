@@ -175,6 +175,30 @@ def test_worker_parses_csv_rejects_malformed_input_and_recovers_stale_jobs() -> 
                 assert malformed.error_code == "malformed_csv"
                 assert malformed.parquet_storage_key is None
                 assert recovered is not None and recovered.status == "ready"
+                valid_dataset_id = valid.dataset_id
+
+            detail = client.get(f"/datasets/{valid_dataset_id}")
+            assert detail.status_code == 200, detail.text
+            profile = detail.json()["versions"][0]["profile"]
+            assert [column["name"] for column in profile["columns"]] == [
+                "customer_id",
+                "amount",
+            ]
+            assert profile["columns"][0]["examples"] == ["001234", "000777"]
+
+            preview = client.get(
+                f"/datasets/{valid_dataset_id}/versions/{valid_version}/preview?limit=1"
+            )
+            assert preview.status_code == 200, preview.text
+            assert preview.json() == {
+                "version_id": str(valid_version),
+                "columns": ["customer_id", "amount"],
+                "rows": [{"customer_id": "001234", "amount": 10}],
+                "total_rows": 2,
+                "returned_rows": 1,
+                "truncated": True,
+                "columns_truncated": False,
+            }
     finally:
         with factory() as db:
             user = db.get(User, owner_id)

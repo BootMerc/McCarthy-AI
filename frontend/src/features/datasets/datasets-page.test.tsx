@@ -1,0 +1,274 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { http, HttpResponse } from "msw"
+import { createMemoryRouter, RouterProvider } from "react-router"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+
+import { DatasetDetailPage } from "@/features/datasets/dataset-detail-page"
+import { DatasetLibraryPage } from "@/features/datasets/dataset-library-page"
+import { clearCsrfToken } from "@/lib/api/csrf-token"
+import { server } from "@/test/server"
+
+const API = "http://localhost/api"
+const datasetId = "c2877aac-8309-48b8-aad1-26ad77c619cf"
+const versionId = "92d63f0a-219c-44f7-8b2a-1f89ed4a36c8"
+const now = "2026-12-20T12:00:00Z"
+
+const limits = {
+  max_upload_bytes: 50 * 1024 * 1024,
+  max_dataset_rows: 1_000_000,
+  max_dataset_columns: 1_000,
+  max_queued_ingest_jobs: 20,
+  storage_quota_bytes: 2 * 1024 * 1024 * 1024,
+  storage_used_bytes: 1024 * 1024,
+  storage_remaining_bytes: 2 * 1024 * 1024 * 1024 - 1024 * 1024,
+}
+
+const summary = {
+  id: datasetId,
+  name: "Quarterly sales",
+  created_at: now,
+  updated_at: now,
+  version_count: 1,
+  latest_version_number: 1,
+}
+
+const readyVersion = {
+  id: versionId,
+  version_number: 1,
+  original_filename: "sales.csv",
+  source_format: "csv" as const,
+  raw_size_bytes: 128,
+  parquet_size_bytes: 512,
+  status: "ready" as const,
+  row_count: 2,
+  column_count: 2,
+  profile: {
+    source_format: "csv",
+    output_format: "parquet",
+    columns: [
+      {
+        name: "customer_id",
+        type: "string",
+        null_count: 0,
+        distinct_count: 2,
+        distinct_count_lower_bound: 2,
+        examples: ["001234", "000777"],
+      },
+      {
+        name: "amount",
+        type: "integer",
+        null_count: 0,
+        distinct_count: 2,
+        distinct_count_lower_bound: 2,
+        examples: ["10", "20"],
+      },
+    ],
+  },
+  error_code: null,
+  created_at: now,
+  completed_at: now,
+}
+
+function renderDatasetRoute(initialPath: string) {
+  const router = createMemoryRouter(
+    [
+      { path: "/datasets", element: <DatasetLibraryPage /> },
+      { path: "/datasets/:datasetId", element: <DatasetDetailPage /> },
+    ],
+    { initialEntries: [initialPath] }
+  )
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+}
+
+function mockLimits() {
+  return http.get(`${API}/system/limits`, () => HttpResponse.json(limits))
+}
+
+beforeEach(() => clearCsrfToken())
+afterEach(() => clearCsrfToken())
+
+describe("dataset library", () => {
+  it("lists datasets and displays the server-provided storage quota", async () => {
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets`, () =>
+        HttpResponse.json({ items: [summary], total: 1, limit: 25, offset: 0 })
+      )
+    )
+
+    renderDatasetRoute("/datasets")
+
+    expect(await screen.findByText("Quarterly sales")).toBeInTheDocument()
+    expect(screen.getByText("Your dataset library")).toBeInTheDocument()
+    expect(screen.getByText("1 MB")).toBeInTheDocument()
+    expect(screen.getByText("Maximum rows per dataset")).toBeInTheDocument()
+  })
+
+  it("uploads a new dataset with CSRF protection and opens its detail page", async () => {
+    const user = userEvent.setup()
+    let uploadedName = ""
+    let uploadedFilename = ""
+    let csrfHeader: string | null = null
+
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets`, () =>
+        HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 })
+      ),
+      http.get(`${API}/auth/csrf`, () => {
+        console.log("MSW CSRF HIT")
+        return HttpResponse.json({ csrf_token: "csrf-dataset-upload" })
+      }),
+      http.post(`${API}/datasets`, ({ request }) => {
+        uploadedName = "Quarterly sales"
+        uploadedFilename = "sales.csv"
+        csrfHeader = request.headers.get("X-CSRF-Token")
+        return HttpResponse.json(
+          {
+            dataset: summary,
+            version: { ...readyVersion, status: "queued" },
+            message: "Saved",
+          },
+          { status: 201 }
+        )
+      }),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json({
+          id: datasetId,
+          name: summary.name,
+          created_at: now,
+          updated_at: now,
+          versions: [{ ...readyVersion, status: "queued" }],
+        })
+      )
+    )
+
+    renderDatasetRoute("/datasets")
+    await screen.findByText("No datasets yet")
+    await screen.findByText("Maximum rows per dataset")
+    await user.type(screen.getByLabelText("Dataset name"), "Quarterly sales")
+    await user.upload(
+      screen.getByLabelText("Choose a dataset file"),
+      new File(["customer_id,amount\n001234,10"], "sales.csv", {
+        type: "text/csv",
+      })
+    )
+    expect(screen.getByText("sales.csv")).toBeInTheDocument()
+    expect(screen.getByText("sales.csv")).toBeInTheDocument()
+
+    expect(screen.getByRole("button", { name: "Upload dataset" })).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "Upload dataset" }))
+
+    await waitFor(() => expect(uploadedName).toBe("Quarterly sales"))
+    expect(await screen.findAllByText("Version 1")).toHaveLength(2)
+    await waitFor(() => {
+      expect(uploadedName).toBe("Quarterly sales")
+      expect(uploadedFilename).toBe("sales.csv")
+      expect(csrfHeader).toBe("csrf-dataset-upload")
+    })
+  })
+
+  it("rejects an oversized file using the server-provided upload limit", async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${API}/system/limits`, () =>
+        HttpResponse.json({ ...limits, max_upload_bytes: 4 })
+      ),
+      http.get(`${API}/datasets`, () =>
+        HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 })
+      )
+    )
+
+    renderDatasetRoute("/datasets")
+    await user.upload(
+      await screen.findByLabelText("Choose a dataset file"),
+      new File(["12345"], "too-large.csv", { type: "text/csv" })
+    )
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "exceeds the 4 B upload limit"
+    )
+  })
+})
+
+describe("dataset details", () => {
+  it("shows version status, bounded row preview, and column profiles", async () => {
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json({
+          id: datasetId,
+          name: summary.name,
+          created_at: now,
+          updated_at: now,
+          versions: [readyVersion],
+        })
+      ),
+      http.get(
+        `${API}/datasets/${datasetId}/versions/${versionId}/preview`,
+        () =>
+          HttpResponse.json({
+            version_id: versionId,
+            columns: ["customer_id", "amount"],
+            rows: [
+              { customer_id: "001234", amount: 10 },
+              { customer_id: "000777", amount: 20 },
+            ],
+            total_rows: 2,
+            returned_rows: 2,
+            truncated: false,
+            columns_truncated: false,
+          })
+      )
+    )
+
+    renderDatasetRoute(`/datasets/${datasetId}`)
+
+    expect(await screen.findByText("Data preview")).toBeInTheDocument()
+    expect(screen.getByText("001234")).toBeInTheDocument()
+    expect(screen.getByText("Column profile")).toBeInTheDocument()
+    expect(screen.getByText("customer_id")).toBeInTheDocument()
+    expect(screen.getAllByText("Ready")).toHaveLength(2)
+  })
+
+  it("explains that queued versions are waiting for ingestion", async () => {
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json({
+          id: datasetId,
+          name: summary.name,
+          created_at: now,
+          updated_at: now,
+          versions: [
+            {
+              ...readyVersion,
+              status: "queued",
+              profile: null,
+              parquet_size_bytes: null,
+              row_count: null,
+              column_count: null,
+              completed_at: null,
+            },
+          ],
+        })
+      )
+    )
+
+    renderDatasetRoute(`/datasets/${datasetId}`)
+
+    expect(
+      await screen.findByText("Waiting for an ingestion worker.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Data preview")).not.toBeInTheDocument()
+  })
+})

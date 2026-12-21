@@ -27,6 +27,7 @@ from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
 from mccarthy_api.core.settings import Settings
 from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob
+from mccarthy_api.datasets.preview import PreviewCell, read_parquet_preview
 from mccarthy_api.datasets.storage import (
     MEBIBYTE,
     EmptyUpload,
@@ -66,11 +67,22 @@ class DatasetVersionResponse(BaseModel):
     status: Literal["queued", "processing", "ready", "failed"]
     row_count: int | None
     column_count: int | None
+    profile: dict[str, object] | None = None
     error_code: str | None
     created_at: datetime
     completed_at: datetime | None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DatasetPreviewResponse(BaseModel):
+    version_id: UUID
+    columns: list[str]
+    rows: list[dict[str, PreviewCell]]
+    total_rows: int
+    returned_rows: int
+    truncated: bool
+    columns_truncated: bool
 
 
 class DatasetSummaryResponse(BaseModel):
@@ -425,6 +437,62 @@ def get_dataset(
         created_at=dataset.created_at,
         updated_at=dataset.updated_at,
         versions=[DatasetVersionResponse.model_validate(version) for version in versions],
+    )
+
+
+@router.get("/{dataset_id}/versions/{version_id}/preview", response_model=DatasetPreviewResponse)
+def preview_dataset_version(
+    dataset_id: UUID,
+    version_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> DatasetPreviewResponse:
+    """Return a small, owner-scoped preview from a ready Parquet snapshot."""
+    version = db.scalar(
+        select(DatasetVersion)
+        .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
+        .where(
+            Dataset.id == dataset_id,
+            Dataset.owner_id == user.id,
+            DatasetVersion.id == version_id,
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404)
+    if version.status != "ready" or version.parquet_storage_key is None:
+        raise _raise_error(
+            409,
+            "dataset_not_ready",
+            "This dataset version is not ready for preview yet.",
+        )
+
+    settings = _settings(request)
+    try:
+        columns, rows = read_parquet_preview(
+            settings,
+            version.parquet_storage_key,
+            row_limit=limit,
+            column_limit=50,
+        )
+    except StorageUnavailable as exc:
+        raise _raise_error(
+            503,
+            "preview_unavailable",
+            "The processed dataset preview is temporarily unavailable.",
+        ) from exc
+
+    response.headers["Cache-Control"] = "no-store"
+    return DatasetPreviewResponse(
+        version_id=version.id,
+        columns=columns,
+        rows=rows,
+        total_rows=version.row_count or 0,
+        returned_rows=len(rows),
+        truncated=(version.row_count or 0) > len(rows),
+        columns_truncated=(version.column_count or 0) > len(columns),
     )
 
 

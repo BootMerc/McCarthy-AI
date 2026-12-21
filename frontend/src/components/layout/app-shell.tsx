@@ -83,7 +83,10 @@ export function AppShell() {
   const currentPage =
     [...primaryNavigation, settingsNavigation].find(
       (item) => item.to === location.pathname
-    )?.label ?? "Workspace"
+    )?.label ??
+    (location.pathname.startsWith("/datasets/")
+      ? "Dataset details"
+      : "Workspace")
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isSidebarCollapsed))

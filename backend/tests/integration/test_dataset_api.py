@@ -181,9 +181,14 @@ def test_dataset_routes_never_disclose_another_users_datasets(tmp_path: Path) ->
             created = _upload(owner, "Private", "private.csv", b"secret,value\nowned,1\n")
             assert created.status_code == 201, created.text
             dataset_id = created.json()["dataset"]["id"]
+            version_id = created.json()["version"]["id"]
 
             assert other.get("/datasets").json()["total"] == 0
             assert other.get(f"/datasets/{dataset_id}").status_code == 404
+            assert (
+                other.get(f"/datasets/{dataset_id}/versions/{version_id}/preview").status_code
+                == 404
+            )
 
             csrf = other.get("/auth/csrf").json()["csrf_token"]
             attempt = other.post(

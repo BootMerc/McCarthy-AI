@@ -1,13 +1,16 @@
 # PROGRESS
 
 - Current phase: Phase 3, dataset ingestion and lifecycle.
-- Current checkpoint: P3-CP3 (ingestion engine and worker) is implemented and technically verified;
-  awaiting owner review/approval. Ruff lint, mypy, lockfile validation and Python unit tests passed
-  (329 passed). Frontend OpenAPI generation/drift, TypeScript, ESLint, Vitest (10 passed) and the
-  production build passed. The isolated `scripts/stack-smoke.ps1` run applied migration 0004, passed
-  all 18 real PostgreSQL/Redis integration tests and 1 live Chromium test; the exact isolated
-  containers, network, three temporary volumes and tagged image were removed. CP3 is not committed
-  or pushed; hosted GitHub Actions on this uncommitted candidate has not run.
+- Current checkpoint: P3-CP4 (dataset frontend) is implemented locally and awaiting owner review.
+  Local verification: 329 Python tests passed (18 real-service integration tests deselected), Ruff,
+  mypy, lockfile and Compose checks passed; frontend OpenAPI drift, TypeScript, ESLint, 15 Vitest
+  tests, production build and 9 Playwright tests passed (1 live test intentionally skipped). The
+  isolated stack smoke passed all 18 real PostgreSQL/Redis integration tests, including Parquet
+  preview and cross-owner rejection, plus 1 live Chromium authentication test. All six temporary containers, the isolated network, three disposable volumes and tagged image were removed after approval; the normal development stack was untouched. CP4 is not committed
+  or pushed.
+- P3-CP3 (ingestion engine and worker) was owner-approved on 2026-12-21 and pushed as `a6961f2`.
+  Hosted GitHub Actions run #13 passed all three jobs on follow-up commit `1573568` after the
+  Compose integration step received `API_PROXY_TARGET=http://127.0.0.1:8000`.
 - P3-CP2 (secure upload and dataset API) was owner-approved and pushed as `cd60bf4`
   (`feat(datasets): add authenticated dataset upload API`).
 - P3-CP1 (dataset-domain persistence) was owner-approved on 2026-12-19 and committed/pushed as

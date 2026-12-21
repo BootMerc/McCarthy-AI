@@ -3,6 +3,8 @@ import { RouterProvider } from "react-router/dom"
 
 import { AppShell } from "@/components/layout/app-shell"
 import { DashboardPage } from "@/features/dashboard/dashboard-page"
+import { DatasetDetailPage } from "@/features/datasets/dataset-detail-page"
+import { DatasetLibraryPage } from "@/features/datasets/dataset-library-page"
 import { LoginPage } from "@/features/auth/login-page"
 import {
   PublicOnly,
@@ -58,15 +60,8 @@ const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <DashboardPage /> },
-          {
-            path: "datasets",
-            element: (
-              <SectionPage
-                title="Datasets"
-                description="Upload, inspect, and manage the datasets used in your experiments."
-              />
-            ),
-          },
+          { path: "datasets", element: <DatasetLibraryPage /> },
+          { path: "datasets/:datasetId", element: <DatasetDetailPage /> },
           {
             path: "experiments",
             element: (

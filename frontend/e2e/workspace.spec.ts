@@ -1,8 +1,39 @@
 import { expect, test } from "@playwright/test"
 
-test("workspace shell and primary navigation load", async ({ page }) => {
+const datasetId = "c2877aac-8309-48b8-aad1-26ad77c619cf"
+const versionId = "92d63f0a-219c-44f7-8b2a-1f89ed4a36c8"
+const createdAt = "2026-12-20T12:00:00Z"
+const dataset = {
+  id: datasetId,
+  name: "Cohort data",
+  created_at: createdAt,
+  updated_at: createdAt,
+  version_count: 1,
+  latest_version_number: 1,
+}
+const queuedVersion = {
+  id: versionId,
+  version_number: 1,
+  original_filename: "cohort.csv",
+  source_format: "csv",
+  raw_size_bytes: 42,
+  parquet_size_bytes: null,
+  status: "queued",
+  row_count: null,
+  column_count: null,
+  profile: null,
+  error_code: null,
+  created_at: createdAt,
+  completed_at: null,
+}
+
+test("workspace shell and dataset upload flow load", async ({ page }) => {
+  let uploadRequestSeen = false
+
   await page.route("**/api/**", async (route) => {
-    const pathname = new URL(route.request().url()).pathname
+    const request = route.request()
+    const pathname = new URL(request.url()).pathname
+    const method = request.method()
 
     if (!pathname.startsWith("/api/")) {
       await route.continue()
@@ -36,6 +67,61 @@ test("workspace shell and primary navigation load", async ({ page }) => {
 
     if (pathname === "/api/health/ready") {
       await route.fulfill({ status: 200, json: { status: "ready" } })
+      return
+    }
+
+    if (pathname === "/api/system/limits" && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        json: {
+          max_upload_bytes: 50 * 1024 * 1024,
+          max_dataset_rows: 1_000_000,
+          max_dataset_columns: 1_000,
+          max_queued_ingest_jobs: 20,
+          storage_quota_bytes: 2 * 1024 * 1024 * 1024,
+          storage_used_bytes: 0,
+          storage_remaining_bytes: 2 * 1024 * 1024 * 1024,
+        },
+      })
+      return
+    }
+
+    if (pathname === "/api/datasets" && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        json: { items: [], total: 0, limit: 25, offset: 0 },
+      })
+      return
+    }
+
+    if (pathname === "/api/datasets" && method === "POST") {
+      expect(request.headers()["x-csrf-token"]).toBe("mock-csrf-token")
+      const body = request.postData() ?? ""
+      expect(body).toContain("Cohort data")
+      expect(body).toContain("cohort.csv")
+      uploadRequestSeen = true
+      await route.fulfill({
+        status: 201,
+        json: {
+          dataset,
+          version: queuedVersion,
+          message: "Dataset upload saved.",
+        },
+      })
+      return
+    }
+
+    if (pathname === `/api/datasets/${datasetId}` && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        json: {
+          id: datasetId,
+          name: dataset.name,
+          created_at: createdAt,
+          updated_at: createdAt,
+          versions: [queuedVersion],
+        },
+      })
       return
     }
 
@@ -84,5 +170,16 @@ test("workspace shell and primary navigation load", async ({ page }) => {
     "title",
     "Upload, inspect, and manage the datasets used in your experiments."
   )
-  await expect(page.getByText("This area is not implemented yet")).toBeVisible()
+  await expect(page.getByText("No datasets yet")).toBeVisible()
+
+  await page.getByLabel("Dataset name").fill("Cohort data")
+  await page.getByLabel("Choose a dataset file").setInputFiles({
+    name: "cohort.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("customer_id,amount\n001234,10\n"),
+  })
+  await expect(page.getByText("cohort.csv")).toBeVisible()
+  await page.getByRole("button", { name: "Upload dataset" }).click()
+  await expect(page.getByText("Waiting for an ingestion worker.")).toBeVisible()
+  expect(uploadRequestSeen).toBe(true)
 })
