@@ -2,23 +2,33 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from mccarthy_api.accounts.models import User
 from mccarthy_api.accounts.rate_limits import pseudonymize_email
 from mccarthy_api.app import create_app
-from mccarthy_api.core.database import create_database_engine
+from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import get_settings
-from mccarthy_api.datasets.models import DatasetVersion, IngestionJob
+from mccarthy_api.datasets.models import (
+    Dataset,
+    DatasetVersion,
+    IngestionJob,
+    StorageDeletion,
+)
+from mccarthy_api.datasets.reconcile import reconcile_unreferenced_files
 from mccarthy_api.datasets.storage import resolve_storage_path
+from mccarthy_api.tasks.storage import process_due_storage_deletions
 
 pytestmark = pytest.mark.integration
 PASSWORD = "a correct horse battery staple 2026"
@@ -64,6 +74,25 @@ def _cleanup(settings, emails: list[str], ips: list[str]) -> None:
     try:
         with Session(engine) as db:
             users = list(db.scalars(select(User).where(User.email.in_(emails))))
+            user_ids = [user.id for user in users]
+            version_ids = (
+                list(
+                    db.scalars(
+                        select(DatasetVersion.id)
+                        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+                        .where(Dataset.owner_id.in_(user_ids))
+                    )
+                )
+                if user_ids
+                else []
+            )
+            if version_ids:
+                db.execute(
+                    delete(StorageDeletion).where(
+                        StorageDeletion.source_type == "dataset_version",
+                        StorageDeletion.source_id.in_(version_ids),
+                    )
+                )
             for user in users:
                 db.delete(user)
             db.commit()
@@ -91,6 +120,73 @@ def _upload(client: TestClient, name: str, filename: str, content: bytes):
         data={"name": name},
         files={"file": (filename, content, "text/csv")},
     )
+
+
+def _seed_deletion_dataset(
+    settings,
+    email: str,
+    *,
+    running: bool = False,
+) -> tuple[UUID, list[Path]]:
+    """Create a ready or actively processing dataset and corresponding private storage files."""
+    engine = create_database_engine(settings)
+    now = datetime.now(UTC)
+    try:
+        with Session(engine) as db:
+            owner = db.scalar(select(User).where(User.email == email))
+            assert owner is not None
+            dataset = Dataset(owner_id=owner.id, name="Delete me")
+            db.add(dataset)
+            db.flush()
+            version_id = uuid4()
+            raw_key = f"raw/{owner.id}/{dataset.id}/{version_id}.csv"
+            parquet_key = (
+                None
+                if running
+                else f"parquet/{owner.id}/{dataset.id}/{version_id}/snapshot.parquet"
+            )
+            version = DatasetVersion(
+                id=version_id,
+                dataset_id=dataset.id,
+                version_number=1,
+                original_filename="source.csv",
+                source_format="csv",
+                raw_storage_key=raw_key,
+                raw_size_bytes=12,
+                raw_sha256=hashlib.sha256(b"source-data").hexdigest(),
+                parquet_storage_key=parquet_key,
+                parquet_size_bytes=None if running else 512,
+                status="processing" if running else "ready",
+                row_count=None if running else 2,
+                column_count=None if running else 2,
+                profile=None if running else {"columns": []},
+                processing_started_at=now if running else None,
+                completed_at=None if running else now,
+            )
+            db.add(version)
+            db.flush()
+            job = IngestionJob(
+                dataset_version_id=version.id,
+                status="running" if running else "succeeded",
+                attempt_count=1,
+                started_at=now,
+                heartbeat_at=now,
+                completed_at=now if not running else None,
+            )
+            db.add(job)
+            dataset_id = dataset.id
+            db.commit()
+
+        keys = [raw_key]
+        if parquet_key is not None:
+            keys.append(parquet_key)
+        paths = [resolve_storage_path(settings, key) for key in keys]
+        for index, path in enumerate(paths):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"source-data" if index == 0 else b"parquet-snapshot")
+        return dataset_id, paths
+    finally:
+        engine.dispose()
 
 
 def test_dataset_upload_library_versions_and_rename_use_private_storage(tmp_path: Path) -> None:
@@ -185,12 +281,22 @@ def test_dataset_routes_never_disclose_another_users_datasets(tmp_path: Path) ->
 
             assert other.get("/datasets").json()["total"] == 0
             assert other.get(f"/datasets/{dataset_id}").status_code == 404
+            assert other.get(f"/datasets/{dataset_id}/deletion-impact").status_code == 404
             assert (
                 other.get(f"/datasets/{dataset_id}/versions/{version_id}/preview").status_code
                 == 404
             )
 
+            impact = owner.get(f"/datasets/{dataset_id}/deletion-impact")
+            assert impact.status_code == 200, impact.text
+
             csrf = other.get("/auth/csrf").json()["csrf_token"]
+            foreign_delete = other.delete(
+                f"/datasets/{dataset_id}",
+                params={"cascade": "true", "impact_token": impact.json()["impact_token"]},
+                headers={"X-CSRF-Token": csrf},
+            )
+            assert foreign_delete.status_code == 404
             attempt = other.post(
                 f"/datasets/{dataset_id}/versions",
                 headers={"X-CSRF-Token": csrf},
@@ -199,6 +305,186 @@ def test_dataset_routes_never_disclose_another_users_datasets(tmp_path: Path) ->
             assert attempt.status_code == 404
     finally:
         _cleanup(settings, [first_email, second_email], [first_ip, second_ip])
+
+
+def test_dataset_deletion_requires_fresh_impact_and_purges_journaled_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale preview changes nothing; a fresh confirmation journals and removes both files."""
+    from mccarthy_api.datasets import router as datasets_router
+
+    settings = _settings(tmp_path / "deletion-storage")
+    email, ip = f"delete-{uuid4().hex}@example.test", _new_ip()
+    monkeypatch.setattr(datasets_router, "_queue_storage_purge", lambda: None)
+    try:
+        with TestClient(create_app(settings=settings), client=(ip, 8103)) as client:
+            _sign_in(client, email, "Dataset Deletion Owner")
+            dataset_id, file_paths = _seed_deletion_dataset(settings, email)
+
+            preview = client.get(f"/datasets/{dataset_id}/deletion-impact")
+            assert preview.status_code == 200, preview.text
+            original_impact = preview.json()
+            assert original_impact["total_file_count"] == 2
+            assert original_impact["total_bytes"] == 524
+            assert original_impact["blockers"] == []
+
+            engine = create_database_engine(settings)
+            try:
+                with Session(engine) as db:
+                    dataset = db.get(Dataset, dataset_id)
+                    assert dataset is not None
+                    dataset.name = "Renamed after preview"
+                    db.commit()
+
+                csrf = client.get("/auth/csrf").json()["csrf_token"]
+                stale = client.delete(
+                    f"/datasets/{dataset_id}",
+                    params={
+                        "cascade": "true",
+                        "impact_token": original_impact["impact_token"],
+                    },
+                    headers={"X-CSRF-Token": csrf},
+                )
+                assert stale.status_code == 409, stale.text
+                assert stale.json()["error"]["code"] == "deletion_impact_stale"
+                fresh_impact = stale.json()["impact"]
+                assert fresh_impact["dataset"]["name"] == "Renamed after preview"
+                assert all(path.exists() for path in file_paths)
+
+                csrf = client.get("/auth/csrf").json()["csrf_token"]
+                deleted = client.delete(
+                    f"/datasets/{dataset_id}",
+                    params={
+                        "cascade": "true",
+                        "impact_token": fresh_impact["impact_token"],
+                    },
+                    headers={"X-CSRF-Token": csrf},
+                )
+                assert deleted.status_code == 202, deleted.text
+                assert deleted.json()["files_queued"] == 2
+                assert deleted.json()["total_bytes"] == 524
+                assert all(path.exists() for path in file_paths)
+
+                factory = create_session_factory(engine)
+                purged = process_due_storage_deletions(settings, factory)
+                assert purged == {"completed": 2, "retried": 0}
+                assert all(not path.exists() for path in file_paths)
+                with Session(engine) as db:
+                    assert db.get(Dataset, dataset_id) is None
+                    expected_keys = {
+                        path.relative_to(settings.storage_root).as_posix() for path in file_paths
+                    }
+                    journal = list(
+                        db.scalars(
+                            select(StorageDeletion).where(
+                                StorageDeletion.storage_key.in_(expected_keys)
+                            )
+                        )
+                    )
+                    assert {entry.storage_key for entry in journal} == expected_keys
+                    assert len(journal) == 2
+                    assert {entry.status for entry in journal} == {"done"}
+                    assert {entry.file_kind for entry in journal} == {
+                        "raw_upload",
+                        "parquet_snapshot",
+                    }
+            finally:
+                engine.dispose()
+    finally:
+        _cleanup(settings, [email], [ip])
+
+
+def test_dataset_deletion_is_blocked_while_an_ingestion_job_is_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A currently running job blocks deletion and creates no journal entries."""
+    from mccarthy_api.datasets import router as datasets_router
+
+    settings = _settings(tmp_path / "blocked-deletion-storage")
+    email, ip = f"blocked-delete-{uuid4().hex}@example.test", _new_ip()
+    monkeypatch.setattr(datasets_router, "_queue_storage_purge", lambda: None)
+    try:
+        with TestClient(create_app(settings=settings), client=(ip, 8104)) as client:
+            _sign_in(client, email, "Active Dataset Owner")
+            dataset_id, file_paths = _seed_deletion_dataset(settings, email, running=True)
+
+            preview = client.get(f"/datasets/{dataset_id}/deletion-impact")
+            assert preview.status_code == 200, preview.text
+            assert preview.json()["blockers"] == [
+                {
+                    "code": "running_ingestion_jobs",
+                    "count": 1,
+                    "message": "Wait for active dataset processing to finish before deleting.",
+                }
+            ]
+
+            engine = create_database_engine(settings)
+            try:
+                with Session(engine) as db:
+                    journal_before = set(db.scalars(select(StorageDeletion.id)))
+
+                csrf = client.get("/auth/csrf").json()["csrf_token"]
+                blocked = client.delete(
+                    f"/datasets/{dataset_id}",
+                    params={"cascade": "true", "impact_token": preview.json()["impact_token"]},
+                    headers={"X-CSRF-Token": csrf},
+                )
+                assert blocked.status_code == 409, blocked.text
+                assert blocked.json()["error"]["code"] == "dataset_delete_blocked"
+                assert all(path.exists() for path in file_paths)
+
+                with Session(engine) as db:
+                    assert db.get(Dataset, dataset_id) is not None
+                    assert set(db.scalars(select(StorageDeletion.id))) == journal_before
+            finally:
+                engine.dispose()
+    finally:
+        _cleanup(settings, [email], [ip])
+
+
+def test_storage_reconciliation_removes_only_old_unreferenced_dataset_files(
+    tmp_path: Path,
+) -> None:
+    """Old orphan files are removed while referenced files and staging data are retained."""
+    settings = _settings(tmp_path / "reconcile-storage")
+    email, ip = f"reconcile-{uuid4().hex}@example.test", _new_ip()
+    try:
+        with TestClient(create_app(settings=settings), client=(ip, 8105)) as client:
+            _sign_in(client, email, "Storage Reconciliation Owner")
+            _, referenced_paths = _seed_deletion_dataset(settings, email)
+
+            orphan_key = "raw/orphan-owner/orphan-dataset/old-upload.csv"
+            orphan_path = resolve_storage_path(settings, orphan_key)
+            orphan_path.parent.mkdir(parents=True, exist_ok=True)
+            orphan_path.write_bytes(b"orphan")
+            staging_path = settings.storage_root / ".staging" / "old-upload.part"
+            staging_path.parent.mkdir(parents=True, exist_ok=True)
+            staging_path.write_bytes(b"incomplete")
+            active_staging_path = settings.storage_root / ".staging" / "active-upload.part"
+            active_staging_path.write_bytes(b"active")
+
+            old_timestamp = (datetime.now(UTC) - timedelta(days=3)).timestamp()
+            recent_timestamp = (datetime.now(UTC) - timedelta(hours=1)).timestamp()
+            for path in [*referenced_paths, orphan_path, staging_path]:
+                os.utime(path, (old_timestamp, old_timestamp))
+            os.utime(active_staging_path, (recent_timestamp, recent_timestamp))
+
+            engine = create_database_engine(settings)
+            try:
+                factory = create_session_factory(engine)
+                result = reconcile_unreferenced_files(settings, factory)
+            finally:
+                engine.dispose()
+
+            assert result == {"scanned": 4, "deleted": 2, "failed": 0}
+            assert not orphan_path.exists()
+            assert all(path.exists() for path in referenced_paths)
+            assert not staging_path.exists()
+            assert active_staging_path.exists()
+    finally:
+        _cleanup(settings, [email], [ip])
 
 
 def test_upload_enforces_file_limit_and_per_user_storage_quota(tmp_path: Path) -> None:

@@ -19,7 +19,11 @@ def create_celery_app(settings: Settings) -> Celery:
         "mccarthy",
         broker=settings.redis_url.get_secret_value(),
         backend=None,
-        include=["mccarthy_api.tasks.smoke", "mccarthy_api.tasks.ingest"],
+        include=[
+            "mccarthy_api.tasks.smoke",
+            "mccarthy_api.tasks.ingest",
+            "mccarthy_api.tasks.storage",
+        ],
     )
     application.conf.update(
         accept_content=("json",),
@@ -32,7 +36,17 @@ def create_celery_app(settings: Settings) -> Celery:
                 "task": "mccarthy_api.tasks.ingest.dispatch_queued_ingestions",
                 "schedule": float(settings.ingest_dispatch_interval_seconds),
                 "options": {"queue": "ingest"},
-            }
+            },
+            "purge-dataset-storage-deletions": {
+                "task": "mccarthy_api.tasks.storage.purge_storage_deletions",
+                "schedule": 30.0,
+                "options": {"queue": "ingest"},
+            },
+            "reconcile-unreferenced-dataset-storage": {
+                "task": "mccarthy_api.tasks.storage.reconcile_unreferenced_storage",
+                "schedule": 86_400.0,
+                "options": {"queue": "ingest"},
+            },
         },
         enable_utc=True,
         result_backend=None,
@@ -50,6 +64,7 @@ def create_celery_app(settings: Settings) -> Celery:
             "mccarthy_api.tasks.smoke.ingest": {"queue": "ingest"},
             "mccarthy_api.tasks.smoke.training": {"queue": "training"},
             "mccarthy_api.tasks.ingest.*": {"queue": "ingest"},
+            "mccarthy_api.tasks.storage.*": {"queue": "ingest"},
             "mccarthy_api.tasks.training.*": {"queue": "training"},
         },
         task_serializer="json",

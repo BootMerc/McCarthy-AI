@@ -15,6 +15,10 @@ export type DatasetLimits = components["schemas"]["DatasetLimitsResponse"]
 export type DatasetUploadResponse =
   components["schemas"]["DatasetUploadResponse"]
 export type DatasetPreview = components["schemas"]["DatasetPreviewResponse"]
+export type DatasetDeletionImpact =
+  components["schemas"]["DatasetDeletionImpactResponse"]
+export type DatasetDeletionResponse =
+  components["schemas"]["DatasetDeletionResponse"]
 
 export type DatasetColumnProfile = {
   name: string
@@ -36,6 +40,23 @@ type ErrorPayload = {
     code?: string
     message?: string
     request_id?: string
+  }
+  impact?: DatasetDeletionImpact
+}
+
+export class DatasetDeletionError extends ApiError {
+  readonly impact?: DatasetDeletionImpact
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    impact?: DatasetDeletionImpact
+  ) {
+    super(status, code, message, requestId)
+    this.name = "DatasetDeletionError"
+    this.impact = impact
   }
 }
 
@@ -87,6 +108,74 @@ export async function getDatasetPreview(
     }
   )
   return unwrap(result.data, result.response)
+}
+
+export async function getDatasetDeletionImpact(datasetId: string) {
+  const result = await apiClient.GET("/datasets/{dataset_id}/deletion-impact", {
+    params: { path: { dataset_id: datasetId } },
+  })
+  return unwrap(result.data, result.response)
+}
+
+export async function deleteDataset(
+  datasetId: string,
+  impactToken: string
+): Promise<DatasetDeletionResponse> {
+  const csrfToken = await ensureCsrfToken()
+  const query = new URLSearchParams({
+    cascade: "true",
+    impact_token: impactToken,
+  })
+  const response = await fetch(
+    `${API_BASE_URL}/datasets/${encodeURIComponent(datasetId)}?${query.toString()}`,
+    {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrfToken },
+    }
+  )
+
+  const payload = (await response.json().catch(() => null)) as
+    | (ErrorPayload & {
+        dataset_id?: string
+        status?: "deletion_queued"
+        files_queued?: number
+        total_bytes?: number
+        message?: string
+      })
+    | null
+
+  if (!response.ok) {
+    const error = payload?.error
+    if (response.status === 401) {
+      clearCsrfToken()
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("mccarthy:session-expired"))
+      }
+    }
+    if (response.status === 403 && error?.code === "csrf_invalid") {
+      await refreshCsrfToken()
+      throw new CsrfRetryRequiredError()
+    }
+    throw new DatasetDeletionError(
+      response.status,
+      error?.code ?? "request_failed",
+      error?.message ?? "The dataset could not be deleted. Please try again.",
+      error?.request_id,
+      payload?.impact
+    )
+  }
+
+  if (
+    payload?.status !== "deletion_queued" ||
+    typeof payload.dataset_id !== "string" ||
+    typeof payload.files_queued !== "number" ||
+    typeof payload.total_bytes !== "number" ||
+    typeof payload.message !== "string"
+  ) {
+    throw new Error("The API returned an invalid dataset deletion response.")
+  }
+  return payload as DatasetDeletionResponse
 }
 
 export async function renameDataset(datasetId: string, name: string) {
@@ -185,6 +274,12 @@ export function datasetErrorMessage(error: unknown): string {
       storage_unavailable: "Dataset storage is temporarily unavailable.",
       invalid_dataset_name: "Enter a valid dataset name.",
       upload_request_too_large: "The upload request exceeds the server limit.",
+      deletion_impact_stale:
+        "The dataset changed since the preview. Review the updated impact before confirming again.",
+      dataset_delete_blocked:
+        "Dataset processing is still active. Wait for it to finish before deleting.",
+      cascade_confirmation_required:
+        "Review the deletion impact and confirm the cascade before deleting.",
     }
     return messages[error.code] ?? error.message
   }

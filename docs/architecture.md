@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the repository after Phase 2 and during P3-CP3. Accepted architecture
+This document describes the repository after Phase 2 and during P3-CP5. Accepted architecture
 decisions describe the intended MVP, not proof that those features already exist.
 The implementation status and its evidence are tracked in [PROGRESS.md](../PROGRESS.md).
 
@@ -14,6 +14,7 @@ flowchart LR
     DB[(PostgreSQL 18)]
     Redis[(Redis 8)]
     Ingest[Celery ingest worker]
+    Beat[Celery Beat scheduler]
     Train[Celery training worker]
     Storage[(Shared storage volume)]
 
@@ -23,6 +24,7 @@ flowchart LR
     API --> Redis
     API -->|ingest and training queues| Redis
     Redis -->|ingest queue| Ingest
+    Beat -->|ingest dispatch / storage maintenance| Redis
     Redis -->|training queue| Train
     API --> Storage
     Ingest --> Storage
@@ -33,19 +35,21 @@ The diagram shows configured runtime connections. P3-CP1 adds dataset lifecycle 
 adds the authenticated HTTP API and private raw-file storage on the shared volume. P3-CP3 adds the
 Celery Beat dispatcher/reconciler and dataset-processing task. The ingest worker reads the original
 file from shared storage, validates/parses CSV or the first Excel worksheet, profiles columns and
-atomically publishes a Parquet snapshot. PostgreSQL remains authoritative for job/version state;
-Redis/Celery is only the delivery transport.
+atomically publishes a Parquet snapshot. It also runs startup orphan reconciliation before the
+worker starts. Beat dispatches due ingestion jobs, purges the storage-deletion journal every 30
+seconds and schedules daily orphan reconciliation. PostgreSQL remains authoritative for dataset,
+job and deletion-journal state; Redis/Celery is only the delivery transport.
 
 ## Repository boundaries
 
-| Area                         | Responsibility                    | Current implementation                                                                                                                                                                          |
-| ---------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `frontend/`                  | Browser user interface            | React 19 / TypeScript SPA shell, authentication and account settings, navigation placeholders, theme and UI foundation, typed API client, unit and browser tests                                |
-| `backend/mccarthy_api/`      | HTTP API and application services | FastAPI app factory, account/session services, authenticated dataset API, bounded upload middleware, private raw/Parquet storage, CSV/Excel parser and profiler, durable Celery ingestion tasks |
-| `backend/migrations/`        | Database schema evolution         | Alembic baseline, user/session tables, dataset lifecycle tables and ingestion dispatch/retry metadata                                                                                           |
-| `ml_engine/src/mccarthy_ml/` | Framework-independent ML code     | Package boundary and import restrictions; algorithms and pipeline implementation are future work                                                                                                |
-| `compose.yaml`               | Local service orchestration       | PostgreSQL, Redis, migration gate, API, ingest worker and training worker                                                                                                                       |
-| `docs/adr/`                  | Accepted architectural decisions  | ADR-0001 through ADR-0014; acceptance does not imply implementation                                                                                                                             |
+| Area                         | Responsibility                    | Current implementation                                                                                                                                                                                                         |
+| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `frontend/`                  | Browser user interface            | React 19 / TypeScript SPA, authentication and account settings, dataset library/detail/upload/preview/deletion-review screens, theme and UI foundation, typed API client, unit and browser tests                               |
+| `backend/mccarthy_api/`      | HTTP API and application services | FastAPI app factory, account/session services, owner-scoped dataset API, bounded upload/preview, private raw/Parquet storage, CSV/Excel parser and profiler, signed deletion-impact tokens, storage journal and reconciliation |
+| `backend/migrations/`        | Database schema evolution         | Alembic baseline, user/session tables, dataset lifecycle tables and ingestion dispatch/retry metadata                                                                                                                          |
+| `ml_engine/src/mccarthy_ml/` | Framework-independent ML code     | Package boundary and import restrictions; algorithms and pipeline implementation are future work                                                                                                                               |
+| `compose.yaml`               | Local service orchestration       | PostgreSQL, Redis, migration gate, API, ingest worker and training worker                                                                                                                                                      |
+| `docs/adr/`                  | Accepted architectural decisions  | ADR-0001 through ADR-0014; acceptance does not imply implementation                                                                                                                                                            |
 
 The dependency direction is deliberate: the backend may depend on `mccarthy_ml`, but the ML
 engine must not import FastAPI, SQLAlchemy, Celery or Redis. This keeps model preparation and
@@ -70,17 +74,22 @@ execution independent of the web and task-queue layers.
    raw upload storage and queued-job persistence. P3-CP3 claims due jobs, runs content validation,
    parsing and profiling on the ingest worker, then writes a private Parquet snapshot and marks the
    version ready. Heartbeat leases, bounded retries and stale-job reconciliation recover worker loss.
+   P3-CP4 adds the dataset library, detail, immutable-version, profile and bounded preview UI. P3-CP5
+   previews deletion impact, requires a short-lived owner-bound HMAC token, blocks active ingestion,
+   and atomically writes file keys to the storage-deletion journal before cascading database rows.
+   The ingest queue purges those keys idempotently with retries; startup and daily reconciliation
+   remove old unreferenced raw/Parquet files after a grace period.
 
 ## Compose services and persistence
 
-| Service         | Role                      | Current configuration                                                                                   |
-| --------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `postgres`      | Relational database       | PostgreSQL 18, health check, `postgres_data` volume, host binding on loopback port 5432                 |
-| `redis`         | Celery broker             | Redis 8 Alpine, AOF enabled, bounded memory, `noeviction`, `redis_data` volume, loopback port 6379      |
-| `migrate`       | One-shot schema migration | Runs `alembic upgrade head`; API and workers wait for successful completion                             |
-| `api`           | HTTP application          | Shared backend image, port 8000 bound to loopback, readiness health check, shared `storage_data` volume |
-| `worker-ingest` | Ingest queue consumer     | Shared backend image, dedicated `ingest` queue, shared storage volume                                   |
-| `worker-train`  | Training queue consumer   | Shared backend image, dedicated `training` queue, shared storage volume                                 |
+| Service         | Role                      | Current configuration                                                                                                                                  |
+| --------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `postgres`      | Relational database       | PostgreSQL 18, health check, `postgres_data` volume, host binding on loopback port 5432                                                                |
+| `redis`         | Celery broker             | Redis 8 Alpine, AOF enabled, bounded memory, `noeviction`, `redis_data` volume, loopback port 6379                                                     |
+| `migrate`       | One-shot schema migration | Runs `alembic upgrade head`; API and workers wait for successful completion                                                                            |
+| `api`           | HTTP application          | Shared backend image, port 8000 bound to loopback, readiness health check, shared `storage_data` volume                                                |
+| `worker-ingest` | Ingest queue consumer     | Shared backend image; performs startup storage reconciliation, then consumes the `ingest` queue and runs Beat maintenance tasks; shared storage volume |
+| `worker-train`  | Training queue consumer   | Shared backend image, dedicated `training` queue, shared storage volume                                                                                |
 
 The named volumes are persistent across ordinary `docker compose down` / `up` cycles. Removing
 them requires an explicit destructive operation. The stack-smoke script uses a unique Compose
@@ -105,7 +114,12 @@ publishing Celery messages; periodic reconciliation retries missed dispatches an
 worker leases. Atomic claims and task-ID-bound heartbeats prevent duplicate or stale workers from
 finalizing a version. The parser writes batched Parquet to a staging path, checks the original raw
 digest again, and atomically publishes the snapshot. The per-user quota covers both raw and Parquet
-bytes. Dataset deletion and storage purge remain CP5.
+bytes. CP5 adds a reviewable deletion-impact snapshot and a five-minute owner/dataset-bound HMAC
+token. Database rows and storage-deletion journal entries commit atomically; the worker removes
+files after commit and retries failures. A daily reconciler catches old unreferenced staging/raw/
+Parquet files without touching fresh staging data or active database references. All 21 isolated
+PostgreSQL/Redis integration tests and one live Chromium test pass. CP5 is owner-approved and pushed;
+hosted CI remains pending.
 
 ## Related decisions
 

@@ -97,15 +97,9 @@ services:
   worker-ingest:
     <<: *backend-common
     command:
-      - celery
-      - -A
-      - mccarthy_api.celery_app:celery_app
-      - worker
-      - --loglevel=INFO
-      - --queues=ingest
-      - --beat
-      - --concurrency=${INGEST_WORKER_CONCURRENCY:-2}
-      - --hostname=ingest@%h
+      - python
+      - -m
+      - mccarthy_api.tasks.ingest_worker
     mem_limit: ${INGEST_WORKER_MEM_LIMIT:-1536m}
     depends_on:
       migrate:

@@ -50,11 +50,13 @@ settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-ses
 
 ## Phase 3 — Dataset ingestion and lifecycle
 
-**Checkpoint status:** P3-CP1, P3-CP2 and P3-CP3 are owner-approved and pushed
-(`5276b9c`, `cd60bf4`, `a6961f2`). Hosted CI run #13 passed all three jobs on follow-up commit
-`1573568`. P3-CP4 is implemented locally and awaiting owner review. Its 18 real PostgreSQL/Redis
-integration tests and 1 live Chromium authentication test passed in the isolated stack smoke. See
-the [Phase 3 dataset plan](phase-3-dataset-plan.md) for implementation boundaries and evidence.
+**Checkpoint status:** P3-CP1 through P3-CP5 are owner-approved and pushed
+(`5276b9c`, `cd60bf4`, `a6961f2`, `8d2a3cb`, and the CP5 commit on `main`). Hosted CI run #13 passed
+all three jobs on follow-up commit `1573568`; CP5 hosted CI is pending. The CP5 local unit/frontend
+checks, all 21 isolated PostgreSQL/Redis integration tests and the live Chromium test passed. The
+disposable smoke-test project and all of its isolated resources were removed after exact-name
+confirmation; the normal development stack was untouched.
+See the [Phase 3 dataset plan](phase-3-dataset-plan.md) for details.
 
 Add authenticated dataset upload and management, enforcing size and row/column limits while data
 is streamed. Parse CSV, XLSX and XLS on the ingest worker, preserve identifier text, profile the

@@ -222,7 +222,11 @@ export interface paths {
         get: operations["get_dataset_datasets__dataset_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Dataset
+         * @description Atomically journal every source/snapshot file and cascade-delete one confirmed dataset.
+         */
+        delete: operations["delete_dataset_datasets__dataset_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -244,6 +248,26 @@ export interface paths {
          * @description Return a small, owner-scoped preview from a ready Parquet snapshot.
          */
         get: operations["preview_dataset_version_datasets__dataset_id__versions__version_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dataset Deletion Impact
+         * @description Return every dataset version, job, blocker, and stored byte affected by deletion.
+         */
+        get: operations["get_dataset_deletion_impact_datasets__dataset_id__deletion_impact_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -300,6 +324,94 @@ export interface components {
         CsrfResponse: {
             /** Csrf Token */
             csrf_token: string;
+        };
+        /** DatasetDeletionFileKindImpact */
+        DatasetDeletionFileKindImpact: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "raw_upload" | "parquet_snapshot";
+            /** File Count */
+            file_count: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
+        /** DatasetDeletionImpactResponse */
+        DatasetDeletionImpactResponse: {
+            /** Dataset */
+            dataset: {
+                [key: string]: unknown;
+            };
+            /** Versions */
+            versions: components["schemas"]["DatasetDeletionVersionImpact"][];
+            /** Jobs */
+            jobs: {
+                [key: string]: number;
+            };
+            /** Files By Kind */
+            files_by_kind: components["schemas"]["DatasetDeletionFileKindImpact"][];
+            /** Total File Count */
+            total_file_count: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Blockers */
+            blockers: {
+                [key: string]: unknown;
+            }[];
+            /** Impact Token */
+            impact_token: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** DatasetDeletionResponse */
+        DatasetDeletionResponse: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "deletion_queued";
+            /** Files Queued */
+            files_queued: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Message */
+            message: string;
+        };
+        /** DatasetDeletionVersionImpact */
+        DatasetDeletionVersionImpact: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version Number */
+            version_number: number;
+            /** Original Filename */
+            original_filename: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "processing" | "ready" | "failed";
+            /** Job Status */
+            job_status: ("queued" | "running" | "succeeded" | "failed") | null;
+            /** Row Count */
+            row_count: number | null;
+            /** Column Count */
+            column_count: number | null;
+            /** Raw Size Bytes */
+            raw_size_bytes: number;
+            /** Parquet Size Bytes */
+            parquet_size_bytes: number | null;
         };
         /** DatasetDetailResponse */
         DatasetDetailResponse: {
@@ -897,6 +1009,47 @@ export interface operations {
             };
         };
     };
+    delete_dataset_datasets__dataset_id__delete: {
+        parameters: {
+            query: {
+                impact_token: string;
+                cascade?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetDeletionResponse"];
+                };
+            };
+            /** @description The impact is stale or ingestion jobs block deletion. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rename_dataset_datasets__dataset_id__patch: {
         parameters: {
             query?: never;
@@ -953,6 +1106,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dataset_deletion_impact_datasets__dataset_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetDeletionImpactResponse"];
                 };
             };
             /** @description Validation Error */

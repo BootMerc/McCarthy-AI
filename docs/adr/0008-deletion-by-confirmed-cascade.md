@@ -2,6 +2,9 @@
 
 - Status: Accepted, with the owner's additional requirements recorded below
 - Implemented in: Phase 3 (datasets, journal, purge task), Phase 6 (experiments, models, versions)
+- Implementation status: Dataset impact, confirmed cascade, file purge and storage reconciliation
+  are implemented in Phase 3 CP5. Experiment/model cascades, deployment blockers and model-cache
+  eviction remain Phase 6 work. Phase 3 CP5 is owner-approved, committed and pushed.
 
 ## Context
 
@@ -14,14 +17,14 @@ before deleting, and that the associated files and artifacts are deleted as well
 
 - `GET /{datasets|experiments|models|model-versions}/{id}/deletion-impact` lists everything
   that goes with the resource, grouped by type:
-  - datasets and their versions
-  - experiments, with job counts
-  - models, including models left with no versions
-  - model versions
-  - deployments, with their status
-  - files, with count and bytes by kind (raw upload, Parquet snapshot, model artifact)
-  - blockers, such as active deployments and queued or running jobs
-  - an `impact_token`
+    - datasets and their versions
+    - experiments, with job counts
+    - models, including models left with no versions
+    - model versions
+    - deployments, with their status
+    - files, with count and bytes by kind (raw upload, Parquet snapshot, model artifact)
+    - blockers, such as active deployments and queued or running jobs
+    - an `impact_token`
 - The confirmation dialog shows exactly that list, and the delete button stays disabled while
   blockers exist. Deployments must be deactivated first.
 - `DELETE ...?cascade=true&impact_token=...` recomputes the impact. If it differs from the
@@ -42,5 +45,8 @@ before deleting, and that the associated files and artifacts are deleted as well
 
 ## Verification
 
-Tests assert rows and files on disk after a cascade, the retry of a failed file deletion, and
-the `409` on a stale token.
+Unit and isolated PostgreSQL/Redis tests assert owner scoping, stale-token rejection, blocked active
+jobs, rows and files after a confirmed cascade, retries after failed file deletion, and cleanup of
+old unreferenced files while preserving fresh staging and database-referenced files. The final
+21-test Phase 3 integration run and one live Chromium regression passed on 2026-12-21. The owner
+approved CP5 after reviewing the results; its hosted CI run is pending.

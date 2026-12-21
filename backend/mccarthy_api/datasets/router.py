@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -26,7 +28,12 @@ from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
 from mccarthy_api.core.settings import Settings
-from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob
+from mccarthy_api.datasets.deletion_tokens import (
+    impact_fingerprint,
+    issue_impact_token,
+    verify_impact_token,
+)
+from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob, StorageDeletion
 from mccarthy_api.datasets.preview import PreviewCell, read_parquet_preview
 from mccarthy_api.datasets.storage import (
     MEBIBYTE,
@@ -45,6 +52,7 @@ router = APIRouter(prefix="/datasets", tags=["datasets"])
 system_router = APIRouter(prefix="/system", tags=["system"])
 INGEST_QUEUE_LOCK_ID = 1_296_255_316  # Stable PostgreSQL advisory-lock key for queue admission.
 MAX_UPLOAD_FORM_FIELD_BYTES = 64 * 1024
+logger = logging.getLogger("mccarthy_api.datasets")
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +139,44 @@ class DatasetLimitsResponse(BaseModel):
     storage_remaining_bytes: int
 
 
+class DatasetDeletionVersionImpact(BaseModel):
+    id: UUID
+    version_number: int
+    original_filename: str
+    status: Literal["queued", "processing", "ready", "failed"]
+    job_status: Literal["queued", "running", "succeeded", "failed"] | None
+    row_count: int | None
+    column_count: int | None
+    raw_size_bytes: int
+    parquet_size_bytes: int | None
+
+
+class DatasetDeletionFileKindImpact(BaseModel):
+    kind: Literal["raw_upload", "parquet_snapshot"]
+    file_count: int
+    total_bytes: int
+
+
+class DatasetDeletionImpactResponse(BaseModel):
+    dataset: dict[str, object]
+    versions: list[DatasetDeletionVersionImpact]
+    jobs: dict[str, int]
+    files_by_kind: list[DatasetDeletionFileKindImpact]
+    total_file_count: int
+    total_bytes: int
+    blockers: list[dict[str, object]]
+    impact_token: str
+    expires_at: datetime
+
+
+class DatasetDeletionResponse(BaseModel):
+    dataset_id: UUID
+    status: Literal["deletion_queued"]
+    files_queued: int
+    total_bytes: int
+    message: str
+
+
 def _settings(request: Request) -> Settings:
     return cast(Settings, request.app.state.settings)
 
@@ -177,6 +223,127 @@ def _raise_error(
         detail={"code": code, "message": message},
         headers=headers,
     )
+
+
+def _dataset_deletion_impact(
+    dataset: Dataset,
+    versions: list[DatasetVersion],
+    jobs: list[IngestionJob],
+    settings: Settings,
+) -> DatasetDeletionImpactResponse:
+    """Build the exact owner-visible cascade summary and bind a short-lived token to it."""
+    job_by_version = {job.dataset_version_id: job for job in jobs}
+    job_counts = {state: 0 for state in ("queued", "running", "succeeded", "failed")}
+    for job in jobs:
+        if job.status in job_counts:
+            job_counts[job.status] += 1
+
+    version_impacts = [
+        DatasetDeletionVersionImpact(
+            id=version.id,
+            version_number=version.version_number,
+            original_filename=version.original_filename,
+            status=version.status,
+            job_status=(
+                job_by_version[version.id].status if version.id in job_by_version else None
+            ),
+            row_count=version.row_count,
+            column_count=version.column_count,
+            raw_size_bytes=version.raw_size_bytes,
+            parquet_size_bytes=version.parquet_size_bytes,
+        )
+        for version in versions
+    ]
+    raw_count = len(versions)
+    parquet_versions = [version for version in versions if version.parquet_storage_key]
+    files_by_kind = [
+        DatasetDeletionFileKindImpact(
+            kind="raw_upload",
+            file_count=raw_count,
+            total_bytes=sum(version.raw_size_bytes for version in versions),
+        ),
+        DatasetDeletionFileKindImpact(
+            kind="parquet_snapshot",
+            file_count=len(parquet_versions),
+            total_bytes=sum(version.parquet_size_bytes or 0 for version in parquet_versions),
+        ),
+    ]
+    blockers: list[dict[str, object]] = []
+    if job_counts["queued"]:
+        blockers.append(
+            {
+                "code": "queued_ingestion_jobs",
+                "count": job_counts["queued"],
+                "message": "Wait for queued dataset versions to finish processing before deleting.",
+            }
+        )
+    if job_counts["running"]:
+        blockers.append(
+            {
+                "code": "running_ingestion_jobs",
+                "count": job_counts["running"],
+                "message": "Wait for active dataset processing to finish before deleting.",
+            }
+        )
+
+    impact_data: dict[str, object] = {
+        "dataset": {"id": str(dataset.id), "name": dataset.name},
+        "versions": [version.model_dump(mode="json") for version in version_impacts],
+        "jobs": job_counts,
+        "files_by_kind": [item.model_dump(mode="json") for item in files_by_kind],
+        "total_file_count": raw_count + len(parquet_versions),
+        "total_bytes": sum(item.total_bytes for item in files_by_kind),
+        "blockers": blockers,
+    }
+    fingerprint = impact_fingerprint(impact_data)
+    impact_token, expires_at = issue_impact_token(
+        settings,
+        owner_id=dataset.owner_id,
+        dataset_id=dataset.id,
+        fingerprint=fingerprint,
+    )
+    return DatasetDeletionImpactResponse(
+        **impact_data,
+        impact_token=impact_token,
+        expires_at=expires_at,
+    )
+
+
+def _deletion_conflict(
+    request: Request,
+    impact: DatasetDeletionImpactResponse,
+    *,
+    code: str,
+    message: str,
+) -> JSONResponse:
+    """Return a 409 with a fresh impact so the user can review changed state."""
+    request_id = getattr(request.state, "request_id", "unknown")
+    return JSONResponse(
+        status_code=409,
+        headers={"Cache-Control": "no-store"},
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "remedies": ["Review the updated impact before confirming again."],
+                "request_id": request_id,
+            },
+            "impact": impact.model_dump(mode="json"),
+        },
+    )
+
+
+def _queue_storage_purge() -> None:
+    """Best-effort immediate dispatch; the scheduled journal worker remains the recovery path."""
+    try:
+        from mccarthy_api.celery_app import celery_app
+
+        celery_app.send_task("mccarthy_api.tasks.storage.purge_storage_deletions", queue="ingest")
+    except Exception as exc:
+        logger.warning(
+            "Storage purge task could not be published; the journal remains durable",
+            extra={"exception_type": type(exc).__name__},
+        )
 
 
 def _normalise_dataset_name(value: str) -> str:
@@ -493,6 +660,189 @@ def preview_dataset_version(
         returned_rows=len(rows),
         truncated=(version.row_count or 0) > len(rows),
         columns_truncated=(version.column_count or 0) > len(columns),
+    )
+
+
+@router.get(
+    "/{dataset_id}/deletion-impact",
+    response_model=DatasetDeletionImpactResponse,
+)
+def get_dataset_deletion_impact(
+    dataset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> DatasetDeletionImpactResponse:
+    """Return every dataset version, job, blocker, and stored byte affected by deletion."""
+    dataset = db.scalar(
+        select(Dataset).where(Dataset.id == dataset_id, Dataset.owner_id == user.id)
+    )
+    if dataset is None:
+        raise HTTPException(status_code=404)
+    versions = list(
+        db.scalars(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id == dataset.id)
+            .order_by(DatasetVersion.version_number)
+        )
+    )
+    version_ids = [version.id for version in versions]
+    jobs = (
+        list(
+            db.scalars(
+                select(IngestionJob)
+                .where(IngestionJob.dataset_version_id.in_(version_ids))
+                .order_by(IngestionJob.created_at)
+            )
+        )
+        if version_ids
+        else []
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return _dataset_deletion_impact(dataset, versions, jobs, _settings(request))
+
+
+@router.delete(
+    "/{dataset_id}",
+    response_model=DatasetDeletionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={409: {"description": "The impact is stale or ingestion jobs block deletion."}},
+)
+def delete_dataset(
+    dataset_id: UUID,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    impact_token: Annotated[str, Query(min_length=1, max_length=2048)],
+    cascade: Annotated[bool, Query()] = False,
+) -> DatasetDeletionResponse | JSONResponse:
+    """Atomically journal every source/snapshot file and cascade-delete one confirmed dataset."""
+    if not cascade:
+        raise _raise_error(
+            400,
+            "cascade_confirmation_required",
+            "Dataset deletion requires explicit cascade confirmation.",
+        )
+
+    # Serialize with uploads at the owner/dataset level, then use the worker's job -> version
+    # ordering. The worker claims a job before updating its version; reversing these two locks
+    # here could deadlock a claim or failure transition against a confirmed deletion.
+    _lock_owner(db, user.id)
+    dataset = db.scalar(
+        select(Dataset)
+        .where(Dataset.id == dataset_id, Dataset.owner_id == user.id)
+        .with_for_update()
+    )
+    if dataset is None:
+        raise HTTPException(status_code=404)
+    version_ids = list(
+        db.scalars(
+            select(DatasetVersion.id)
+            .where(DatasetVersion.dataset_id == dataset.id)
+            .order_by(DatasetVersion.version_number)
+        )
+    )
+    jobs = (
+        list(
+            db.scalars(
+                select(IngestionJob)
+                .where(IngestionJob.dataset_version_id.in_(version_ids))
+                .order_by(IngestionJob.created_at)
+                .with_for_update()
+            )
+        )
+        if version_ids
+        else []
+    )
+    versions = list(
+        db.scalars(
+            select(DatasetVersion)
+            .where(DatasetVersion.dataset_id == dataset.id)
+            .order_by(DatasetVersion.version_number)
+            .with_for_update()
+        )
+    )
+    settings = _settings(request)
+    impact = _dataset_deletion_impact(dataset, versions, jobs, settings)
+    response.headers["Cache-Control"] = "no-store"
+
+    fingerprint_data = impact.model_dump(mode="json", exclude={"impact_token", "expires_at"})
+    fingerprint = impact_fingerprint(fingerprint_data)
+    if not verify_impact_token(
+        impact_token,
+        settings,
+        owner_id=user.id,
+        dataset_id=dataset.id,
+        fingerprint=fingerprint,
+    ):
+        return _deletion_conflict(
+            request,
+            impact,
+            code="deletion_impact_stale",
+            message="The deletion preview expired or the dataset changed. Review the updated impact.",
+        )
+    if impact.blockers:
+        return _deletion_conflict(
+            request,
+            impact,
+            code="dataset_delete_blocked",
+            message="Dataset processing must finish before this dataset can be deleted.",
+        )
+
+    file_specs: list[tuple[str, str, UUID]] = []
+    for version in versions:
+        file_specs.append((version.raw_storage_key, "raw_upload", version.id))
+        if version.parquet_storage_key:
+            file_specs.append((version.parquet_storage_key, "parquet_snapshot", version.id))
+
+    storage_keys = [storage_key for storage_key, _, _ in file_specs]
+    existing_entries = (
+        list(
+            db.scalars(
+                select(StorageDeletion)
+                .where(StorageDeletion.storage_key.in_(storage_keys))
+                .with_for_update()
+            )
+        )
+        if storage_keys
+        else []
+    )
+    existing_by_key = {entry.storage_key: entry for entry in existing_entries}
+    for storage_key, file_kind, version_id in file_specs:
+        entry = existing_by_key.get(storage_key)
+        if entry is None:
+            db.add(
+                StorageDeletion(
+                    storage_key=storage_key,
+                    file_kind=file_kind,
+                    source_type="dataset_version",
+                    source_id=version_id,
+                    status="pending",
+                )
+            )
+        else:
+            entry.file_kind = file_kind
+            entry.source_type = "dataset_version"
+            entry.source_id = version_id
+            entry.status = "pending"
+            entry.next_attempt_at = datetime.now(UTC)
+            entry.last_error_code = None
+            entry.completed_at = None
+
+    file_count = len(file_specs)
+    total_bytes = impact.total_bytes
+    db.delete(dataset)
+    db.commit()
+
+    _queue_storage_purge()
+    return DatasetDeletionResponse(
+        dataset_id=dataset_id,
+        status="deletion_queued",
+        files_queued=file_count,
+        total_bytes=total_bytes,
+        message="The dataset was deleted. Its stored files are queued for removal from active storage.",
     )
 
 

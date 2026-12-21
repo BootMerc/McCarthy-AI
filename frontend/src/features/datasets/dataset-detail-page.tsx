@@ -6,10 +6,12 @@ import {
   LoaderCircle,
   RefreshCw,
   Save,
+  ShieldAlert,
+  Trash2,
   UploadCloud,
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, useParams } from "react-router"
+import { Link, useNavigate, useParams } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,10 +24,13 @@ import {
 } from "@/components/ui/card"
 import {
   datasetErrorMessage,
+  DatasetDeletionError,
+  deleteDataset,
   formatBytes,
   formatCount,
   formatDate,
   getDataset,
+  getDatasetDeletionImpact,
   getDatasetLimits,
   getDatasetPreview,
   getProfileColumns,
@@ -85,6 +90,7 @@ function failedVersionMessage(code: string | null) {
 
 export function DatasetDetailPage() {
   const { datasetId = "" } = useParams()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const versionInputRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState<string | null>(null)
@@ -94,6 +100,9 @@ export function DatasetDetailPage() {
   const [renameError, setRenameError] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [renameMessage, setRenameMessage] = useState<string | null>(null)
+  const [deletionOpen, setDeletionOpen] = useState(false)
+  const [deletionConfirmed, setDeletionConfirmed] = useState(false)
+  const [deletionError, setDeletionError] = useState<string | null>(null)
 
   const datasetQuery = useQuery({
     queryKey: ["datasets", datasetId],
@@ -110,6 +119,13 @@ export function DatasetDetailPage() {
   const limitsQuery = useQuery({
     queryKey: ["datasets", "limits"],
     queryFn: getDatasetLimits,
+  })
+  const deletionImpactQuery = useQuery({
+    queryKey: ["datasets", datasetId, "deletion-impact"],
+    queryFn: () => getDatasetDeletionImpact(datasetId),
+    enabled: Boolean(datasetId && deletionOpen),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   })
 
   const versions = datasetQuery.data?.versions ?? []
@@ -144,6 +160,56 @@ export function DatasetDetailPage() {
       ])
     },
   })
+  const deletionMutation = useMutation({
+    mutationFn: (impactToken: string) => deleteDataset(datasetId, impactToken),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["datasets", "list"] }),
+        queryClient.invalidateQueries({ queryKey: ["datasets", "limits"] }),
+      ])
+      navigate("/datasets")
+    },
+    onError: (error) => {
+      if (error instanceof DatasetDeletionError && error.impact) {
+        queryClient.setQueryData(
+          ["datasets", datasetId, "deletion-impact"],
+          error.impact
+        )
+        setDeletionConfirmed(false)
+      }
+      setDeletionError(datasetErrorMessage(error))
+    },
+  })
+
+  function openDeletionReview() {
+    setDeletionConfirmed(false)
+    setDeletionError(null)
+    setDeletionOpen(true)
+  }
+
+  function closeDeletionReview() {
+    if (deletionMutation.isPending) return
+    setDeletionOpen(false)
+    setDeletionConfirmed(false)
+    setDeletionError(null)
+  }
+
+  async function confirmDeletion() {
+    const impactToken = deletionImpactQuery.data?.impact_token
+    if (
+      !impactToken ||
+      !deletionConfirmed ||
+      deletionImpactQuery.data?.blockers.length
+    ) {
+      return
+    }
+    setDeletionError(null)
+    try {
+      await deletionMutation.mutateAsync(impactToken)
+    } catch {
+      // The mutation handler displays a safe message and refreshes stale impact data.
+    }
+  }
 
   async function saveName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -262,6 +328,9 @@ export function DatasetDetailPage() {
               onClick={() => void datasetQuery.refetch()}
             >
               <RefreshCw /> Refresh
+            </Button>
+            <Button variant="destructive" onClick={openDeletionReview}>
+              <Trash2 /> Delete dataset
             </Button>
           </div>
         </div>
@@ -705,6 +774,312 @@ export function DatasetDetailPage() {
           )}
         </div>
       </section>
+
+      {deletionOpen && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4 backdrop-blur-[2px]"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeDeletionReview()
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dataset-delete-title"
+            aria-describedby="dataset-delete-description"
+            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border bg-background p-5 shadow-2xl sm:p-6"
+          >
+            <div className="flex items-start gap-3">
+              <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-destructive/10 text-destructive">
+                <ShieldAlert className="size-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 id="dataset-delete-title" className="text-lg font-semibold">
+                  Review dataset deletion
+                </h3>
+                <p
+                  id="dataset-delete-description"
+                  className="mt-1 text-sm leading-6 text-muted-foreground"
+                >
+                  This action permanently removes{" "}
+                  <strong className="text-foreground">
+                    {typeof deletionImpactQuery.data?.dataset.name === "string"
+                      ? deletionImpactQuery.data.dataset.name
+                      : dataset.name}
+                  </strong>
+                  , every immutable version, and their stored files. Review the
+                  full impact before confirming.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Close deletion review"
+                disabled={deletionMutation.isPending}
+                onClick={closeDeletionReview}
+              >
+                ×
+              </Button>
+            </div>
+
+            {deletionImpactQuery.isPending ? (
+              <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin" /> Calculating
+                deletion impact…
+              </div>
+            ) : deletionImpactQuery.isError || !deletionImpactQuery.data ? (
+              <div className="mt-5 space-y-3 rounded-lg border p-4">
+                <p role="alert" className="text-sm text-destructive">
+                  {datasetErrorMessage(deletionImpactQuery.error)}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void deletionImpactQuery.refetch()}
+                >
+                  <RefreshCw /> Retry impact check
+                </Button>
+              </div>
+            ) : (
+              <div className="mt-5 space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border p-3">
+                    <p className="text-xs text-muted-foreground">
+                      Dataset versions
+                    </p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                      {deletionImpactQuery.data.versions.length}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <p className="text-xs text-muted-foreground">
+                      Stored files
+                    </p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                      {deletionImpactQuery.data.total_file_count}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <p className="text-xs text-muted-foreground">
+                      Storage to remove
+                    </p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                      {formatBytes(deletionImpactQuery.data.total_bytes)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-sm font-semibold">Versions included</h4>
+                  {deletionImpactQuery.data.versions.length ? (
+                    <div className="overflow-x-auto rounded-lg border">
+                      <table className="w-full min-w-[38rem] text-left text-xs">
+                        <thead className="bg-muted/50 text-muted-foreground">
+                          <tr>
+                            <th className="px-3 py-2.5 font-medium">
+                              Version / file
+                            </th>
+                            <th className="px-3 py-2.5 font-medium">
+                              Processing
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-medium">
+                              Rows × columns
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-medium">
+                              Raw + snapshot
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                          {deletionImpactQuery.data.versions.map((version) => (
+                            <tr key={version.id}>
+                              <td className="max-w-64 px-3 py-3">
+                                <p className="font-medium">
+                                  Version {version.version_number}
+                                </p>
+                                <p
+                                  className="truncate text-muted-foreground"
+                                  title={version.original_filename}
+                                >
+                                  {version.original_filename}
+                                </p>
+                              </td>
+                              <td className="px-3 py-3 capitalize">
+                                {version.job_status ?? version.status}
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums">
+                                {version.row_count === null
+                                  ? "—"
+                                  : new Intl.NumberFormat().format(
+                                      version.row_count
+                                    )}
+                                {" × "}
+                                {version.column_count === null
+                                  ? "—"
+                                  : new Intl.NumberFormat().format(
+                                      version.column_count
+                                    )}
+                              </td>
+                              <td className="px-3 py-3 text-right tabular-nums">
+                                {formatBytes(version.raw_size_bytes)} +{" "}
+                                {formatBytes(version.parquet_size_bytes ?? 0)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="rounded-lg border px-3 py-4 text-sm text-muted-foreground">
+                      This dataset has no uploaded versions.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold">Files by type</h4>
+                    {deletionImpactQuery.data.files_by_kind.map((file) => (
+                      <div
+                        key={file.kind}
+                        className="flex items-center justify-between gap-3 text-sm"
+                      >
+                        <span className="text-muted-foreground">
+                          {file.kind === "raw_upload"
+                            ? "Original uploads"
+                            : "Parquet snapshots"}
+                        </span>
+                        <span className="font-medium tabular-nums">
+                          {file.file_count} · {formatBytes(file.total_bytes)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold">Processing jobs</h4>
+                    {Object.entries(deletionImpactQuery.data.jobs).map(
+                      ([state, count]) => (
+                        <div
+                          key={state}
+                          className="flex items-center justify-between gap-3 text-sm"
+                        >
+                          <span className="text-muted-foreground capitalize">
+                            {state}
+                          </span>
+                          <span className="font-medium tabular-nums">
+                            {count}
+                          </span>
+                        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {deletionImpactQuery.data.blockers.length > 0 && (
+                  <div className="space-y-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3">
+                    <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                      Deletion is blocked
+                    </p>
+                    {deletionImpactQuery.data.blockers.map((blocker) => (
+                      <p
+                        key={String(blocker.code)}
+                        className="text-sm text-amber-900 dark:text-amber-100"
+                      >
+                        {String(blocker.message)}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={deletionImpactQuery.isFetching}
+                  onClick={() => {
+                    setDeletionError(null)
+                    setDeletionConfirmed(false)
+                    void deletionImpactQuery.refetch()
+                  }}
+                >
+                  {deletionImpactQuery.isFetching ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw />
+                  )}
+                  Refresh impact
+                </Button>
+
+                <p className="text-xs text-muted-foreground">
+                  This confirmation expires{" "}
+                  {formatDate(deletionImpactQuery.data.expires_at)}. A changed
+                  dataset requires a new impact review.
+                </p>
+
+                {deletionError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                  >
+                    {deletionError}
+                  </p>
+                )}
+
+                {deletionImpactQuery.data.blockers.length === 0 && (
+                  <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={deletionConfirmed}
+                      onChange={(event) =>
+                        setDeletionConfirmed(event.target.checked)
+                      }
+                      className="mt-0.5 size-4 accent-destructive"
+                    />
+                    <span>
+                      I understand this permanently deletes this dataset and all
+                      of its versions.
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-col-reverse justify-end gap-2 border-t pt-4 sm:flex-row">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={deletionMutation.isPending}
+                onClick={closeDeletionReview}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={
+                  !deletionImpactQuery.data ||
+                  deletionImpactQuery.isError ||
+                  deletionImpactQuery.isPending ||
+                  deletionImpactQuery.isFetching ||
+                  deletionImpactQuery.data.blockers.length > 0 ||
+                  !deletionConfirmed ||
+                  deletionMutation.isPending
+                }
+                onClick={() => void confirmDeletion()}
+              >
+                {deletionMutation.isPending ? (
+                  <LoaderCircle className="size-4 animate-spin" />
+                ) : (
+                  <Trash2 />
+                )}
+                Permanently delete dataset
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

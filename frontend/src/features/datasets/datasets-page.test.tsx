@@ -71,6 +71,33 @@ const readyVersion = {
   completed_at: now,
 }
 
+const deletionImpact = {
+  dataset: { id: datasetId, name: summary.name },
+  versions: [
+    {
+      id: versionId,
+      version_number: 1,
+      original_filename: "sales.csv",
+      status: "ready" as const,
+      job_status: "succeeded" as const,
+      row_count: 2,
+      column_count: 2,
+      raw_size_bytes: 128,
+      parquet_size_bytes: 512,
+    },
+  ],
+  jobs: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+  files_by_kind: [
+    { kind: "raw_upload" as const, file_count: 1, total_bytes: 128 },
+    { kind: "parquet_snapshot" as const, file_count: 1, total_bytes: 512 },
+  ],
+  total_file_count: 2,
+  total_bytes: 640,
+  blockers: [],
+  impact_token: "signed-impact-token",
+  expires_at: "2026-12-20T12:05:00Z",
+}
+
 function renderDatasetRoute(initialPath: string) {
   const router = createMemoryRouter(
     [
@@ -270,5 +297,214 @@ describe("dataset details", () => {
       await screen.findByText("Waiting for an ingestion worker.")
     ).toBeInTheDocument()
     expect(screen.queryByText("Data preview")).not.toBeInTheDocument()
+  })
+
+  it("shows the complete deletion impact and requires explicit confirmation", async () => {
+    const user = userEvent.setup()
+    let deleteUrl = ""
+    let csrfHeader: string | null = null
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json({
+          id: datasetId,
+          name: summary.name,
+          created_at: now,
+          updated_at: now,
+          versions: [readyVersion],
+        })
+      ),
+      http.get(
+        `${API}/datasets/${datasetId}/versions/${versionId}/preview`,
+        () => HttpResponse.json({ ...deletionImpact, columns: [], rows: [] })
+      ),
+      http.get(`${API}/datasets/${datasetId}/deletion-impact`, () =>
+        HttpResponse.json(deletionImpact)
+      ),
+      http.get(`${API}/datasets`, () =>
+        HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 })
+      ),
+      http.get(`${API}/auth/csrf`, () =>
+        HttpResponse.json({ csrf_token: "csrf-delete-dataset" })
+      ),
+      http.delete(`${API}/datasets/${datasetId}`, ({ request }) => {
+        deleteUrl = request.url
+        csrfHeader = request.headers.get("X-CSRF-Token")
+        return HttpResponse.json(
+          {
+            dataset_id: datasetId,
+            status: "deletion_queued",
+            files_queued: 2,
+            total_bytes: 640,
+            message: "Deletion queued",
+          },
+          { status: 202 }
+        )
+      })
+    )
+
+    renderDatasetRoute(`/datasets/${datasetId}`)
+    await screen.findByRole("heading", { name: "Quarterly sales" })
+    await user.click(screen.getByRole("button", { name: "Delete dataset" }))
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    expect(screen.getByText("Review dataset deletion")).toBeInTheDocument()
+    expect(screen.getAllByText("Version 1").length).toBeGreaterThan(0)
+    expect(screen.getByText("Original uploads")).toBeInTheDocument()
+    expect(screen.getByText("Parquet snapshots")).toBeInTheDocument()
+
+    const confirmButton = screen.getByRole("button", {
+      name: "Permanently delete dataset",
+    })
+    expect(confirmButton).toBeDisabled()
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: /I understand this permanently deletes this dataset/,
+      })
+    )
+    expect(confirmButton).toBeEnabled()
+    await user.click(confirmButton)
+
+    await screen.findByText("No datasets yet")
+    expect(deleteUrl).toContain("cascade=true")
+    expect(deleteUrl).toContain("impact_token=signed-impact-token")
+    expect(csrfHeader).toBe("csrf-delete-dataset")
+  })
+
+  it("disables deletion while a dataset version is still queued or running", async () => {
+    const user = userEvent.setup()
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json({
+          id: datasetId,
+          name: summary.name,
+          created_at: now,
+          updated_at: now,
+          versions: [readyVersion],
+        })
+      ),
+      http.get(
+        `${API}/datasets/${datasetId}/versions/${versionId}/preview`,
+        () => HttpResponse.json({ ...deletionImpact, columns: [], rows: [] })
+      ),
+      http.get(`${API}/datasets/${datasetId}/deletion-impact`, () =>
+        HttpResponse.json({
+          ...deletionImpact,
+          jobs: { queued: 1, running: 0, succeeded: 0, failed: 0 },
+          blockers: [
+            {
+              code: "queued_ingestion_jobs",
+              count: 1,
+              message:
+                "Wait for queued dataset versions to finish processing before deleting.",
+            },
+          ],
+        })
+      )
+    )
+
+    renderDatasetRoute(`/datasets/${datasetId}`)
+    await user.click(
+      await screen.findByRole("button", { name: "Delete dataset" })
+    )
+
+    expect(await screen.findByText("Deletion is blocked")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Permanently delete dataset" })
+    ).toBeDisabled()
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+  })
+
+  it("replaces a stale impact and requires the owner to confirm it again", async () => {
+    const user = userEvent.setup()
+    const updatedImpact = {
+      ...deletionImpact,
+      dataset: { ...deletionImpact.dataset, name: "Quarterly sales updated" },
+      impact_token: "fresh-impact-token",
+    }
+    let deleteAttempts = 0
+    server.use(
+      mockLimits(),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json({
+          id: datasetId,
+          name: summary.name,
+          created_at: now,
+          updated_at: now,
+          versions: [readyVersion],
+        })
+      ),
+      http.get(
+        `${API}/datasets/${datasetId}/versions/${versionId}/preview`,
+        () => HttpResponse.json({ ...deletionImpact, columns: [], rows: [] })
+      ),
+      http.get(`${API}/datasets/${datasetId}/deletion-impact`, () =>
+        HttpResponse.json(deletionImpact)
+      ),
+      http.get(`${API}/datasets`, () =>
+        HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 })
+      ),
+      http.get(`${API}/auth/csrf`, () =>
+        HttpResponse.json({ csrf_token: "csrf-delete-dataset" })
+      ),
+      http.delete(`${API}/datasets/${datasetId}`, () => {
+        deleteAttempts += 1
+        if (deleteAttempts === 1) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "deletion_impact_stale",
+                message: "The dataset changed. Review the fresh impact.",
+                request_id: "request-1",
+              },
+              impact: updatedImpact,
+            },
+            { status: 409 }
+          )
+        }
+        return HttpResponse.json(
+          {
+            dataset_id: datasetId,
+            status: "deletion_queued",
+            files_queued: 2,
+            total_bytes: 640,
+            message: "Deletion queued",
+          },
+          { status: 202 }
+        )
+      })
+    )
+
+    renderDatasetRoute(`/datasets/${datasetId}`)
+    await user.click(
+      await screen.findByRole("button", { name: "Delete dataset" })
+    )
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: /I understand this permanently deletes this dataset/,
+      })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Permanently delete dataset" })
+    )
+
+    expect(
+      await screen.findByText(/dataset changed since the preview/i)
+    ).toBeInTheDocument()
+    expect(screen.getByText("Quarterly sales updated")).toBeInTheDocument()
+    const confirmButton = screen.getByRole("button", {
+      name: "Permanently delete dataset",
+    })
+    expect(confirmButton).toBeDisabled()
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: /I understand this permanently deletes this dataset/,
+      })
+    )
+    await user.click(confirmButton)
+
+    await screen.findByText("No datasets yet")
+    expect(deleteAttempts).toBe(2)
   })
 })

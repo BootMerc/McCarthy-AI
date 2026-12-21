@@ -45,4 +45,12 @@ def test_celery_configures_isolated_queues_and_safe_delivery(monkeypatch) -> Non
         application.conf.beat_schedule["dispatch-and-reconcile-dataset-ingestion"]["schedule"]
         == settings.ingest_dispatch_interval_seconds
     )
+    assert (
+        application.conf.beat_schedule["purge-dataset-storage-deletions"]["task"]
+        == "mccarthy_api.tasks.storage.purge_storage_deletions"
+    )
+    assert (
+        application.conf.beat_schedule["reconcile-unreferenced-dataset-storage"]["task"]
+        == "mccarthy_api.tasks.storage.reconcile_unreferenced_storage"
+    )
     get_settings.cache_clear()

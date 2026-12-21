@@ -1,10 +1,11 @@
 # Phase 3: Dataset ingestion and lifecycle
 
-**Status:** P3-CP1, P3-CP2 and P3-CP3 are owner-approved, committed and pushed
-(`5276b9c`, `cd60bf4` and `a6961f2`). P3-CP3 was approved on 2026-12-21. Hosted GitHub Actions
-run #13 passed all three jobs on follow-up commit `1573568`, including Compose integration after
-the CI job was given its required `API_PROXY_TARGET`. P3-CP4 (dataset frontend) is implemented
-locally and awaiting owner review; its focused unit and browser tests pass.
+**Status:** P3-CP1 through P3-CP4 are owner-approved, committed and pushed
+(`5276b9c`, `cd60bf4`, `a6961f2` and `8d2a3cb`). P3-CP3 was approved on 2026-12-21. Hosted GitHub
+Actions run #13 passed all three jobs on follow-up commit `1573568`, including Compose integration
+after the CI job was given its required `API_PROXY_TARGET`. P3-CP5 is owner-approved, committed and
+pushed; all 21 real PostgreSQL/Redis/worker integration tests and the live-browser test passed.
+Hosted CI for CP5 remains pending.
 
 ## Goal
 
@@ -215,15 +216,16 @@ integration test.
   workbook to preserve those zeroes. The XLSX fixture covers text identifier cells; a legacy binary
   `.xls` fixture is not yet part of the integration suite.
 - Malware scanning, encryption-at-rest, production storage isolation, backup/restore, retention and
-  operational monitoring remain production-readiness work. Dataset UI is CP4; deletion/purge and
-  storage reconciliation are CP5; full Phase 3 acceptance remains CP6.
+  operational monitoring remain production-readiness work. Dataset UI is complete in CP4; safe
+  deletion/purge and storage reconciliation are implemented locally in CP5; full Phase 3 acceptance
+  remains CP6.
 
 ## Remaining Phase 3 checkpoints
 
 ### P3-CP2: Secure upload and dataset API
 
-Implemented, approved and pushed as `cd60bf4`. Remaining work in Phase 3 is CP4 frontend, CP5 safe
-deletion and CP6 full Phase 3 acceptance.
+Implemented, approved and pushed as `cd60bf4`. The frontend is complete in CP4; the remaining Phase
+3 work after CP2 is CP5 safe deletion and CP6 full Phase 3 acceptance.
 
 ### P3-CP3: Ingestion engine and worker
 
@@ -233,9 +235,7 @@ production storage controls.
 
 ### P3-CP4: Dataset frontend
 
-**Status:** implemented locally; focused frontend tests, full local quality checks and mocked-API
-browser tests pass. Real PostgreSQL/Redis/worker verification of the Parquet preview route passed in the isolated
-stack smoke. Not committed or pushed.
+**Status:** owner-approved, committed and pushed as `8d2a3cb`.
 
 Delivered:
 
@@ -255,7 +255,7 @@ Delivered:
 - Updated the workspace browser smoke test to exercise a dataset upload through the real UI with a
   mocked API, including the CSRF header and queued processing state.
 
-**Observed local verification (2026-12-21)**
+**Observed verification at approval (2026-12-21)**
 
 - Backend: Ruff format/check, mypy, default pytest (`329 passed, 18 deselected`), `uv lock --check`,
   Compose config and `git diff --check` passed.
@@ -268,10 +268,50 @@ Delivered:
 
 ### P3-CP5: Safe deletion and storage reconciliation
 
-Implement deletion-impact calculation, blockers, expiring/stale-detecting impact tokens, a
-confirmed cascade, durable storage journal processing with idempotent retries and a reconciliation
-command for old unreferenced files. The frontend must show the exact impact before enabling
-confirmation. A stale impact returns `409` and deletes nothing.
+**Status:** owner-approved, implemented, committed and pushed. Local unit, frontend, browser-mock,
+typing, formatting and build checks pass. All 21 real PostgreSQL/Redis integration tests and the live
+Chromium test also pass. Hosted CI for the CP5 commit is pending.
+
+Delivered:
+
+- Added `GET /datasets/{dataset_id}/deletion-impact`, scoped to the authenticated owner and marked
+  `Cache-Control: no-store`. The response enumerates every version, processing-job counts, raw and
+  Parquet file counts/bytes, total bytes and blockers for queued/running ingestion.
+- The server signs the canonical impact fingerprint with HMAC-SHA-256 using a protocol-specific
+  subkey derived from `SECRET_KEY`, bound to the owner and dataset, and expires the token after five
+  minutes. The DELETE route locks the owner and dataset, then jobs before versions to match the
+  ingestion worker's lock order. It recomputes the impact before accepting the token.
+- Expired/stale confirmation and active-job blockers return `409` with a fresh impact and do not
+  delete rows or files. A successful confirmed cascade writes every raw-upload and Parquet key to
+  `storage_deletions` in the same database transaction that deletes the dataset and cascaded rows.
+- Added a bounded ingest-queue purge task. It uses `FOR UPDATE SKIP LOCKED`, idempotent file removal,
+  retryable journal states and capped exponential retry delays. Beat runs purge every 30 seconds.
+- Added reconciliation before the ingest worker starts and a daily Beat task. It scans `.staging`,
+  `raw` and `parquet`, ignores symlinks, preserves database-referenced keys, applies a 24-hour grace
+  period and deletes at most 500 orphan files in a pass. Fresh staging files are preserved while
+  stale `.part` files left by interrupted processes are removed.
+- Replaced the dataset details placeholder with a complete deletion-impact dialog. The dialog shows
+  versions, filenames, ingestion status, rows/columns, per-file-kind counts and bytes, job counts,
+  blockers and expiry. Explicit acknowledgement is required; a stale response refreshes the impact
+  and clears the acknowledgement.
+- Added unit coverage for token binding/expiry/tampering, journal retries, reconciliation limits,
+  worker startup order and Beat registration. Added real-service integration coverage for owner
+  isolation, stale token rejection, successful deletion and purge, running-job blockers and orphan
+  reconciliation.
+
+**Observed local verification (2026-12-21)**
+
+- Backend: 336 passed, 21 real-service integration tests deselected; Ruff, mypy, lockfile,
+  `docker compose config --quiet` and `git diff --check` passed.
+- Frontend: OpenAPI type drift, Prettier, TypeScript, ESLint, Vitest (`18 passed`), production build
+  and Playwright (`9 passed, 1 skipped`) passed.
+- The owner stopped the normal development Compose stack before isolated testing. The isolated
+  project started successfully; the final rerun passed all 21 PostgreSQL/Redis integration tests in
+  23.27 seconds, and the live Chromium test passed in 6.4 seconds. After the owner confirmed the
+  exact project name, all six disposable containers, three volumes, network, tagged image and
+  temporary override were removed and absence was verified. The normal stack was not changed.
+- The owner approved CP5 and instructed the assistant to remove the isolated stack and push the
+  checkpoint. The commit is pushed; hosted CI is pending.
 
 ### P3-CP6: Integration and Phase 3 exit
 

@@ -12,7 +12,7 @@ $composeFile = Join-Path $repositoryRoot "compose.yaml"
 $environmentFile = Join-Path $repositoryRoot ".env"
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 8)
-$projectName = "mccarthy-cp3-smoke-$timestamp-$suffix"
+$projectName = "mccarthy-stack-smoke-$timestamp-$suffix"
 $imageName = "mccarthy-backend:$projectName"
 $overrideFile = Join-Path $env:TEMP "$projectName.override.yaml"
 $locationPushed = $false
@@ -86,7 +86,7 @@ try {
     Push-Location $repositoryRoot
     $locationPushed = $true
 
-Write-Host "CP3 isolated stack smoke test" -ForegroundColor Cyan
+Write-Host "McCarthy isolated Compose stack smoke test" -ForegroundColor Cyan
     Write-Host "Disposable Compose project: $projectName"
     Write-Host "The regular Compose project and its volumes will not be stopped or removed."
 
