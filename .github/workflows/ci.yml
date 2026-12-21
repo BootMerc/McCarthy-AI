@@ -51,6 +51,9 @@ jobs:
       - name: Type-check backend and ML engine
         run: uv run mypy
 
+      - name: Create local-only test environment
+        run: cp .env.example .env
+
       - name: Run unit tests
         run: uv run pytest -q
 
