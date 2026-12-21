@@ -6,9 +6,10 @@ persistence, a bounded owner-scoped raw-upload API, defensive ingestion, Parquet
 worker recovery. CP4 adds the dataset library and bounded Parquet preview. CP5 adds the dataset
 deletion-impact, confirmed cascade, retryable file purge and orphan reconciliation paths. CP6 now
 has real-service evidence for browser upload/preview/confirmed deletion and worker-consumed storage
-purges; its isolated test stack is still awaiting exact-name cleanup and owner review. CP5 hosted CI
-was corrected by workflow-only follow-up `feb6bdd`, and run #16 passed all three jobs. Model artifacts
-and inference controls arrive in their assigned phases. The exact status is
+purges; the owner approved it and it was pushed as `ee4efe4`. Its isolated test resources were
+removed and verified. CP5 hosted CI was corrected by workflow-only follow-up `feb6bdd`, and run #16
+passed all three jobs; CP6 hosted run #17 was queued at the time of this update. Model artifacts and
+inference controls arrive in their assigned phases. The exact status is
 tracked in [PROGRESS.md](../PROGRESS.md).
 
 ## Current controls
@@ -28,7 +29,7 @@ tracked in [PROGRESS.md](../PROGRESS.md).
 | Browser session handling  | The frontend uses same-origin credentialed requests, protected routes and safe internal return paths. It stores neither session credentials nor CSRF tokens in local storage.                                                                                                                                                                                                                                             | Browser end-to-end tests against mocked APIs complement, but do not replace, the real-service browser test in the isolated stack smoke.                                        |
 | API errors                | Request IDs are server-generated; error responses use a stable envelope and do not include exception text. Structured logs include the request ID and exception type rather than exception contents.                                                                                                                                                                                                                      | This does not replace a future audit log or a full logging/privacy review.                                                                                                     |
 | Task queues               | Celery accepts JSON content only, uses separate ingest/training queues, disables its result backend and uses late acknowledgement. PostgreSQL stores job lifecycle, retry due times and dispatch timestamps. The Beat dispatcher publishes due jobs; workers claim jobs atomically and refresh task-ID-bound heartbeat leases.                                                                                            | Redis/Celery is transport, not the source of truth. A lost lease is reconciled and retried up to a bounded attempt count; worker completion must still own the lease.          |
-| Dataset API authorization | Dataset list/detail/rename, upload/version, Parquet preview, deletion-impact and deletion routes require a valid account session. Queries are owner-scoped; cross-user dataset IDs return 404. Impact and deletion responses are `no-store` and do not expose storage keys or filesystem paths.                                                                                                                           | CP5 is owner-approved and pushed; CP6 lifecycle evidence is locally verified and awaiting owner review.                                                                        |
+| Dataset API authorization | Dataset list/detail/rename, upload/version, Parquet preview, deletion-impact and deletion routes require a valid account session. Queries are owner-scoped; cross-user dataset IDs return 404. Impact and deletion responses are `no-store` and do not expose storage keys or filesystem paths.                                                                                                                           | CP5 and CP6 are owner-approved and pushed; local Phase 3 lifecycle evidence is recorded.                                                                                       |
 | Upload request boundary   | Multipart requests are capped before Starlette spools them; each request accepts one file and a small bounded name field. Per-file bytes are counted during chunked copying; the file extension is allowlisted; the declared MIME type is treated as untrusted.                                                                                                                                                           | Actual content-signature checks and parsing are performed in CP3, not in the request handler. Extension alone does not prove a file is valid.                                  |
 | Private dataset storage   | Server-generated owner/dataset/version keys; path traversal rejected; staging files created under a private root; 1 MiB bounded copy chunks; incremental SHA-256; fsync and atomic publish; cleanup on DB failure. Raw uploads and Parquet snapshots share quota accounting. Confirmed deletion journals both file types; a 24-hour reconciler scans staging/raw/Parquet, skips symlinks and retains fresh staging files. | This is local filesystem storage on the shared volume. Production isolation, encryption-at-rest, malware scanning, retention and backup/restore still need operational review. |
 | Upload admission          | Per-owner row lock serializes quota calculation; transaction-scoped PostgreSQL advisory lock serializes the global queued-job count. Configured per-file, per-user quota, minimum-free-space and queued-job limits are used.                                                                                                                                                                                              | The queue limit counts database jobs in `queued` state; worker dispatch/recovery and queue lifecycle are CP3.                                                                  |
@@ -122,9 +123,9 @@ The ingest worker purges journal entries in bounded batches with idempotent remo
 exponential retries. Startup and daily reconciliation remove old unreferenced files after a
 24-hour grace period. CP6 adds real-service evidence that a browser can upload and inspect a dataset,
 confirm deletion and have the ingest worker complete every raw/Parquet deletion-journal entry. Its
-21 PostgreSQL/Redis/worker integration tests and one live Chromium lifecycle test pass. CP5 is
-owner-approved and pushed; hosted CI run #16 passed all three jobs after the workflow-only `.env`
-setup fix. CP6 is awaiting isolated-resource cleanup and owner review.
+21 PostgreSQL/Redis/worker integration tests and one live Chromium lifecycle test pass. CP5 and CP6
+are owner-approved and pushed; hosted CP5 CI run #16 passed all three jobs after the workflow-only
+`.env` setup fix. CP6 hosted run #17 was queued at the time of this update.
 
 The accepted artifact format is skops, not pickle/joblib. The planned loader must verify the
 artifact hash and library versions, use a fixed code-owned trust allowlist, validate the pipeline
@@ -165,8 +166,8 @@ Before exposing the service to untrusted users, complete and review at least the
 - Review CP3 content-signature validation, defensive CSV/Excel parsing, row/column enforcement,
   worker idempotency/retries and queue reconciliation against additional adversarial file samples;
   consider a malware scanning service before public uploads.
-- Complete CP6 owner review. The local implementation does not provide a production retention policy
-  or an operational audit log.
+- The local implementation does not provide a production retention policy or an operational audit
+  log; define both before public launch.
 - Review production storage isolation, encryption-at-rest, malware scanning, retention, backups and
   restore procedures before handling untrusted production uploads.
 - Complete the skops trust/compatibility gate and verify artifacts before loading them.

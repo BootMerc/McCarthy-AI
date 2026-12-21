@@ -50,13 +50,13 @@ settings actions. See [ADR-0001](adr/0001-browser-authentication-server-side-ses
 
 ## Phase 3 — Dataset ingestion and lifecycle
 
-**Checkpoint status:** P3-CP1 through P3-CP5 are owner-approved and pushed. Hosted CI run #15 exposed
-a missing `.env` setup in backend tests; the CI-only follow-up `feb6bdd` fixed it and run #16 passed
-all three jobs. P3-CP6 is implemented and locally verified: 336 Python unit tests, all 21 isolated
-PostgreSQL/Redis/worker integration tests and one live Chromium dataset-lifecycle test passed, as did
-the frontend, type, lint, build and formatting checks. Its isolated smoke-test project remains active
-pending exact-name cleanup confirmation. CP6 is awaiting owner review and is not yet committed or
-pushed; Phase 4 cannot start until the Phase 3 exit gate is approved.
+**Checkpoint status:** P3-CP1 through P3-CP6 are owner-approved, committed and pushed. The CI-only
+follow-up `feb6bdd` fixed the missing backend test `.env` setup and run #16 passed all three jobs.
+P3-CP6 is pushed as `ee4efe4`; hosted Actions run #17 was queued at the time of this update. Local
+verification passed: 336 Python unit tests, all 21 isolated PostgreSQL/Redis/worker integration tests,
+one live Chromium dataset-lifecycle test, frontend checks, type/lint/build/format checks. The CP6
+isolated stack and all its resources were removed after exact-name owner confirmation; the normal
+development project was untouched. Phase 3 is complete; Phase 4 is the next phase to plan.
 See the [Phase 3 dataset plan](phase-3-dataset-plan.md) for details.
 
 Add authenticated dataset upload and management, enforcing size and row/column limits while data
@@ -74,7 +74,7 @@ stale confirmation and file cleanup. See [ADR-0003](adr/0003-ingest-and-training
 worker processing, preview/profile, library/detail navigation and confirmed deletion. The real
 worker integration test also proves that deletion journal rows created by the API are consumed and
 all associated raw/Parquet files are removed. See the [Phase 3 dataset plan](phase-3-dataset-plan.md)
-and [PROGRESS.md](../PROGRESS.md) for exact test results and the remaining owner-review gate.
+and [PROGRESS.md](../PROGRESS.md) for exact test results and completion evidence.
 
 ## Phase 4 — Exploration and experiment preparation
 

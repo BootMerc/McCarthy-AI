@@ -1,10 +1,9 @@
 # Phase 3: Dataset ingestion and lifecycle
 
-**Status:** P3-CP1 through P3-CP5 are owner-approved, committed and pushed. Hosted Actions run #13
-passed on follow-up `1573568`. CP5's first hosted run (#15) exposed a missing test `.env`; the
-CI-only fix `feb6bdd` creates it from `.env.example`, and run #16 passed all three jobs. P3-CP6 is
-implemented and its local unit, real-service integration and live Chromium checks passed; exact-name
-cleanup of its isolated stack and owner review remain. CP6 is not committed or pushed.
+**Status:** P3-CP1 through P3-CP6 are owner-approved, committed and pushed. CP5's hosted CI setup
+fix `feb6bdd` passed in run #16. CP6 is pushed as `ee4efe4`; its hosted Actions run #17 was queued
+at the time of this update. All local unit, real-service integration and live Chromium checks passed,
+and the isolated CP6 test resources were removed after exact-name owner confirmation.
 
 ## Goal
 
@@ -338,8 +337,9 @@ records and obtain owner approval before Phase 4 begins.
 - Isolated project `mccarthy-stack-smoke-20261221-030706-ee79694b` remains active pending exact-name
   owner confirmation for removal. The normal development project and `.env` were not changed.
 
-CP6 code and documentation are awaiting owner review; do not start Phase 4 until approval. No CP6
-changes have been committed or pushed.
+CP6 code and documentation were owner-approved, committed as `ee4efe4` and pushed to `origin/main`.
+The exact-name isolated cleanup completed and was verified. Phase 3 is complete; Phase 4 may now be
+planned as the next phase under its own checkpoint approval.
 
 ## Verification policy
 

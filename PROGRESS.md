@@ -1,9 +1,9 @@
 # PROGRESS
 
 - Current phase: Phase 3, dataset ingestion and lifecycle.
-- Current checkpoint: P3-CP6 (integration and Phase 3 exit gate) is implemented and locally verified;
-  isolated test-resource cleanup and owner review remain. P3-CP1 through P3-CP5 are owner-approved
-  and pushed; CP5 is `361c7f9`.
+- Current checkpoint: P3-CP6 (integration and Phase 3 exit gate) is owner-approved, committed and
+  pushed as `ee4efe4`. Local verification passed; hosted Actions run #17 is queued. P3-CP1 through
+  P3-CP5 are also owner-approved and pushed.
 - CP5 hosted CI follow-up: run #15 exposed that the backend quality job did not create `.env` before
   pytest. CI-only fix `feb6bdd` creates it from `.env.example`; GitHub Actions run #16 passed all
   three jobs. The local-only file contains no production secrets and does not start services.
@@ -11,10 +11,9 @@
   one live Chromium dataset-lifecycle test passed. Ruff, mypy, lockfile, Compose configuration,
   OpenAPI drift, TypeScript, ESLint, 18 Vitest tests, production build and whitespace checks passed;
   the regular Playwright suite passed 9 tests with its live test skipped by design.
-- The CP6 isolated project `mccarthy-stack-smoke-20261221-030706-ee79694b` is still running while
-  awaiting exact-name cleanup confirmation. It has six containers, three dedicated volumes, one
-  network, one uniquely tagged backend image and one temporary Compose override. The normal
-  development stack and its volumes are untouched.
+- The CP6 isolated project `mccarthy-stack-smoke-20261221-030706-ee79694b` was removed after the
+  owner supplied its exact name. Verified zero remaining containers, volumes, network, tagged image
+  and temporary override. The normal development stack and its volumes are untouched.
 - P3-CP4 (dataset library and detail UI) was owner-approved and pushed as `8d2a3cb`
   (`feat(datasets): add dataset library UI and previews`).
 - P3-CP3 (ingestion engine and worker) was owner-approved on 2026-12-21 and pushed as `a6961f2`.
@@ -392,8 +391,11 @@ Observed local verification:
 
 ## Phase 3 / P3-CP6 — integration and Phase 3 exit gate
 
-**Status: implemented and locally verified; awaiting isolated-resource cleanup and owner review.
-Not committed or pushed.** The existing API integration suite already covered upload limits,
+**Status: owner-approved, implemented, technically verified, committed and pushed as `ee4efe4`;
+hosted CI run #17 is queued.** The owner confirmed the exact isolated project name for cleanup and
+requested the push. Cleanup was completed and independently verified: zero containers, volumes,
+network, image or temporary override remain for that project. The normal development project was
+not changed. The existing API integration suite already covered upload limits,
 per-user quota, ownership isolation, malformed input, stale-worker recovery/retry, stale deletion
 confirmation, active-job blockers and orphan reconciliation. CP6 closes the remaining end-to-end
 gaps by exercising the browser lifecycle and proving that a real API deletion is consumed by the
@@ -426,8 +428,9 @@ Observed local verification:
 | Isolated resource cleanup           | pending  | Exact project `mccarthy-stack-smoke-20261221-030706-ee79694b` is running pending the owner's exact-name confirmation.        |
 
 The regular `mccarthy-ai` development project was already stopped and was not changed. The `.env`
-file and pre-existing untracked `HANDOFF.md` were left untouched. CP6 remains uncommitted and
-unpushed; Phase 4 must not begin until the owner reviews and approves the Phase 3 exit evidence.
+file and pre-existing untracked `HANDOFF.md` were left untouched; `HANDOFF.md` remains untracked and
+was excluded from the commit. Phase 3 is complete following owner approval; Phase 4 may now be
+planned as the next phase, but implementation should begin at its own reviewed checkpoint.
 
 ## Phase 1 checkpoints
 
