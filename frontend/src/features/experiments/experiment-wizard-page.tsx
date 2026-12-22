@@ -31,22 +31,28 @@ import {
   type DatasetSummary,
   type DatasetVersion,
 } from "@/features/datasets/datasets-api"
+import { ExperimentColumnsStep } from "@/features/experiments/experiment-columns-step"
+import {
+  createDefaultFeatureConfigurations,
+  isNumericFeature,
+  validateFeatureConfigurations,
+  type FeatureConfigurationMap,
+} from "@/features/experiments/experiment-configuration"
 
 const DATASET_PAGE_SIZE = 25
-type WizardStep = 1 | 2 | 3
+type WizardStep = 1 | 2 | 3 | 4
 type TaskType = "classification" | "regression"
 
 const steps = [
   { number: 1, title: "Dataset", description: "Choose a ready version" },
   { number: 2, title: "Task & target", description: "Define the prediction" },
-  { number: 3, title: "Review", description: "Check your draft" },
+  {
+    number: 3,
+    title: "Features & cleaning",
+    description: "Select and prepare columns",
+  },
+  { number: 4, title: "Review", description: "Check your draft" },
 ] as const
-
-function isNumericColumn(type: string) {
-  return /^(?:u?int(?:8|16|32|64)?|integer|float(?:16|32|64)?|double|decimal|numeric|number|long|short)$/i.test(
-    type.trim()
-  )
-}
 
 function versionLabel(version: DatasetVersion) {
   const rows =
@@ -119,6 +125,9 @@ export function ExperimentWizardPage() {
   const [selectedVersionId, setSelectedVersionId] = useState("")
   const [taskType, setTaskType] = useState<TaskType | "">("")
   const [targetColumn, setTargetColumn] = useState("")
+  const [featureConfigurations, setFeatureConfigurations] =
+    useState<FeatureConfigurationMap>({})
+  const [removeDuplicates, setRemoveDuplicates] = useState(false)
 
   const datasetsQuery = useQuery({
     queryKey: ["datasets", "list", datasetOffset],
@@ -148,7 +157,7 @@ export function ExperimentWizardPage() {
     : []
   const targetColumns =
     taskType === "regression"
-      ? profileColumns.filter((column) => isNumericColumn(column.type))
+      ? profileColumns.filter((column) => isNumericFeature(column.type))
       : profileColumns
   const canContinueToTask = Boolean(
     selectedDatasetId &&
@@ -156,11 +165,19 @@ export function ExperimentWizardPage() {
     selectedVersion?.status === "ready" &&
     profileColumns.length > 0
   )
-  const canReview = Boolean(
+  const canChooseFeatures = Boolean(
     canContinueToTask &&
     taskType &&
     targetColumns.some((column) => column.name === targetColumn)
   )
+  const featureErrors = selectedVersion
+    ? validateFeatureConfigurations(
+        profileColumns,
+        targetColumn,
+        featureConfigurations
+      )
+    : ["Choose a ready dataset version first."]
+  const canReview = canChooseFeatures && featureErrors.length === 0
   const datasetName = datasetQuery.data?.name ?? selectedDatasetSummary?.name
   const currentPage = datasetsQuery.data
 
@@ -178,6 +195,16 @@ export function ExperimentWizardPage() {
     setSelectedVersionId(versionId)
     setTaskType("")
     setTargetColumn("")
+    const version = readyVersions.find((item) => item.id === versionId)
+    setFeatureConfigurations(
+      version
+        ? createDefaultFeatureConfigurations(
+            getProfileColumns(version),
+            version.row_count
+          )
+        : {}
+    )
+    setRemoveDuplicates(false)
   }
 
   function handleTaskChange(nextTask: TaskType) {
@@ -186,7 +213,8 @@ export function ExperimentWizardPage() {
       nextTask === "regression" &&
       targetColumn &&
       !profileColumns.some(
-        (column) => column.name === targetColumn && isNumericColumn(column.type)
+        (column) =>
+          column.name === targetColumn && isNumericFeature(column.type)
       )
     ) {
       setTargetColumn("")
@@ -196,7 +224,8 @@ export function ExperimentWizardPage() {
   function goToStep(nextStep: WizardStep) {
     if (nextStep === 1) setStep(1)
     if (nextStep === 2 && canContinueToTask) setStep(2)
-    if (nextStep === 3 && canReview) setStep(3)
+    if (nextStep === 3 && canChooseFeatures) setStep(3)
+    if (nextStep === 4 && canReview) setStep(4)
   }
 
   return (
@@ -228,7 +257,7 @@ export function ExperimentWizardPage() {
 
       <nav
         aria-label="Experiment setup steps"
-        className="grid gap-2 sm:grid-cols-3"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
       >
         {steps.map((item) => (
           <StepMarker
@@ -238,7 +267,8 @@ export function ExperimentWizardPage() {
             complete={step > item.number}
             disabled={
               (item.number === 2 && !canContinueToTask) ||
-              (item.number === 3 && !canReview)
+              (item.number === 3 && !canChooseFeatures) ||
+              (item.number === 4 && !canReview)
             }
             onClick={() => goToStep(item.number)}
           />
@@ -551,7 +581,7 @@ export function ExperimentWizardPage() {
               </Button>
               <Button
                 type="button"
-                disabled={!canReview}
+                disabled={!canChooseFeatures}
                 onClick={() => setStep(3)}
               >
                 Review setup <ArrowRight aria-hidden="true" />
@@ -562,6 +592,50 @@ export function ExperimentWizardPage() {
       )}
 
       {step === 3 && selectedVersion && taskType && targetColumn && (
+        <div className="space-y-4">
+          <ExperimentColumnsStep
+            columns={profileColumns}
+            rowCount={selectedVersion.row_count}
+            targetColumn={targetColumn}
+            configurations={featureConfigurations}
+            onChange={(column, patch) =>
+              setFeatureConfigurations((current) => ({
+                ...current,
+                [column]: { ...current[column], ...patch },
+              }))
+            }
+            removeDuplicates={removeDuplicates}
+            onRemoveDuplicatesChange={setRemoveDuplicates}
+          />
+          {featureErrors.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              <p className="font-medium">Resolve these settings to continue:</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {featureErrors.map((error) => (
+                  <li key={error}>{error}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t pt-4">
+            <Button type="button" variant="outline" onClick={() => setStep(2)}>
+              <ArrowLeft aria-hidden="true" /> Back
+            </Button>
+            <Button
+              type="button"
+              disabled={!canReview}
+              onClick={() => setStep(4)}
+            >
+              Review setup <ArrowRight aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 4 && selectedVersion && taskType && targetColumn && (
         <Card>
           <CardHeader>
             <div className="flex items-center gap-3">
@@ -604,6 +678,62 @@ export function ExperimentWizardPage() {
                 <dt className="text-xs text-muted-foreground">Target column</dt>
                 <dd className="text-sm font-medium">{targetColumn}</dd>
               </div>
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
+                <dt className="text-xs text-muted-foreground">Features</dt>
+                <dd className="text-sm font-medium">
+                  {
+                    profileColumns.filter(
+                      (column) =>
+                        column.name !== targetColumn &&
+                        featureConfigurations[column.name]?.included
+                    ).length
+                  }{" "}
+                  selected
+                </dd>
+              </div>
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
+                <dt className="text-xs text-muted-foreground">
+                  Duplicate rows
+                </dt>
+                <dd className="text-sm font-medium">
+                  {removeDuplicates ? "Remove before splitting" : "Keep"}
+                </dd>
+              </div>
+              {profileColumns
+                .filter(
+                  (column) =>
+                    column.name !== targetColumn &&
+                    featureConfigurations[column.name]?.included
+                )
+                .map((column) => {
+                  const configuration = featureConfigurations[column.name]
+                  return (
+                    <div
+                      key={column.name}
+                      className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4"
+                    >
+                      <dt className="text-xs text-muted-foreground">
+                        {column.name}
+                      </dt>
+                      <dd className="text-sm">
+                        {configuration.missingStrategy.replaceAll("_", " ")}
+                        {!isNumericFeature(column.type) && (
+                          <>
+                            {" · "}
+                            {configuration.encoding.replaceAll("_", " ")}
+                          </>
+                        )}
+                        {configuration.encoding === "ordinal" &&
+                          configuration.ordinalCategories.length > 0 && (
+                            <span className="block text-xs text-muted-foreground">
+                              Order:{" "}
+                              {configuration.ordinalCategories.join(" → ")}
+                            </span>
+                          )}
+                      </dd>
+                    </div>
+                  )
+                })}
             </dl>
 
             <div className="rounded-lg border border-dashed bg-muted/30 p-4">
@@ -611,9 +741,11 @@ export function ExperimentWizardPage() {
                 Your setup is ready for the next step.
               </p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                These selections are held in the wizard while you navigate. The
-                next checkpoint adds feature selection and data cleaning. This
-                review does not save an experiment or start a training job.
+                Feature selection and cleaning choices are held in this wizard
+                draft. Imputation will be fitted on training rows only; target
+                missing rows and configured drop-rows operations run before
+                splitting. This review does not save an experiment or start a
+                training job.
               </p>
             </div>
 
@@ -621,9 +753,9 @@ export function ExperimentWizardPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setStep(2)}
+                onClick={() => setStep(3)}
               >
-                <ArrowLeft aria-hidden="true" /> Edit task & target
+                <ArrowLeft aria-hidden="true" /> Edit features & cleaning
               </Button>
               <Button asChild variant="outline">
                 <Link to="/experiments">

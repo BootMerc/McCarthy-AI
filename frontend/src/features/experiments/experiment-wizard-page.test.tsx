@@ -161,13 +161,33 @@ describe("experiment wizard foundation", () => {
     ).toEqual(["", "revenue"])
     await user.selectOptions(targetSelect, "revenue")
     await user.click(screen.getByRole("button", { name: "Review setup" }))
+    expect(
+      screen.getByText("Select features and configure cleaning")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("checkbox", { name: "Use region as a feature" })
+    ).toBeChecked()
+    expect(
+      screen.queryByRole("checkbox", { name: "Use revenue as a feature" })
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("checkbox", { name: /^Remove duplicate rows/ })
+    )
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
 
     expect(screen.getByText("Review your experiment setup")).toBeInTheDocument()
     expect(screen.getByText("Retail outcomes")).toBeInTheDocument()
     expect(screen.getByText("Regression", { exact: true })).toBeInTheDocument()
     expect(screen.getByText("revenue", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("Remove before splitting")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Edit task & target" }))
+    await user.click(
+      screen.getByRole("button", { name: "Edit features & cleaning" })
+    )
+    expect(
+      screen.getByRole("checkbox", { name: /^Remove duplicate rows/ })
+    ).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByRole("radio", { name: /Regression/ })).toBeChecked()
     expect(screen.getByLabelText("Target column")).toHaveValue("revenue")
 
@@ -177,6 +197,50 @@ describe("experiment wizard foundation", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(screen.getByRole("radio", { name: /Regression/ })).toBeChecked()
     expect(screen.getByLabelText("Target column")).toHaveValue("revenue")
+  })
+
+  it("requires at least one feature and a complete ordinal category order", async () => {
+    const user = userEvent.setup()
+    server.use(mockDatasetList(), mockDatasetDetail())
+    renderExperimentRoute()
+    await user.selectOptions(await screen.findByLabelText("Dataset"), datasetId)
+    await user.selectOptions(
+      await screen.findByLabelText("Dataset version"),
+      versionId
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("radio", { name: /Classification/ }))
+    await user.selectOptions(screen.getByLabelText("Target column"), "revenue")
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use region as a feature" })
+    )
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use converted as a feature" })
+    )
+    expect(screen.getByRole("button", { name: "Review setup" })).toBeDisabled()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Select at least one feature column"
+    )
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use region as a feature" })
+    )
+    await user.selectOptions(
+      screen.getByLabelText("Encoding for region"),
+      "ordinal"
+    )
+    expect(screen.getByRole("button", { name: "Review setup" })).toBeDisabled()
+    const ordinalOrder = screen.getByLabelText(
+      "Ordinal category order for region"
+    )
+    await user.clear(ordinalOrder)
+    await user.paste("North\nSouth\nWest\nEast")
+    expect(ordinalOrder).toHaveValue("North\nSouth\nWest\nEast")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Review setup" })).toBeEnabled()
+    )
   })
 
   it("does not allow queued or processing versions to be selected", async () => {

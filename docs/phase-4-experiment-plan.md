@@ -1,7 +1,7 @@
 # Phase 4 — Exploration and experiment preparation
 
-**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 was committed and pushed as
-`8d18c5f`. P4-CP2 is implemented and locally verified; owner review is pending.
+**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 and P4-CP2 are committed and pushed
+as `8d18c5f` and `acde7b2`. P4-CP3 is implemented and locally verified; owner review is pending.
 
 **Governing decisions:** [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
 [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md),
@@ -23,8 +23,8 @@ package remains independent of FastAPI, SQLAlchemy, Celery, and Redis.
 | Checkpoint | Scope                                            | Exit gate                                                                                                                                                    | Status                                                 |
 | ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Committed and pushed (`8d18c5f`)                       |
-| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Implemented and locally verified; owner review pending |
-| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Planned                                                |
+| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Committed and pushed (`acde7b2`)                       |
+| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Implemented and locally verified; owner review pending |
 | P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Planned                                                |
 | P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Planned                                                |
 | P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                                |
@@ -161,10 +161,57 @@ exploration views`). Hosted CI status is not asserted here.
 | Generated OpenAPI type consistency | Passed; no API schema change                             |
 | Production Vite build              | Passed; Vite emitted a non-blocking large-chunk advisory |
 
-The implementation is local and awaits owner review. No P4-CP2 changes have been committed or
-pushed. Verification does not imply hosted CI success.
+P4-CP2 was owner-approved, committed and pushed as `acde7b2` (`feat(experiments): add experiment
+setup wizard`). Hosted CI status is not asserted here.
 
-## 6. Phase 4 exit criteria
+## 6. P4-CP3 — Column selection and data cleaning
+
+### Scope delivered locally
+
+- Added a fourth wizard step for feature selection and cleaning configuration, with state preserved
+  while navigating between the dataset, task/target, cleaning and review steps.
+- The target is excluded from the feature list and cannot be selected as an input feature. At least
+  one non-target feature is required before review.
+- Date/time, identifier-like names and likely free-text/high-cardinality string columns are
+  excluded by default and show the reason. These are conservative profile-based defaults, not a
+  claim that every flagged column is invalid; the owner can explicitly include a flagged column.
+- Numeric features support mean, median, constant imputation and dropping rows missing that feature.
+  Categorical features support most-frequent or constant imputation and the same drop-rows choice.
+  Numeric constant values are validated as finite numbers.
+- Categorical features support one-hot and ordinal encoding. Ordinal encoding requires an explicit
+  user-provided order, one category per line. The UI validates non-empty, unique and, when the
+  ingestion profile has an exact distinct count, complete category lists. It does not infer an
+  ordinal order from examples or bounded top values.
+- Exact duplicate-row removal is configurable. The target's missing rows are always removed and
+  reported during preparation, independent of feature imputation choices.
+- The review step summarizes included features and their missing-value and encoding choices.
+- No API, database, persistence, training or inference behavior was added. The configuration is
+  still a client-side wizard draft. Imputation remains explicitly defined to fit on training rows
+  only in the later preparation stage; duplicate removal and drop-rows remain dataset-level steps
+  before splitting.
+
+### Verification evidence
+
+| Check                              | Result                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| Feature configuration helper tests | 5 passed                                                               |
+| Experiment wizard tests            | 6 passed                                                               |
+| Full frontend unit suite           | 34 passed across 6 files                                               |
+| Python unit suite                  | 336 passed, 21 deselected                                              |
+| Ruff formatting and lint           | Passed                                                                 |
+| mypy                               | Passed; no issues in 31 source files                                   |
+| Frontend TypeScript and ESLint     | Passed                                                                 |
+| Prettier                           | Passed                                                                 |
+| Generated OpenAPI type consistency | Passed; no API schema change                                           |
+| Production Vite build              | Passed; non-blocking large-chunk advisory                              |
+| Playwright                         | 9 passed, 1 live-service test skipped by design outside isolated stack |
+| Docker Compose config              | Passed; no containers started                                          |
+| `git diff --check`                 | Passed                                                                 |
+
+All local verification commands exited successfully. Hosted CI is not asserted. The checkpoint
+remains uncommitted and awaits owner review.
+
+## 7. Phase 4 exit criteria
 
 Phase 4 is complete only when:
 
@@ -180,7 +227,7 @@ Phase 4 is complete only when:
 - The browser flow and real-service checks pass, documentation matches the implementation, and the
   owner reviews the evidence.
 
-## 7. Change control
+## 8. Change control
 
 This plan is constrained by the accepted ADRs. Changing preprocessing order, matrix compatibility,
 memory formulas, split semantics, or wizard scope requires an explicit decision and an updated ADR

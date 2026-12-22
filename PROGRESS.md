@@ -1,9 +1,9 @@
 # PROGRESS
 
 - Current phase: Phase 4, exploration and experiment preparation.
-- Current checkpoint: P4-CP2 (experiment wizard foundation) is implemented locally and technically
-  verified; owner review is pending. It has not been committed or pushed. The six-checkpoint Phase 4
-  plan is recorded in `docs/phase-4-experiment-plan.md`.
+- Current checkpoint: P4-CP3 (column selection and data cleaning) is implemented and locally
+  verified; owner review is pending. It has not been committed or pushed. The
+  six-checkpoint Phase 4 plan is recorded in `docs/phase-4-experiment-plan.md`.
 - P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
   (`feat(datasets): add dataset exploration views`).
 - P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
@@ -27,7 +27,19 @@
   TypeScript, ESLint, Prettier, generated OpenAPI type consistency, and the production Vite build
   passed. The Vite build reported a non-blocking large-chunk advisory. No backend files or API schema
   changed. Hosted CI and Playwright were not run for this checkpoint.
-- P4-CP2 owner review is pending. Do not commit or push this checkpoint until approval.
+- P4-CP2 was owner-approved and pushed to `main` as `acde7b2`
+  (`feat(experiments): add experiment setup wizard`).
+- P4-CP3 implementation: added a fourth wizard step for feature inclusion/exclusion, duplicate-row
+  removal, per-feature missing-value strategies, categorical encoding and explicit ordinal category
+  ordering. The target is always excluded from features, suspicious date/time, identifier-like and
+  likely free-text columns start excluded with reasons, and review summarizes the draft. The
+  configuration remains client-side only; no API, database, training or inference behavior changed.
+- P4-CP3 verification: five feature-configuration helper tests and six wizard tests passed; the
+  full frontend suite passed 34 tests. Python unit tests passed 336 with 21 deselected; Ruff,
+  mypy, frontend TypeScript/ESLint/Prettier, OpenAPI consistency, production build, Compose config,
+  and `git diff --check` passed. Playwright passed 9 tests with one live-service test skipped by
+  design outside the isolated stack. The Vite build retains its non-blocking large-chunk advisory.
+  Owner review is pending. Do not commit or push until approval.
 - Phase 3 remains complete: P3-CP1 through P3-CP6 are owner-approved, committed and pushed. CP5
   hosted CI follow-up `feb6bdd` passed all three jobs in run #16; CP6 local verification included
   336 Python unit tests, 21 real PostgreSQL/Redis/worker integration tests and one live Chromium
