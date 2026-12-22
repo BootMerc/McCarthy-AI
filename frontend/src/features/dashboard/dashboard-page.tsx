@@ -3,7 +3,9 @@ import {
   Database,
   FlaskConical,
   PackageCheck,
+  Plus,
 } from "lucide-react"
+import { Link } from "react-router"
 
 import {
   Card,
@@ -12,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 
 const workspaceAreas = [
   {
@@ -45,6 +48,11 @@ export function DashboardPage() {
               Build something intelligent.
             </h2>
           </div>
+          <Button asChild>
+            <Link to="/experiments/new">
+              <Plus aria-hidden="true" /> Create New Project
+            </Link>
+          </Button>
         </div>
       </section>
 
@@ -116,7 +124,7 @@ export function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle
-              title="The application foundation is in place. Dataset and model workflows will be added in their implementation phases."
+              title="Your experiment preparation is available now; saved runs and model results will appear as later workflows are completed."
               className="flex cursor-help items-center gap-2"
             >
               Your workspace is ready
@@ -130,8 +138,8 @@ export function DashboardPage() {
             <div className="rounded-lg border border-dashed bg-muted/30 p-4">
               <p className="text-sm font-medium">Nothing to show yet</p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Once dataset ingestion is implemented, your recent activity and
-                experiment summaries will appear here.
+                Your recent activity and saved experiment summaries will appear
+                here as you build your workspace.
               </p>
             </div>
           </CardContent>

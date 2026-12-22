@@ -1,7 +1,7 @@
 # Phase 4 — Exploration and experiment preparation
 
-**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 implementation and local verification
-are complete and awaiting owner review. No Phase 4 changes have been committed or pushed yet.
+**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 was committed and pushed as
+`8d18c5f`. P4-CP2 is implemented and locally verified; owner review is pending.
 
 **Governing decisions:** [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
 [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md),
@@ -20,14 +20,14 @@ package remains independent of FastAPI, SQLAlchemy, Celery, and Redis.
 
 ## 2. Checkpoint sequence
 
-| Checkpoint | Scope                                            | Exit gate                                                                                                                                                    | Status                                        |
-| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Implementation prepared; owner review pending |
-| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Planned                                       |
-| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Planned                                       |
-| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Planned                                       |
-| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Planned                                       |
-| P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                       |
+| Checkpoint | Scope                                            | Exit gate                                                                                                                                                    | Status                                                 |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Committed and pushed (`8d18c5f`)                       |
+| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Implemented and locally verified; owner review pending |
+| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Planned                                                |
+| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Planned                                                |
+| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Planned                                                |
+| P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                                |
 
 Checkpoints are implemented in order. Approval of the phase plan does not authorize later checkpoint
 implementation; each checkpoint stops for owner review before it is committed or pushed.
@@ -121,10 +121,50 @@ user-supplied category order.
 | Playwright                                        | 9 passed, 1 live-service test skipped by design outside the isolated stack |
 | `git diff --check`                                | Passed                                                                     |
 
-The implementation is local and awaits owner review. Verification does not imply owner approval,
-commit, push, or hosted CI success.
+P4-CP1 was owner-approved, committed and pushed as `8d18c5f` (`feat(datasets): add dataset
+exploration views`). Hosted CI status is not asserted here.
 
-## 5. Phase 4 exit criteria
+## 5. P4-CP2 — Experiment wizard foundation
+
+### Scope delivered locally
+
+- Replaced the Experiments placeholder with a landing page and a **Create New Project** entry point.
+- Added the same entry point to the workspace dashboard. Both open the guided experiment wizard;
+  no Projects table or grouping entity was introduced.
+- Added the authenticated `/experiments/new` route within the existing `RequireAuth` workspace
+  route tree.
+- The wizard lists only the signed-in owner's datasets through the existing `GET /datasets`
+  endpoint, supports server pagination, and fetches the selected dataset through the existing
+  owner-checked `GET /datasets/{dataset_id}` endpoint.
+- Only versions with status `ready` are selectable. Queued, processing, and failed versions are
+  excluded. A ready version must also have a usable stored column profile before the wizard can
+  advance.
+- Added classification and regression task selection. Classification can target any profiled
+  column; regression targets are restricted to numeric profile types. Changing to a task that
+  cannot use the previously selected target clears that target.
+- Added a review step showing the selected dataset, immutable version, task, and target.
+- Kept the wizard draft in component state so all choices survive forward/back navigation between
+  the three steps. Changing the dataset or version resets dependent task/target selections.
+- No write endpoint, database migration, Projects entity, experiment persistence, or training queue
+  was added. The review step explicitly states that it is not a save or training action.
+
+### Verification evidence
+
+| Check                              | Result                                                   |
+| ---------------------------------- | -------------------------------------------------------- |
+| Experiment wizard tests            | 5 passed                                                 |
+| Dashboard tests                    | 2 passed                                                 |
+| Full frontend unit suite           | 28 passed across 5 files                                 |
+| TypeScript                         | Passed                                                   |
+| ESLint                             | Passed                                                   |
+| Prettier                           | Passed                                                   |
+| Generated OpenAPI type consistency | Passed; no API schema change                             |
+| Production Vite build              | Passed; Vite emitted a non-blocking large-chunk advisory |
+
+The implementation is local and awaits owner review. No P4-CP2 changes have been committed or
+pushed. Verification does not imply hosted CI success.
+
+## 6. Phase 4 exit criteria
 
 Phase 4 is complete only when:
 
@@ -140,7 +180,7 @@ Phase 4 is complete only when:
 - The browser flow and real-service checks pass, documentation matches the implementation, and the
   owner reviews the evidence.
 
-## 6. Change control
+## 7. Change control
 
 This plan is constrained by the accepted ADRs. Changing preprocessing order, matrix compatibility,
 memory formulas, split semantics, or wizard scope requires an explicit decision and an updated ADR

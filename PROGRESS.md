@@ -1,9 +1,11 @@
 # PROGRESS
 
 - Current phase: Phase 4, exploration and experiment preparation.
-- Current checkpoint: P4-CP1 (dataset exploration) is implemented locally and technically verified;
-  owner review is pending. It has not been committed or pushed. The six-checkpoint Phase 4 plan is
-  recorded in `docs/phase-4-experiment-plan.md`.
+- Current checkpoint: P4-CP2 (experiment wizard foundation) is implemented locally and technically
+  verified; owner review is pending. It has not been committed or pushed. The six-checkpoint Phase 4
+  plan is recorded in `docs/phase-4-experiment-plan.md`.
+- P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
+  (`feat(datasets): add dataset exploration views`).
 - P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
   per-column missing-value rates, selectable bounded categorical-frequency bars, and numeric
   minimum/maximum summaries to the ready dataset-version detail view. The existing preview,
@@ -15,7 +17,17 @@
   type consistency and production Vite build passed. Playwright passed 9 tests with the live-service
   test skipped by design outside the isolated stack. `git diff --check` passed. Five new profile
   summary/empty-state tests and the existing dataset detail flow cover the explorer.
-- P4-CP1 owner review is pending. Do not commit or push this checkpoint until approval.
+- P4-CP2 implementation: replaced the Experiments placeholder with a landing page and connected
+  **Create New Project** from both the dashboard and Experiments page to the authenticated wizard.
+  The wizard selects an owner-scoped dataset and ready version, defines classification/regression
+  and a target column, and reviews the draft. Draft values survive step navigation; changing the
+  dataset/version clears dependent choices. It uses existing API endpoints and makes no write call,
+  database migration, Projects table, experiment save, or training-job request.
+- P4-CP2 verification: 28 frontend tests passed across five files, including five new wizard tests;
+  TypeScript, ESLint, Prettier, generated OpenAPI type consistency, and the production Vite build
+  passed. The Vite build reported a non-blocking large-chunk advisory. No backend files or API schema
+  changed. Hosted CI and Playwright were not run for this checkpoint.
+- P4-CP2 owner review is pending. Do not commit or push this checkpoint until approval.
 - Phase 3 remains complete: P3-CP1 through P3-CP6 are owner-approved, committed and pushed. CP5
   hosted CI follow-up `feb6bdd` passed all three jobs in run #16; CP6 local verification included
   336 Python unit tests, 21 real PostgreSQL/Redis/worker integration tests and one live Chromium

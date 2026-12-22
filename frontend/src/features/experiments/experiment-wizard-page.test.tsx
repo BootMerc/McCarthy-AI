@@ -1,0 +1,239 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { http, HttpResponse } from "msw"
+import { createMemoryRouter, RouterProvider } from "react-router"
+import { beforeEach, describe, expect, it } from "vitest"
+
+import { ExperimentWizardPage } from "@/features/experiments/experiment-wizard-page"
+import { ExperimentsPage } from "@/features/experiments/experiments-page"
+import { server } from "@/test/server"
+
+const API = "http://localhost/api"
+const datasetId = "5db3a29e-b02d-43eb-a637-2b441b85f971"
+const versionId = "9d0af460-ae93-49c2-8de8-94f3f74a3f23"
+const now = "2026-12-22T10:00:00Z"
+
+const dataset = {
+  id: datasetId,
+  name: "Retail outcomes",
+  created_at: now,
+  updated_at: now,
+  version_count: 2,
+  latest_version_number: 2,
+}
+
+const readyVersion = {
+  id: versionId,
+  version_number: 2,
+  original_filename: "retail.csv",
+  source_format: "csv" as const,
+  raw_size_bytes: 1024,
+  parquet_size_bytes: 2048,
+  status: "ready" as const,
+  row_count: 250,
+  column_count: 3,
+  profile: {
+    columns: [
+      {
+        name: "revenue",
+        type: "float",
+        null_count: 0,
+        distinct_count: 30,
+        distinct_count_lower_bound: 30,
+        examples: ["125.5", "240.0"],
+      },
+      {
+        name: "region",
+        type: "string",
+        null_count: 0,
+        distinct_count: 4,
+        distinct_count_lower_bound: 4,
+        examples: ["North", "South"],
+      },
+      {
+        name: "converted",
+        type: "boolean",
+        null_count: 0,
+        distinct_count: 2,
+        distinct_count_lower_bound: 2,
+        examples: ["true", "false"],
+      },
+    ],
+  },
+  error_code: null,
+  created_at: now,
+  completed_at: now,
+}
+
+const processingVersion = {
+  ...readyVersion,
+  id: "b7b4c8e4-fd72-4b91-ae2b-35ea2d8fdfc1",
+  version_number: 1,
+  status: "processing" as const,
+  profile: null,
+  row_count: null,
+  column_count: null,
+  parquet_size_bytes: null,
+  completed_at: null,
+}
+
+function renderExperimentRoute(initialPath = "/experiments/new") {
+  const router = createMemoryRouter(
+    [
+      { path: "/experiments", element: <ExperimentsPage /> },
+      { path: "/experiments/new", element: <ExperimentWizardPage /> },
+    ],
+    { initialEntries: [initialPath] }
+  )
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+}
+
+function mockDatasetList(items = [dataset]) {
+  return http.get(`${API}/datasets`, () =>
+    HttpResponse.json({
+      items,
+      total: items.length,
+      limit: 25,
+      offset: 0,
+    })
+  )
+}
+
+function mockDatasetDetail(versions = [readyVersion, processingVersion]) {
+  return http.get(`${API}/datasets/${datasetId}`, () =>
+    HttpResponse.json({
+      id: datasetId,
+      name: dataset.name,
+      created_at: now,
+      updated_at: now,
+      versions,
+    })
+  )
+}
+
+beforeEach(() => {
+  server.resetHandlers()
+})
+
+describe("experiment wizard foundation", () => {
+  it("keeps the dataset, version, task, and target when moving between steps", async () => {
+    const user = userEvent.setup()
+    server.use(mockDatasetList(), mockDatasetDetail())
+
+    renderExperimentRoute()
+
+    const datasetSelect = await screen.findByLabelText("Dataset")
+    await user.selectOptions(datasetSelect, datasetId)
+
+    const versionSelect = await screen.findByLabelText("Dataset version")
+    await waitFor(() => expect(versionSelect).toBeEnabled())
+    const versionOptions = within(versionSelect).getAllByRole("option")
+    expect(versionOptions.map((option) => option.textContent)).toEqual([
+      "Choose a ready version",
+      expect.stringContaining("Version 2"),
+    ])
+    await user.selectOptions(versionSelect, versionId)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+
+    expect(screen.getByText("Define your prediction task")).toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: /Classification/ }))
+    const targetSelect = screen.getByLabelText("Target column")
+    expect(
+      within(targetSelect)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value"))
+    ).toEqual(["", "revenue", "region", "converted"])
+    await user.selectOptions(targetSelect, "region")
+    await user.click(screen.getByRole("radio", { name: /Regression/ }))
+    expect(targetSelect).toHaveValue("")
+    expect(
+      within(targetSelect)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value"))
+    ).toEqual(["", "revenue"])
+    await user.selectOptions(targetSelect, "revenue")
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+
+    expect(screen.getByText("Review your experiment setup")).toBeInTheDocument()
+    expect(screen.getByText("Retail outcomes")).toBeInTheDocument()
+    expect(screen.getByText("Regression", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("revenue", { exact: true })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Edit task & target" }))
+    expect(screen.getByRole("radio", { name: /Regression/ })).toBeChecked()
+    expect(screen.getByLabelText("Target column")).toHaveValue("revenue")
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByLabelText("Dataset")).toHaveValue(datasetId)
+    expect(screen.getByLabelText("Dataset version")).toHaveValue(versionId)
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    expect(screen.getByRole("radio", { name: /Regression/ })).toBeChecked()
+    expect(screen.getByLabelText("Target column")).toHaveValue("revenue")
+  })
+
+  it("does not allow queued or processing versions to be selected", async () => {
+    const user = userEvent.setup()
+    server.use(mockDatasetList(), mockDatasetDetail([processingVersion]))
+
+    renderExperimentRoute()
+    await user.selectOptions(await screen.findByLabelText("Dataset"), datasetId)
+
+    expect(
+      await screen.findByText(/no ready versions yet/i)
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+  })
+
+  it("shows an upload path when the authenticated user has no datasets", async () => {
+    server.use(mockDatasetList([]))
+
+    renderExperimentRoute()
+
+    expect(await screen.findByText("No datasets available")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Open datasets" })).toHaveAttribute(
+      "href",
+      "/datasets"
+    )
+  })
+
+  it("opens the wizard from the Experiments landing page", async () => {
+    const user = userEvent.setup()
+    server.use(mockDatasetList())
+
+    renderExperimentRoute("/experiments")
+    await user.click(screen.getByRole("link", { name: "Create New Project" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Create New Project" })
+    ).toBeInTheDocument()
+  })
+
+  it("does not proceed when the selected dataset cannot be accessed", async () => {
+    const user = userEvent.setup()
+    server.use(
+      mockDatasetList(),
+      http.get(`${API}/datasets/${datasetId}`, () =>
+        HttpResponse.json(
+          { error: { code: "not_found", message: "Dataset not found." } },
+          { status: 404 }
+        )
+      )
+    )
+
+    renderExperimentRoute()
+    await user.selectOptions(await screen.findByLabelText("Dataset"), datasetId)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Dataset not found."
+    )
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+  })
+})

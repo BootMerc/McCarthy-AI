@@ -13,6 +13,8 @@ import {
 } from "@/features/auth/auth-session"
 import { RegisterPage } from "@/features/auth/register-page"
 import { SettingsPage } from "@/features/auth/settings-page"
+import { ExperimentWizardPage } from "@/features/experiments/experiment-wizard-page"
+import { ExperimentsPage } from "@/features/experiments/experiments-page"
 import { SectionPage } from "@/features/shared/section-page"
 
 function RouteErrorPage() {
@@ -62,14 +64,10 @@ const router = createBrowserRouter([
           { index: true, element: <DashboardPage /> },
           { path: "datasets", element: <DatasetLibraryPage /> },
           { path: "datasets/:datasetId", element: <DatasetDetailPage /> },
+          { path: "experiments/new", element: <ExperimentWizardPage /> },
           {
             path: "experiments",
-            element: (
-              <SectionPage
-                title="Experiments"
-                description="Configure preprocessing, choose an algorithm, and train models."
-              />
-            ),
+            element: <ExperimentsPage />,
           },
           {
             path: "models",

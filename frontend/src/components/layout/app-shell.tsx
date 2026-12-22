@@ -39,7 +39,7 @@ const primaryNavigation = [
     label: "Experiments",
     to: "/experiments",
     icon: Workflow,
-    description: "Configure preprocessing, train algorithms and compare runs.",
+    description: "Prepare datasets and define experiment targets.",
   },
   {
     label: "Models",
@@ -86,7 +86,9 @@ export function AppShell() {
     )?.label ??
     (location.pathname.startsWith("/datasets/")
       ? "Dataset details"
-      : "Workspace")
+      : location.pathname.startsWith("/experiments/")
+        ? "New experiment"
+        : "Workspace")
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isSidebarCollapsed))
