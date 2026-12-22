@@ -89,6 +89,21 @@ memory limits and clear rejection of incompatible algorithm options. See
 [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) and
 [ADR-0007](adr/0007-scope-readings.md).
 
+The owner-approved checkpoint sequence and detailed data contract are recorded in the
+[Phase 4 experiment plan](phase-4-experiment-plan.md). P4-CP1 (dataset exploration) has been
+implemented and locally verified; it is awaiting owner review and has not been committed or pushed.
+P4-CP2 through P4-CP6 remain planned and will be started only after their preceding checkpoint is
+reviewed.
+
+| Checkpoint | Scope                                            | Current state                                          |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------ |
+| P4-CP1     | Dataset exploration and profiling visualizations | Implemented and locally verified; owner review pending |
+| P4-CP2     | Experiment wizard foundation                     | Planned                                                |
+| P4-CP3     | Column selection and data cleaning               | Planned                                                |
+| P4-CP4     | Splits, compatibility, and leakage               | Planned                                                |
+| P4-CP5     | Preprocessing preview and memory estimation      | Planned                                                |
+| P4-CP6     | Integration and Phase 4 exit                     | Planned                                                |
+
 ## Phase 5 — Training, monitoring and safe artifacts
 
 Implement the scikit-learn algorithm catalog (with optional XGBoost), asynchronous training,

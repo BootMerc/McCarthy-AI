@@ -1,19 +1,26 @@
 # PROGRESS
 
-- Current phase: Phase 3, dataset ingestion and lifecycle.
-- Current checkpoint: P3-CP6 (integration and Phase 3 exit gate) is owner-approved, committed and
-  pushed as `ee4efe4`. Local verification passed; hosted Actions run #17 is queued. P3-CP1 through
-  P3-CP5 are also owner-approved and pushed.
-- CP5 hosted CI follow-up: run #15 exposed that the backend quality job did not create `.env` before
-  pytest. CI-only fix `feb6bdd` creates it from `.env.example`; GitHub Actions run #16 passed all
-  three jobs. The local-only file contains no production secrets and does not start services.
-- CP6 verification: 336 Python unit tests, 21 real PostgreSQL/Redis/worker integration tests and
-  one live Chromium dataset-lifecycle test passed. Ruff, mypy, lockfile, Compose configuration,
-  OpenAPI drift, TypeScript, ESLint, 18 Vitest tests, production build and whitespace checks passed;
-  the regular Playwright suite passed 9 tests with its live test skipped by design.
-- The CP6 isolated project `mccarthy-stack-smoke-20261221-030706-ee79694b` was removed after the
-  owner supplied its exact name. Verified zero remaining containers, volumes, network, tagged image
-  and temporary override. The normal development stack and its volumes are untouched.
+- Current phase: Phase 4, exploration and experiment preparation.
+- Current checkpoint: P4-CP1 (dataset exploration) is implemented locally and technically verified;
+  owner review is pending. It has not been committed or pushed. The six-checkpoint Phase 4 plan is
+  recorded in `docs/phase-4-experiment-plan.md`.
+- P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
+  per-column missing-value rates, selectable bounded categorical-frequency bars, and numeric
+  minimum/maximum summaries to the ready dataset-version detail view. The existing preview,
+  column-detail table, version selection, upload/version and confirmed-deletion flows remain.
+  This is frontend-only; no API endpoint, database migration, generated schema, or dependency was
+  added. Numeric range cards are explicitly ranges, not histograms; categorical counts are labelled
+  as bounded ingestion-time values.
+- P4-CP1 verification: full frontend suite 23 passed; TypeScript, ESLint, Prettier, generated OpenAPI
+  type consistency and production Vite build passed. Playwright passed 9 tests with the live-service
+  test skipped by design outside the isolated stack. `git diff --check` passed. Five new profile
+  summary/empty-state tests and the existing dataset detail flow cover the explorer.
+- P4-CP1 owner review is pending. Do not commit or push this checkpoint until approval.
+- Phase 3 remains complete: P3-CP1 through P3-CP6 are owner-approved, committed and pushed. CP5
+  hosted CI follow-up `feb6bdd` passed all three jobs in run #16; CP6 local verification included
+  336 Python unit tests, 21 real PostgreSQL/Redis/worker integration tests and one live Chromium
+  dataset-lifecycle test. The isolated CP6 resources were removed and verified; the normal
+  development stack and its volumes were untouched.
 - P3-CP4 (dataset library and detail UI) was owner-approved and pushed as `8d2a3cb`
   (`feat(datasets): add dataset library UI and previews`).
 - P3-CP3 (ingestion engine and worker) was owner-approved on 2026-12-21 and pushed as `a6961f2`.

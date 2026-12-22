@@ -202,13 +202,14 @@ This script requires Docker Compose 2.24.4 or newer and a configured `.env`. It 
 
 ## Project documentation
 
-| Document                                            | Description                                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [Development roadmap](docs/development_roadmap.md)  | Phase-level goals and acceptance direction                                      |
-| [Architecture](docs/architecture.md)                | Runtime topology, package boundaries, and data flow                             |
-| [Security](docs/security.md)                        | Implemented controls, known boundaries, and production-readiness considerations |
-| [Architecture decision records](docs/adr/README.md) | Accepted design decisions and their implementation phases                       |
-| [Progress record](PROGRESS.md)                      | Checkpoint status, verification evidence, and implementation history            |
+| Document                                                   | Description                                                                     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [Development roadmap](docs/development_roadmap.md)         | Phase-level goals and acceptance direction                                      |
+| [Phase 4 experiment plan](docs/phase-4-experiment-plan.md) | Experiment-preparation checkpoints and data contracts                           |
+| [Architecture](docs/architecture.md)                       | Runtime topology, package boundaries, and data flow                             |
+| [Security](docs/security.md)                               | Implemented controls, known boundaries, and production-readiness considerations |
+| [Architecture decision records](docs/adr/README.md)        | Accepted design decisions and their implementation phases                       |
+| [Progress record](PROGRESS.md)                             | Checkpoint status, verification evidence, and implementation history            |
 
 ## Security and project maturity
 

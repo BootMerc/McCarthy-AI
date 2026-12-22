@@ -71,6 +71,45 @@ const readyVersion = {
   completed_at: now,
 }
 
+const explorationVersion = {
+  ...readyVersion,
+  row_count: 10,
+  column_count: 3,
+  profile: {
+    ...readyVersion.profile,
+    columns: [
+      {
+        ...readyVersion.profile.columns[0],
+        top_values: [
+          { value: "001234", count: 6 },
+          { value: "000777", count: 4 },
+        ],
+      },
+      {
+        ...readyVersion.profile.columns[1],
+        type: "float",
+        null_count: 2,
+        distinct_count: 8,
+        distinct_count_lower_bound: 8,
+        minimum: 10,
+        maximum: 50,
+      },
+      {
+        name: "region",
+        type: "string",
+        null_count: 1,
+        distinct_count: 3,
+        distinct_count_lower_bound: 3,
+        examples: ["North", "South"],
+        top_values: [
+          { value: "North", count: 5 },
+          { value: "South", count: 3 },
+        ],
+      },
+    ],
+  },
+}
+
 const deletionImpact = {
   dataset: { id: datasetId, name: summary.name },
   versions: [
@@ -237,7 +276,7 @@ describe("dataset details", () => {
           name: summary.name,
           created_at: now,
           updated_at: now,
-          versions: [readyVersion],
+          versions: [explorationVersion],
         })
       ),
       http.get(
@@ -245,10 +284,10 @@ describe("dataset details", () => {
         () =>
           HttpResponse.json({
             version_id: versionId,
-            columns: ["customer_id", "amount"],
+            columns: ["customer_id", "amount", "region"],
             rows: [
-              { customer_id: "001234", amount: 10 },
-              { customer_id: "000777", amount: 20 },
+              { customer_id: "001234", amount: 10, region: "North" },
+              { customer_id: "000777", amount: 20, region: "South" },
             ],
             total_rows: 2,
             returned_rows: 2,
@@ -261,9 +300,22 @@ describe("dataset details", () => {
     renderDatasetRoute(`/datasets/${datasetId}`)
 
     expect(await screen.findByText("Data preview")).toBeInTheDocument()
-    expect(screen.getByText("001234")).toBeInTheDocument()
-    expect(screen.getByText("Column profile")).toBeInTheDocument()
-    expect(screen.getByText("customer_id")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Explore your data" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Missing cells")).toBeInTheDocument()
+    expect(screen.getByText("10% of profiled cells")).toBeInTheDocument()
+    expect(screen.getByText("Column composition")).toBeInTheDocument()
+    expect(screen.getByText("Frequent categorical values")).toBeInTheDocument()
+    expect(screen.getByText("Numeric ranges")).toBeInTheDocument()
+    const categorySelect = screen.getByRole("combobox", {
+      name: "Choose categorical column",
+    })
+    await userEvent.setup().selectOptions(categorySelect, "region")
+    expect(screen.getAllByText("North").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("001234").length).toBeGreaterThan(0)
+    expect(screen.getByText("Column details")).toBeInTheDocument()
+    expect(screen.getAllByText("customer_id").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Ready")).toHaveLength(2)
   })
 

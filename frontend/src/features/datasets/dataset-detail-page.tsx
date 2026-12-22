@@ -37,6 +37,7 @@ import {
   renameDataset,
   uploadDatasetVersion,
 } from "@/features/datasets/datasets-api"
+import { DatasetExplorer } from "@/features/datasets/dataset-explorer"
 import type { DatasetVersion } from "@/features/datasets/datasets-api"
 
 function VersionStatus({ status }: { status: DatasetVersion["status"] }) {
@@ -581,6 +582,15 @@ export function DatasetDetailPage() {
               </Card>
 
               {selectedVersion.status === "ready" && (
+                <DatasetExplorer
+                  key={selectedVersion.id}
+                  rowCount={selectedVersion.row_count}
+                  columnCount={selectedVersion.column_count}
+                  columns={profileColumns}
+                />
+              )}
+
+              {selectedVersion.status === "ready" && (
                 <Card>
                   <CardHeader>
                     <CardTitle>Data preview</CardTitle>
@@ -668,10 +678,10 @@ export function DatasetDetailPage() {
               {selectedVersion.status === "ready" && (
                 <Card>
                   <CardHeader>
-                    <CardTitle>Column profile</CardTitle>
+                    <CardTitle>Column details</CardTitle>
                     <CardDescription>
-                      Ingestion-time type inference, null counts, distinct
-                      counts, and representative values.
+                      Field-level type inference, null counts, distinct counts,
+                      and representative values.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>

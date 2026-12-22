@@ -1,0 +1,147 @@
+# Phase 4 — Exploration and experiment preparation
+
+**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 implementation and local verification
+are complete and awaiting owner review. No Phase 4 changes have been committed or pushed yet.
+
+**Governing decisions:** [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
+[ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md),
+and [ADR-0011](adr/0011-development-and-verification-protocol.md).
+
+## 1. Goal and boundary
+
+Phase 4 turns an ingested dataset into a reviewed, reproducible experiment configuration. A user can
+explore the dataset, choose a target and features, configure supported cleaning and split options,
+inspect leakage and compatibility warnings, and preview the transformed training data with a memory
+estimate.
+
+Phase 4 prepares experiments; it does not run model training, save model artifacts, register models,
+or expose inference deployments. Those capabilities belong to later phases. The machine-learning
+package remains independent of FastAPI, SQLAlchemy, Celery, and Redis.
+
+## 2. Checkpoint sequence
+
+| Checkpoint | Scope                                            | Exit gate                                                                                                                                                    | Status                                        |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Implementation prepared; owner review pending |
+| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Planned                                       |
+| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Planned                                       |
+| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Planned                                       |
+| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Planned                                       |
+| P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                       |
+
+Checkpoints are implemented in order. Approval of the phase plan does not authorize later checkpoint
+implementation; each checkpoint stops for owner review before it is committed or pushed.
+
+## 3. Accepted product and data contracts
+
+### Experiment entry point
+
+- **Create New Project** starts the guided experiment wizard.
+- There is no separate `Projects` table or grouping layer in this MVP ([ADR-0007](adr/0007-scope-readings.md)).
+- The wizard must use a dataset version owned by the authenticated user and in the `ready` state.
+- Experiment preparation is not model training. The wizard must not queue a training job in Phase 4.
+
+### Data preparation order
+
+The tested preprocessing contract follows this order ([ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md)):
+
+1. Apply dataset-level operations: duplicate removal, configured drop-rows, and removal/reporting of
+   rows whose target is missing.
+2. Create the train/test split; optionally create a separate validation split.
+3. Fit the preprocessing transformer on training data only.
+4. Transform training, validation, and test data with that same fitted transformer.
+5. Show the prepared-data preview and its memory estimate. Estimator fitting is Phase 5.
+
+Duplicate removal and drop-rows are dataset-level operations and are not replayed at inference. If
+drop-rows is selected, inference rejects missing required values with `422` rather than imputing.
+Rows with a missing target are always removed and reported. Ordinal encoding requires a
+user-supplied category order.
+
+### Splits, leakage, and compatibility
+
+- Classification is stratified only when every target class has at least two members; otherwise the
+  wizard must explain why stratification is unavailable rather than silently changing the split.
+- Validation is optional and reported separately from training/test performance. It is used only for
+  early stopping where a later training algorithm supports it ([ADR-0007](adr/0007-scope-readings.md)).
+- Datetime, free-text, and ID-like columns are excluded by default with a visible warning.
+- ID-like, near-perfect single-predictor, and target-identical leakage warnings are calculated from
+  the training split only.
+- Algorithm-option compatibility is data in a catalog, not scattered per-algorithm conditionals.
+  Incompatible settings must be rejected before a run can be queued.
+
+### Matrix format and memory limits
+
+`matrix_format` is `auto` by default and also accepts `dense` or `sparse`:
+
+- Dense is valid when its estimate fits the configured budget.
+- Sparse is valid only when every selected option accepts sparse input and at least one selected
+  preprocessing step produces sparse output. Otherwise the request names the incompatible option
+  and available alternatives.
+- Auto selects dense when it fits; otherwise it selects sparse when compatible and within budget.
+  If neither fits, the response shows both estimates and the configured budget.
+- Categorical cardinality and generated-feature limits come from effective settings, not frontend
+  constants. The current defaults are 100 categories per feature and 5,000 generated features.
+- Memory estimates use training-split cardinalities and the accepted safety factor. They are
+  conservative admission checks, not a claim that runtime memory use is exactly predictable.
+- Errors are stable `422` responses with remedies, including `too_many_categories`,
+  `too_many_features`, and `memory_estimate_exceeded` ([ADR-0009](adr/0009-resource-limits-and-global-protection.md)).
+
+## 4. P4-CP1 — Dataset exploration
+
+### Scope delivered locally
+
+- Added a dedicated explorer section to the ready dataset-version detail view.
+- Added summary metrics for row count, column count, missing cells and numeric columns.
+- Added a column-type composition visualization for numeric, categorical, date/time, and other
+  inferred fields.
+- Added missing-value rates and counts for the six most affected columns. Bar lengths represent the
+  actual percentage of rows, not a per-dataset relative scale.
+- Added a selectable frequent-value chart for text columns. The UI explicitly states that these
+  frequencies come from the bounded values recorded at ingestion and are not a complete distribution
+  for high-cardinality columns.
+- Added numeric minimum/maximum summaries. The interface explicitly identifies these as observed
+  ranges, not histograms; the current ingestion contract does not store numeric histograms.
+- Preserved the bounded row preview, version selector, column-detail table, upload/version flows,
+  and confirmed-deletion flow.
+- Used existing profile metadata only: no API endpoint, database migration, dependency, or new
+  ingestion pass was added.
+
+### Verification evidence
+
+| Check                                             | Result                                                                     |
+| ------------------------------------------------- | -------------------------------------------------------------------------- |
+| Dataset exploration summary and empty-state tests | 5 passed                                                                   |
+| Dataset detail and library tests                  | 8 passed                                                                   |
+| Full frontend unit suite                          | 23 passed                                                                  |
+| TypeScript                                        | Passed                                                                     |
+| ESLint                                            | Passed                                                                     |
+| Prettier                                          | Passed                                                                     |
+| Generated OpenAPI type consistency                | Passed; no API schema change                                               |
+| Production Vite build                             | Passed                                                                     |
+| Playwright                                        | 9 passed, 1 live-service test skipped by design outside the isolated stack |
+| `git diff --check`                                | Passed                                                                     |
+
+The implementation is local and awaits owner review. Verification does not imply owner approval,
+commit, push, or hosted CI success.
+
+## 5. Phase 4 exit criteria
+
+Phase 4 is complete only when:
+
+- The experiment wizard only admits owned, ready dataset versions and validates task/target choices.
+- Column selection and cleaning actions have deterministic, tested semantics.
+- Missing target rows are removed and counted; split stratification preconditions are explicit.
+- Leakage checks use training data only.
+- Preprocessing is fit on training data only and applied unchanged to validation/test data.
+- Unseen categories, missing values, ordinal orders, categorical cardinality, generated-feature
+  counts, dense/sparse selection, and all incompatible algorithm options have positive and negative
+  tests.
+- Memory estimates and resource-limit failures happen before expensive materialization or queueing.
+- The browser flow and real-service checks pass, documentation matches the implementation, and the
+  owner reviews the evidence.
+
+## 6. Change control
+
+This plan is constrained by the accepted ADRs. Changing preprocessing order, matrix compatibility,
+memory formulas, split semantics, or wizard scope requires an explicit decision and an updated ADR
+before implementation. Training execution and artifact serialization remain outside Phase 4.
