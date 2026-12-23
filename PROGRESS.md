@@ -1,9 +1,9 @@
 # PROGRESS
 
 - Current phase: Phase 4, exploration and experiment preparation.
-- Current checkpoint: P4-CP4 (splits, compatibility, and leakage) is implemented and locally
-  verified; owner review is pending. It has not been committed or pushed. The six-checkpoint
-  Phase 4 plan is recorded in `docs/phase-4-experiment-plan.md`.
+- Current checkpoint: P4-CP6, integration and Phase 4 exit. CP1 through CP5 are committed and
+  pushed. CP6 is implemented and locally verified; final owner review remains before Phase 4 is
+  declared complete. See `docs/phase-4-experiment-plan.md` for the six-checkpoint plan and evidence.
 - P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
   (`feat(datasets): add dataset exploration views`).
 - P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
@@ -55,7 +55,7 @@
   generated OpenAPI type consistency, production Vite build and `git diff --check` passed. The Vite
   build retains its non-blocking large-chunk advisory. No backend files or API schema changed; Python
   tests, Playwright, Docker Compose and hosted CI were not run for this frontend-only checkpoint.
-  Owner review is pending. Do not commit or push until approval.
+  CP4 was subsequently owner-approved and pushed in four commits ending at `96079bb`.
 - Phase 3 remains complete: P3-CP1 through P3-CP6 are owner-approved, committed and pushed. CP5
   hosted CI follow-up `feb6bdd` passed all three jobs in run #16; CP6 local verification included
   336 Python unit tests, 21 real PostgreSQL/Redis/worker integration tests and one live Chromium
@@ -1189,12 +1189,13 @@ Expected
   `docs/adr/README.md`), the 2 untracked `__init__.py` files, nothing staged and no stray file.
 - `git diff --stat` lists only those modified files.
 
-## Phase 4 — P4-CP5 status (2026-12-23)
+## Phase 4 — P4-CP5 and P4-CP6 status (2026-12-23)
 
 P4-CP4 was approved and pushed in four commits, ending at `96079bb` on `origin/main`.
 The local and remote `main` branches were fetched and verified equal before P4-CP5 began.
 
-P4-CP5 is implemented locally and awaiting owner review. It adds a framework-independent
+P4-CP5 was owner-approved and pushed in four commits: `ca09dc1`, `5111ffc`, `ccdbd30`, and
+`ef555a0`. It adds a framework-independent
 preprocessing preview in `ml_engine`, an authenticated owner-scoped Parquet preview endpoint,
 and the wizard's sixth step for transformed-data inspection and memory estimation. Imputers and
 encoders fit on training rows only and are reused for validation/test. The preview does not save
@@ -1207,9 +1208,27 @@ against the API container's 80% memory headroom before conversion to pandas. Ran
 validated against scikit-learn's supported range, including the additional seed used by a
 validation split.
 
-Verification on 2026-12-23: the full Python suite passed (360 passed, 21 deselected), Ruff and
+CP5 verification on 2026-12-23: the full Python suite passed (360 passed, 21 deselected), Ruff and
 mypy passed (32 source files), frontend TypeScript/ESLint/OpenAPI/Prettier checks passed, all 46
 frontend tests passed, and the production build passed. Vite emitted its non-blocking bundle
-size advisory. Playwright, Docker Compose runtime checks and hosted CI have not been run for
-P4-CP5. No CP5 files are staged, committed or pushed. The pre-existing untracked `HANDOFF.md`
-has been left untouched.
+size advisory. Playwright, Docker Compose runtime checks and hosted CI were not run for CP5 and
+were addressed by the CP6 integration gate.
+
+P4-CP6 implementation adds `backend/tests/integration/test_experiment_preview_api.py`, an isolated
+PostgreSQL/Redis-backed API test that writes and reads a real immutable Parquet snapshot. It verifies
+successful preview preparation and cleaning counts, authenticated owner isolation, anonymous
+rejection, non-ready version rejection, invalid target/task rejection, `Cache-Control: no-store`,
+and that no experiment or training state is persisted. The `@live` Chromium flow now uploads a
+60-row CSV, waits for the real ingestion worker, explores the ready dataset, and completes all six
+wizard steps through the live preprocessing-preview endpoint. It checks the returned split/fit
+metadata, bounded training preview, and no-store response.
+
+CP6 verification on 2026-12-23: the full default Python suite passed (360 passed, 22 deselected);
+Ruff, mypy (32 source files), frontend TypeScript, ESLint, Prettier, OpenAPI consistency, all 46
+frontend unit tests and the production build passed. The ordinary Playwright suite passed 9 tests.
+The isolated live stack passed all 22 PostgreSQL/Redis/worker integration tests and the live Chromium
+workflow (1 passed in 17.4 seconds). Alembic migration and API readiness passed. The exact temporary
+Compose project, containers, network, volumes and runtime image were removed successfully. Hosted
+GitHub Actions were not run. The existing non-blocking Vite bundle-size advisory remains. CP6 is
+implemented and locally verified, pending owner review; Phase 4 is not declared complete until the
+owner accepts the evidence. The pre-existing untracked `HANDOFF.md` has been left untouched.

@@ -1,8 +1,8 @@
 # Phase 4 — Exploration and experiment preparation
 
-**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 through P4-CP4 are committed and
-pushed; P4-CP4 is at `96079bb`. P4-CP5 is implemented and locally verified; owner review is
-pending.
+**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 through P4-CP5 are committed and
+pushed to `main`; CP5 ends at `ef555a0`. P4-CP6 is implemented and locally verified; final owner
+review remains before Phase 4 is declared complete.
 
 **Governing decisions:** [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
 [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md),
@@ -21,14 +21,14 @@ package remains independent of FastAPI, SQLAlchemy, Celery, and Redis.
 
 ## 2. Checkpoint sequence
 
-| Checkpoint | Scope                                            | Exit gate                                                                                                                                                    | Status                                                 |
-| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Committed and pushed (`8d18c5f`)                       |
-| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Committed and pushed (`acde7b2`)                       |
-| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Committed and pushed (`89aba48`)                       |
-| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Committed and pushed (`96079bb`)                       |
-| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Implemented and locally verified; owner review pending |
-| P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                                |
+| Checkpoint | Scope                                            | Exit gate                                                                                                                                                    | Status                                              |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Committed and pushed (`8d18c5f`)                    |
+| P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Committed and pushed (`acde7b2`)                    |
+| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Committed and pushed (`89aba48`)                    |
+| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Committed and pushed (`96079bb`)                    |
+| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Committed and pushed (`ef555a0`)                    |
+| P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Implemented; locally verified; owner review pending |
 
 Checkpoints are implemented in order. Approval of the phase plan does not authorize later checkpoint
 implementation; each checkpoint stops for owner review before it is committed or pushed.
@@ -297,21 +297,56 @@ pushed as `0f97a3d`, `27e9936`, `1363939` and `96079bb`.
 
 ### Verification evidence
 
-| Check | Result |
-| --- | --- |
-| Full Python suite | 360 passed, 21 deselected |
-| Ruff | All checks passed |
-| Mypy | No issues found in 32 source files |
-| Frontend typecheck and ESLint | Passed |
-| OpenAPI type consistency | Generated types match FastAPI schema |
-| Prettier | All frontend files passed |
-| Frontend tests | 46 passed across 7 files |
-| Production frontend build | Passed; Vite emitted a non-blocking chunk-size advisory |
+| Check                         | Result                                                  |
+| ----------------------------- | ------------------------------------------------------- |
+| Full Python suite             | 360 passed, 21 deselected                               |
+| Ruff                          | All checks passed                                       |
+| Mypy                          | No issues found in 32 source files                      |
+| Frontend typecheck and ESLint | Passed                                                  |
+| OpenAPI type consistency      | Generated types match FastAPI schema                    |
+| Prettier                      | All frontend files passed                               |
+| Frontend tests                | 46 passed across 7 files                                |
+| Production frontend build     | Passed; Vite emitted a non-blocking chunk-size advisory |
 
-Playwright, Docker Compose runtime checks and hosted CI have not been run for this checkpoint.
-The checkpoint is implemented and locally verified, but remains uncommitted pending owner review.
+P4-CP5 was owner-approved and pushed in four commits ending at `ef555a0`. Playwright, Docker Compose
+runtime checks and hosted CI were not run for CP5; those integration checks are part of CP6.
 
-## 9. Phase 4 exit criteria
+## 9. P4-CP6 — Integration and Phase 4 exit
+
+### Scope delivered
+
+- Added a live Chromium workflow that uses a real ingested Parquet snapshot and takes an authenticated
+  owner through dataset selection, task/target, features/cleaning, splits/checks, review, and the
+  preprocessing preview endpoint.
+- Added PostgreSQL/Redis-backed API integration coverage for successful preparation, cleaning counts,
+  owner isolation, unauthenticated access, non-ready versions, invalid target/task combinations,
+  no-store response headers, and the absence of persisted experiment state.
+- Ran the full unit/quality checks and isolated stack smoke test. It built and started only its
+  uniquely named disposable Compose project. The normal development stack was not started or
+  modified; the disposable containers, network, volumes and runtime image were removed afterward.
+- Reconciled this plan and `PROGRESS.md` with observed local verification output. Hosted CI is not
+  claimed because no run for the CP6 candidate was observed.
+
+### Verification evidence
+
+| Check                                                | Result                                                                     |
+| ---------------------------------------------------- | -------------------------------------------------------------------------- |
+| Live experiment-preparation browser flow             | Passed; 1 Chromium test, 17.4 seconds                                      |
+| Real PostgreSQL/Redis experiment-preview integration | Passed; 22 tests                                                           |
+| Full Python unit suite                               | Passed; 360 passed, 22 deselected                                          |
+| Ruff and mypy                                        | Passed; mypy 32 source files                                               |
+| Frontend checks and unit suite                       | Passed; TypeScript, ESLint, Prettier, OpenAPI consistency, 46 Vitest tests |
+| Production frontend build                            | Passed; non-blocking Vite chunk-size advisory                              |
+| Ordinary Playwright suite                            | Passed; 9 tests                                                            |
+| Docker Compose configuration and isolated cleanup    | Passed; migration, readiness and exact-name resource cleanup               |
+| `git diff --check`                                   | Passed                                                                     |
+| Hosted GitHub Actions                                | Not run                                                                    |
+
+CP6 is implemented and locally verified. Phase 4 remains pending owner review of this evidence.
+The isolated smoke run used project `mccarthy-stack-smoke-20261223-071949-9bd4dbf2`. No commit or
+push is made as part of the checkpoint work.
+
+## 10. Phase 4 exit criteria
 
 Phase 4 is complete only when:
 
@@ -327,7 +362,7 @@ Phase 4 is complete only when:
 - The browser flow and real-service checks pass, documentation matches the implementation, and the
   owner reviews the evidence.
 
-## 10. Change control
+## 11. Change control
 
 This plan is constrained by the accepted ADRs. Changing preprocessing order, matrix compatibility,
 memory formulas, split semantics, or wizard scope requires an explicit decision and an updated ADR
