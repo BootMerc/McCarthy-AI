@@ -1188,3 +1188,28 @@ Expected
 - `git status` shows 11 modified tracked files (the 10 of the previous round plus
   `docs/adr/README.md`), the 2 untracked `__init__.py` files, nothing staged and no stray file.
 - `git diff --stat` lists only those modified files.
+
+## Phase 4 — P4-CP5 status (2026-12-23)
+
+P4-CP4 was approved and pushed in four commits, ending at `96079bb` on `origin/main`.
+The local and remote `main` branches were fetched and verified equal before P4-CP5 began.
+
+P4-CP5 is implemented locally and awaiting owner review. It adds a framework-independent
+preprocessing preview in `ml_engine`, an authenticated owner-scoped Parquet preview endpoint,
+and the wizard's sixth step for transformed-data inspection and memory estimation. Imputers and
+encoders fit on training rows only and are reused for validation/test. The preview does not save
+an experiment, fit a model estimator, or enqueue training.
+
+Preprocessing components are fitted one feature at a time; the API never materializes the full
+transformed training matrix just to produce the sample. The displayed training sample is bounded,
+and held-out partitions are transformed in 256-row batches. The source projection is guarded
+against the API container's 80% memory headroom before conversion to pandas. Random seeds are
+validated against scikit-learn's supported range, including the additional seed used by a
+validation split.
+
+Verification on 2026-12-23: the full Python suite passed (360 passed, 21 deselected), Ruff and
+mypy passed (32 source files), frontend TypeScript/ESLint/OpenAPI/Prettier checks passed, all 46
+frontend tests passed, and the production build passed. Vite emitted its non-blocking bundle
+size advisory. Playwright, Docker Compose runtime checks and hosted CI have not been run for
+P4-CP5. No CP5 files are staged, committed or pushed. The pre-existing untracked `HANDOFF.md`
+has been left untouched.

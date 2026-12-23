@@ -1,8 +1,8 @@
 # Phase 4 — Exploration and experiment preparation
 
-**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1, P4-CP2 and P4-CP3 are committed and
-pushed as `8d18c5f`, `acde7b2` and `89aba48`. P4-CP4 is implemented and locally verified; owner
-review is pending.
+**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 through P4-CP4 are committed and
+pushed; P4-CP4 is at `96079bb`. P4-CP5 is implemented and locally verified; owner review is
+pending.
 
 **Governing decisions:** [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
 [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md),
@@ -26,8 +26,8 @@ package remains independent of FastAPI, SQLAlchemy, Celery, and Redis.
 | P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Committed and pushed (`8d18c5f`)                       |
 | P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Committed and pushed (`acde7b2`)                       |
 | P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Committed and pushed (`89aba48`)                       |
-| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Implemented and locally verified; owner review pending |
-| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Planned                                                |
+| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Committed and pushed (`96079bb`)                       |
+| P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Implemented and locally verified; owner review pending |
 | P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                                |
 
 Checkpoints are implemented in order. Approval of the phase plan does not authorize later checkpoint
@@ -209,8 +209,8 @@ setup wizard`). Hosted CI status is not asserted here.
 | Docker Compose config              | Passed; no containers started                                          |
 | `git diff --check`                 | Passed                                                                 |
 
-All local verification commands exited successfully. Hosted CI is not asserted. The checkpoint
-remains uncommitted and awaits owner review.
+All local verification commands exited successfully. P4-CP3 was committed and pushed as
+`89aba48`; hosted CI status is not asserted.
 
 ## 7. P4-CP4 — Splits, compatibility, and leakage
 
@@ -255,10 +255,63 @@ remains uncommitted and awaits owner review.
 | `git diff --check`                   | Passed                                    |
 
 All listed local verification commands exited successfully. Python tests, Playwright, Docker
-Compose and hosted CI were not run for this frontend-only checkpoint. The checkpoint remains
-uncommitted and awaits owner review.
+Compose and hosted CI were not run for this frontend-only checkpoint. P4-CP4 was committed and
+pushed as `0f97a3d`, `27e9936`, `1363939` and `96079bb`.
 
-## 8. Phase 4 exit criteria
+## 8. P4-CP5 — Preprocessing preview and memory estimation
+
+### Scope delivered locally
+
+- Added `mccarthy_ml.experiment_preview`, a framework-independent preparation path. It validates
+  the draft, applies selected-column duplicate removal, removes missing-target rows, applies
+  configured drop-rows operations, creates deterministic train/validation/test partitions, and
+  builds a transformed feature matrix without fitting a model estimator.
+- Fits imputers and encoders on training rows only. The same fitted transformer is applied to
+  validation and test rows. One-hot encoders ignore categories first seen in held-out data and
+  report those counts; ordinal encoding uses only the explicit user order and rejects incomplete
+  orders, including the all-missing-training fallback case.
+- Adds train-only leakage checks for identifier-like columns, target-identical columns, near-
+  perfect categorical/numeric classification predictors, and near-perfect numeric regression
+  predictors. These are warnings for review, not automatic feature removal.
+- Fits each feature pipeline independently so learning imputation statistics and encoder
+  categories does not materialize a full transformed training matrix. The training sample is
+  bounded; validation and test transformations are exercised in 256-row batches and discarded.
+- Validates the random seed against scikit-learn's supported range, accounting for the second
+  deterministic seed used when a validation partition is enabled.
+- Enforces effective category and generated-feature limits before transformed matrices are
+  materialized. Dense and CSR estimates follow ADR-0009 using training rows, selected feature
+  widths, and the configured memory safety factor. `auto` prefers dense when it fits, otherwise
+  sparse when a one-hot representation is available and the sparse estimate fits. Requests that
+  exceed the training budget return stable `422` errors with remedies.
+- Adds an owner-scoped `POST /datasets/{dataset_id}/versions/{version_id}/experiment-preview`
+  endpoint. It accepts only a ready version owned by the authenticated user, reads only selected
+  source columns from the immutable Parquet snapshot, rejects an oversized projected source
+  frame using Parquet metadata and the API container's 80% memory headroom, and sends
+  `Cache-Control: no-store`.
+- Adds the sixth wizard step with matrix-format selection, cleaning and split counts, transformed
+  width, memory estimates, unseen-category and leakage warnings, and a bounded training preview.
+  The result remains ephemeral: no experiment is saved, no estimator is fitted, and no training
+  job is queued.
+- Declares SciPy as a direct ML-engine dependency because the CSR output path imports it directly.
+  Generated OpenAPI types include the new request and response contracts.
+
+### Verification evidence
+
+| Check | Result |
+| --- | --- |
+| Full Python suite | 360 passed, 21 deselected |
+| Ruff | All checks passed |
+| Mypy | No issues found in 32 source files |
+| Frontend typecheck and ESLint | Passed |
+| OpenAPI type consistency | Generated types match FastAPI schema |
+| Prettier | All frontend files passed |
+| Frontend tests | 46 passed across 7 files |
+| Production frontend build | Passed; Vite emitted a non-blocking chunk-size advisory |
+
+Playwright, Docker Compose runtime checks and hosted CI have not been run for this checkpoint.
+The checkpoint is implemented and locally verified, but remains uncommitted pending owner review.
+
+## 9. Phase 4 exit criteria
 
 Phase 4 is complete only when:
 
@@ -274,7 +327,7 @@ Phase 4 is complete only when:
 - The browser flow and real-service checks pass, documentation matches the implementation, and the
   owner reviews the evidence.
 
-## 9. Change control
+## 10. Change control
 
 This plan is constrained by the accepted ADRs. Changing preprocessing order, matrix compatibility,
 memory formulas, split semantics, or wizard scope requires an explicit decision and an updated ADR
