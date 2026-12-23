@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
 
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
 from fastapi import (
     APIRouter,
     Depends,
@@ -27,7 +29,7 @@ from starlette.datastructures import UploadFile
 from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
-from mccarthy_api.core.settings import Settings
+from mccarthy_api.core.settings import Settings, parse_memory_mb
 from mccarthy_api.datasets.deletion_tokens import (
     impact_fingerprint,
     issue_impact_token,
@@ -45,7 +47,16 @@ from mccarthy_api.datasets.storage import (
     UnsupportedFileType,
     UploadTooLarge,
     remove_storage_key,
+    resolve_storage_path,
     store_upload,
+)
+from mccarthy_ml.experiment_preview import (
+    ExperimentPreviewConfig,
+    ExperimentPreviewError,
+    FeaturePreparation,
+    PreviewLimits,
+    SplitPreparation,
+    build_experiment_preview,
 )
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
@@ -91,6 +102,74 @@ class DatasetPreviewResponse(BaseModel):
     returned_rows: int
     truncated: bool
     columns_truncated: bool
+
+
+class ExperimentFeatureConfigurationRequest(BaseModel):
+    """One selected input feature and its missing-value/encoding policy."""
+
+    column: str = Field(min_length=1, max_length=255)
+    missing_strategy: Literal["mean", "median", "most_frequent", "constant", "drop_rows"]
+    fill_value: str = Field(default="0", max_length=255)
+    encoding: Literal["one_hot", "ordinal"] = "one_hot"
+    ordinal_categories: list[str] = Field(default_factory=list, max_length=100)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExperimentPreviewRequest(BaseModel):
+    """Unpersisted experiment draft sent to the preparation preview."""
+
+    task_type: Literal["classification", "regression"]
+    target_column: str = Field(min_length=1, max_length=255)
+    features: list[ExperimentFeatureConfigurationRequest] = Field(min_length=1, max_length=1_000)
+    remove_duplicates: bool = False
+    train_percent: float = Field(default=70, ge=0, le=100)
+    validation_percent: float = Field(default=0, ge=0, le=100)
+    test_percent: float = Field(default=30, ge=0, le=100)
+    random_seed: int = Field(default=42, ge=0, le=4_294_967_295)
+    stratify: bool = True
+    matrix_format: Literal["auto", "dense", "sparse"] = "auto"
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExperimentUnseenCategoryResponse(BaseModel):
+    """A category seen in a held-out partition but absent from training."""
+
+    column: str
+    partition: Literal["validation", "test"]
+    count: int
+
+
+class ExperimentLeakageWarningResponse(BaseModel):
+    """One training-only leakage or data-quality warning."""
+
+    code: str
+    column: str
+    message: str
+
+
+class ExperimentPreviewResponse(BaseModel):
+    """Bounded prepared-data preview and the effective resource estimates."""
+
+    dataset_rows: int
+    duplicate_rows_removed: int
+    target_rows_removed: int
+    drop_rows_removed: int
+    usable_rows: int
+    split_rows: dict[str, int]
+    matrix_format: Literal["dense", "sparse"]
+    matrix_shape: dict[str, list[int] | None]
+    generated_feature_count: int
+    training_category_counts: dict[str, int]
+    unseen_categories: list[ExperimentUnseenCategoryResponse]
+    memory_estimate: dict[str, int | float]
+    feature_names: list[str]
+    training_preview: list[list[str | int | float | bool | None]]
+    leakage_warnings: list[ExperimentLeakageWarningResponse]
+    split: dict[str, object]
+    training_only_fit: bool
+    estimator_fitted: bool
 
 
 class DatasetSummaryResponse(BaseModel):
@@ -661,6 +740,205 @@ def preview_dataset_version(
         truncated=(version.row_count or 0) > len(rows),
         columns_truncated=(version.column_count or 0) > len(columns),
     )
+
+
+@router.post(
+    "/{dataset_id}/versions/{version_id}/experiment-preview",
+    response_model=ExperimentPreviewResponse,
+    responses={
+        409: {"description": "The selected dataset version is not ready."},
+        422: {"description": "The experiment draft violates preprocessing or resource limits."},
+    },
+)
+def preview_dataset_experiment(
+    dataset_id: UUID,
+    version_id: UUID,
+    payload: ExperimentPreviewRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> ExperimentPreviewResponse:
+    """Build an owner-scoped, non-persistent preview for one ready dataset version."""
+    version = db.scalar(
+        select(DatasetVersion)
+        .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
+        .where(
+            Dataset.id == dataset_id,
+            Dataset.owner_id == user.id,
+            DatasetVersion.id == version_id,
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404)
+    if version.status != "ready" or version.parquet_storage_key is None:
+        raise _raise_error(
+            409,
+            "dataset_not_ready",
+            "This dataset version must finish processing before an experiment preview can be built.",
+        )
+    if version.row_count is None or version.column_count is None or version.profile is None:
+        raise _raise_error(
+            409,
+            "dataset_profile_unavailable",
+            "This dataset version does not have the profile required for experiment preparation.",
+        )
+
+    profile_columns = version.profile.get("columns")
+    if not isinstance(profile_columns, list):
+        raise _raise_error(
+            409,
+            "dataset_profile_unavailable",
+            "This dataset version does not have a usable column profile.",
+        )
+    profile_by_name = {
+        str(column.get("name")): column
+        for column in profile_columns
+        if isinstance(column, dict) and isinstance(column.get("name"), str)
+    }
+    requested_names = [payload.target_column, *(feature.column for feature in payload.features)]
+    if len(requested_names) != len(set(requested_names)):
+        raise _raise_error(
+            422,
+            "invalid_features",
+            "Select each input column once and do not include the target as an input feature.",
+        )
+    if any(name not in profile_by_name for name in requested_names):
+        raise _raise_error(
+            422,
+            "invalid_features",
+            "The target or one of the selected features is not present in this dataset version.",
+        )
+
+    def is_numeric_profile_type(value: object) -> bool:
+        return isinstance(value, str) and value.lower() in {
+            "integer",
+            "float",
+            "int",
+            "number",
+            "numeric",
+            "double",
+        }
+
+    target_profile = profile_by_name[payload.target_column]
+    if payload.task_type == "regression" and not is_numeric_profile_type(
+        target_profile.get("type")
+    ):
+        raise _raise_error(
+            422, "invalid_target_type", "Regression requires a numeric target column."
+        )
+
+    feature_preparations: list[FeaturePreparation] = []
+    for feature in payload.features:
+        profile = profile_by_name[feature.column]
+        column_type = profile.get("type")
+        if column_type in {"date", "datetime"}:
+            raise _raise_error(
+                422,
+                "unsupported_feature_type",
+                f"Date/time feature {feature.column} cannot be transformed yet. Exclude it from this experiment.",
+            )
+        if not isinstance(column_type, str):
+            raise _raise_error(
+                422,
+                "unsupported_feature_type",
+                f"The data type for feature {feature.column} is unavailable.",
+            )
+        feature_preparations.append(
+            FeaturePreparation(
+                name=feature.column,
+                kind="numeric" if is_numeric_profile_type(column_type) else "categorical",
+                missing_strategy=feature.missing_strategy,
+                fill_value=feature.fill_value,
+                encoding=feature.encoding,
+                ordinal_categories=tuple(feature.ordinal_categories),
+            )
+        )
+
+    settings = _settings(request)
+    if (
+        version.row_count > settings.max_dataset_rows
+        or len(requested_names) > settings.max_dataset_columns
+    ):
+        raise _raise_error(
+            422,
+            "dataset_limit_exceeded",
+            "The dataset exceeds the configured row or column limit for experiment preparation.",
+        )
+
+    try:
+        parquet_path = resolve_storage_path(settings, version.parquet_storage_key)
+        if not parquet_path.is_file():
+            raise StorageUnavailable("The processed dataset snapshot is unavailable.")
+        parquet = pq.ParquetFile(parquet_path)
+        available_columns = set(parquet.schema_arrow.names)
+        if not set(requested_names).issubset(available_columns):
+            raise StorageUnavailable("The processed dataset snapshot does not match its profile.")
+        column_indexes = {name: index for index, name in enumerate(parquet.schema_arrow.names)}
+        projected_uncompressed_bytes = sum(
+            parquet.metadata.row_group(row_group_index)
+            .column(column_indexes[column_name])
+            .total_uncompressed_size
+            for row_group_index in range(parquet.metadata.num_row_groups)
+            for column_name in requested_names
+        )
+        source_frame_estimate = int(projected_uncompressed_bytes * settings.memory_safety_factor)
+        # Reuse ADR-0009's 80% container headroom rather than consuming the full API limit.
+        api_preview_budget = int(parse_memory_mb(settings.api_mem_limit) * 1024 * 1024 * 0.8)
+        if source_frame_estimate > api_preview_budget:
+            raise _raise_error(
+                422,
+                "preview_input_memory_exceeded",
+                "The selected source columns are too large to prepare safely in the API memory budget.",
+            )
+        # Read only the target and explicitly selected input columns. The source snapshot
+        # remains immutable; this preview never writes or persists a transformed dataset.
+        table = pq.read_table(parquet_path, columns=requested_names)
+        frame = table.to_pandas()
+        del table
+    except StorageUnavailable as exc:
+        raise _raise_error(
+            503,
+            "preview_unavailable",
+            "The processed dataset is temporarily unavailable for experiment preparation.",
+        ) from exc
+    except (OSError, pa.ArrowException) as exc:
+        raise _raise_error(
+            503,
+            "preview_unavailable",
+            "The processed dataset could not be read for experiment preparation.",
+        ) from exc
+
+    config = ExperimentPreviewConfig(
+        task_type=payload.task_type,
+        target_column=payload.target_column,
+        features=tuple(feature_preparations),
+        split=SplitPreparation(
+            train_percent=payload.train_percent,
+            validation_percent=payload.validation_percent,
+            test_percent=payload.test_percent,
+            random_seed=payload.random_seed,
+            stratify=payload.stratify,
+        ),
+        remove_duplicates=payload.remove_duplicates,
+        matrix_format=payload.matrix_format,
+        limits=PreviewLimits(
+            max_categories_per_feature=settings.max_categories_per_feature,
+            max_generated_features=settings.max_generated_features,
+            memory_budget_mb=settings.train_memory_budget_mb,
+            memory_safety_factor=settings.memory_safety_factor,
+        ),
+    )
+    try:
+        result = build_experiment_preview(frame, config)
+    except ExperimentPreviewError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": exc.code, "message": exc.message, "remedies": exc.remedies},
+        ) from exc
+
+    response.headers["Cache-Control"] = "no-store"
+    return ExperimentPreviewResponse.model_validate(result)
 
 
 @router.get(

@@ -93,6 +93,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
         detail: dict[str, object] = exc.detail if isinstance(exc.detail, dict) else {}
         detail_code = detail.get("code")
         detail_message = detail.get("message")
+        detail_remedies = detail.get("remedies")
         if isinstance(detail_code, str) and isinstance(detail_message, str):
             code = detail_code
             message = detail_message
@@ -101,11 +102,16 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
                 exc.status_code,
                 ("http_error", "The request could not be completed."),
             )
+        remedies = (
+            [item for item in detail_remedies if isinstance(item, str)]
+            if isinstance(detail_remedies, list)
+            else ["Check the request and try again."]
+        )
         result = error_response(
             status_code=exc.status_code,
             code=code,
             message=message,
-            remedies=["Check the request and try again."],
+            remedies=remedies,
             request_id=request_id,
         )
         if exc.headers:
