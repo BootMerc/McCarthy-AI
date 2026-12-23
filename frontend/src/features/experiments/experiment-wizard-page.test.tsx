@@ -372,4 +372,118 @@ describe("experiment wizard foundation", () => {
     )
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
   })
+
+  it("builds a training-only preprocessing preview from the experiment draft", async () => {
+    const user = userEvent.setup()
+    let requestPayload: Record<string, unknown> | undefined
+    server.use(
+      mockDatasetList(),
+      mockDatasetDetail(),
+      http.post(
+        `${API}/datasets/${datasetId}/versions/${versionId}/experiment-preview`,
+        async ({ request }) => {
+          requestPayload = (await request.json()) as Record<string, unknown>
+          return HttpResponse.json({
+            dataset_rows: 250,
+            duplicate_rows_removed: 0,
+            target_rows_removed: 0,
+            drop_rows_removed: 0,
+            usable_rows: 250,
+            split_rows: { train: 175, validation: 0, test: 75 },
+            matrix_format: "dense",
+            matrix_shape: {
+              train: [175, 5],
+              validation: null,
+              test: [75, 5],
+            },
+            generated_feature_count: 5,
+            training_category_counts: { region: 4 },
+            unseen_categories: [],
+            memory_estimate: {
+              dense_bytes: 21000,
+              sparse_bytes: 12600,
+              selected_bytes: 21000,
+              budget_bytes: 2684354560,
+              safety_factor: 3,
+            },
+            feature_names: [
+              "revenue__revenue",
+              "region__region_north",
+              "region__region_south",
+              "region__region_east",
+              "region__region_west",
+            ],
+            training_preview: [[125.5, 1, 0, 0, 0]],
+            leakage_warnings: [],
+            split: {
+              train_percent: 70,
+              validation_percent: 0,
+              test_percent: 30,
+              random_seed: 42,
+              stratified: true,
+            },
+            training_only_fit: true,
+            estimator_fitted: false,
+          })
+        }
+      )
+    )
+
+    renderExperimentRoute()
+    await user.selectOptions(await screen.findByLabelText("Dataset"), datasetId)
+    await user.selectOptions(
+      await screen.findByLabelText("Dataset version"),
+      versionId
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("radio", { name: /Classification/ }))
+    await user.selectOptions(
+      screen.getByLabelText("Target column"),
+      "converted"
+    )
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(
+      screen.getByRole("button", { name: "Build preprocessing preview" })
+    )
+    expect(screen.getByLabelText("Matrix format")).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Build preprocessing preview" })
+    )
+
+    await waitFor(() => expect(requestPayload).toBeDefined())
+
+    expect(
+      await screen.findByText("Prepared training preview")
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("20.51 KiB")).toHaveLength(2)
+    expect(
+      screen.getByText(/No estimator was fitted, no experiment was saved/)
+    ).toBeInTheDocument()
+    await waitFor(() => expect(requestPayload).toBeDefined())
+    expect(requestPayload).toMatchObject({
+      task_type: "classification",
+      target_column: "converted",
+      remove_duplicates: false,
+      train_percent: 70,
+      validation_percent: 0,
+      test_percent: 30,
+      random_seed: 42,
+      stratify: true,
+      matrix_format: "auto",
+      features: [
+        {
+          column: "revenue",
+          missing_strategy: "mean",
+          encoding: "one_hot",
+        },
+        {
+          column: "region",
+          missing_strategy: "most_frequent",
+          encoding: "one_hot",
+        },
+      ],
+    })
+  })
 })

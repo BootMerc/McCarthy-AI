@@ -88,8 +88,9 @@ export function ExperimentColumnsStep({
               Remove duplicate rows
             </span>
             <span className="block text-xs leading-5 text-muted-foreground">
-              Exact duplicate rows are removed from the dataset before the
-              train/test split. This operation is not repeated at inference.
+              Exact duplicates across the selected features and target are
+              removed before splitting. This operation is not repeated at
+              inference.
             </span>
           </span>
         </label>
@@ -278,7 +279,8 @@ export function ExperimentColumnsStep({
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           Imputation statistics will be learned from training rows only in a
           later preparation step. “Drop rows” and duplicate removal are
-          dataset-level operations performed before splitting.
+          dataset-level operations performed before splitting. Duplicate
+          detection uses the selected features and target.
         </div>
       </CardContent>
     </Card>

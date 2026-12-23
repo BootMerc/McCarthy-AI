@@ -113,6 +113,36 @@ describe("experiment split configuration", () => {
     ])
   })
 
+  it("keeps random seeds within the range supported by the selected split", () => {
+    const eligible = {
+      status: "available",
+      reason: "All classes have enough rows.",
+    } as const
+
+    expect(
+      validateSplitConfiguration(
+        { ...DEFAULT_SPLIT_CONFIGURATION, randomSeed: 4_294_967_296 },
+        "classification",
+        eligible
+      )
+    ).toContain("Random seed cannot exceed 4,294,967,295.")
+
+    expect(
+      validateSplitConfiguration(
+        {
+          ...DEFAULT_SPLIT_CONFIGURATION,
+          validationPercent: 10,
+          testPercent: 20,
+          randomSeed: 4_294_967_295,
+        },
+        "classification",
+        eligible
+      )
+    ).toContain(
+      "Random seed cannot exceed 4,294,967,294 when validation is enabled."
+    )
+  })
+
   it("rejects stratification for regression and unavailable classification targets", () => {
     expect(
       validateSplitConfiguration(DEFAULT_SPLIT_CONFIGURATION, "regression", {

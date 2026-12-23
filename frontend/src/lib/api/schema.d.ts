@@ -256,6 +256,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/versions/{version_id}/experiment-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Dataset Experiment
+         * @description Build an owner-scoped, non-persistent preview for one ready dataset version.
+         */
+        post: operations["preview_dataset_experiment_datasets__dataset_id__versions__version_id__experiment_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/deletion-impact": {
         parameters: {
             query?: never;
@@ -569,6 +589,165 @@ export interface components {
             created_at: string;
             /** Completed At */
             completed_at: string | null;
+        };
+        /**
+         * ExperimentFeatureConfigurationRequest
+         * @description One selected input feature and its missing-value/encoding policy.
+         */
+        ExperimentFeatureConfigurationRequest: {
+            /** Column */
+            column: string;
+            /**
+             * Missing Strategy
+             * @enum {string}
+             */
+            missing_strategy: "mean" | "median" | "most_frequent" | "constant" | "drop_rows";
+            /**
+             * Fill Value
+             * @default 0
+             */
+            fill_value: string;
+            /**
+             * Encoding
+             * @default one_hot
+             * @enum {string}
+             */
+            encoding: "one_hot" | "ordinal";
+            /** Ordinal Categories */
+            ordinal_categories?: string[];
+        };
+        /**
+         * ExperimentLeakageWarningResponse
+         * @description One training-only leakage or data-quality warning.
+         */
+        ExperimentLeakageWarningResponse: {
+            /** Code */
+            code: string;
+            /** Column */
+            column: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * ExperimentPreviewRequest
+         * @description Unpersisted experiment draft sent to the preparation preview.
+         */
+        ExperimentPreviewRequest: {
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Target Column */
+            target_column: string;
+            /** Features */
+            features: components["schemas"]["ExperimentFeatureConfigurationRequest"][];
+            /**
+             * Remove Duplicates
+             * @default false
+             */
+            remove_duplicates: boolean;
+            /**
+             * Train Percent
+             * @default 70
+             */
+            train_percent: number;
+            /**
+             * Validation Percent
+             * @default 0
+             */
+            validation_percent: number;
+            /**
+             * Test Percent
+             * @default 30
+             */
+            test_percent: number;
+            /**
+             * Random Seed
+             * @default 42
+             */
+            random_seed: number;
+            /**
+             * Stratify
+             * @default true
+             */
+            stratify: boolean;
+            /**
+             * Matrix Format
+             * @default auto
+             * @enum {string}
+             */
+            matrix_format: "auto" | "dense" | "sparse";
+        };
+        /**
+         * ExperimentPreviewResponse
+         * @description Bounded prepared-data preview and the effective resource estimates.
+         */
+        ExperimentPreviewResponse: {
+            /** Dataset Rows */
+            dataset_rows: number;
+            /** Duplicate Rows Removed */
+            duplicate_rows_removed: number;
+            /** Target Rows Removed */
+            target_rows_removed: number;
+            /** Drop Rows Removed */
+            drop_rows_removed: number;
+            /** Usable Rows */
+            usable_rows: number;
+            /** Split Rows */
+            split_rows: {
+                [key: string]: number;
+            };
+            /**
+             * Matrix Format
+             * @enum {string}
+             */
+            matrix_format: "dense" | "sparse";
+            /** Matrix Shape */
+            matrix_shape: {
+                [key: string]: number[] | null;
+            };
+            /** Generated Feature Count */
+            generated_feature_count: number;
+            /** Training Category Counts */
+            training_category_counts: {
+                [key: string]: number;
+            };
+            /** Unseen Categories */
+            unseen_categories: components["schemas"]["ExperimentUnseenCategoryResponse"][];
+            /** Memory Estimate */
+            memory_estimate: {
+                [key: string]: number;
+            };
+            /** Feature Names */
+            feature_names: string[];
+            /** Training Preview */
+            training_preview: (string | number | boolean | null)[][];
+            /** Leakage Warnings */
+            leakage_warnings: components["schemas"]["ExperimentLeakageWarningResponse"][];
+            /** Split */
+            split: {
+                [key: string]: unknown;
+            };
+            /** Training Only Fit */
+            training_only_fit: boolean;
+            /** Estimator Fitted */
+            estimator_fitted: boolean;
+        };
+        /**
+         * ExperimentUnseenCategoryResponse
+         * @description A category seen in a held-out partition but absent from training.
+         */
+        ExperimentUnseenCategoryResponse: {
+            /** Column */
+            column: string;
+            /**
+             * Partition
+             * @enum {string}
+             */
+            partition: "validation" | "test";
+            /** Count */
+            count: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1116,6 +1295,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    preview_dataset_experiment_datasets__dataset_id__versions__version_id__experiment_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperimentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentPreviewResponse"];
+                };
+            };
+            /** @description The selected dataset version is not ready. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The experiment draft violates preprocessing or resource limits. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

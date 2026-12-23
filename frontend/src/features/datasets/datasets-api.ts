@@ -15,6 +15,10 @@ export type DatasetLimits = components["schemas"]["DatasetLimitsResponse"]
 export type DatasetUploadResponse =
   components["schemas"]["DatasetUploadResponse"]
 export type DatasetPreview = components["schemas"]["DatasetPreviewResponse"]
+export type ExperimentPreview =
+  components["schemas"]["ExperimentPreviewResponse"]
+export type ExperimentPreviewRequest =
+  components["schemas"]["ExperimentPreviewRequest"]
 export type DatasetDeletionImpact =
   components["schemas"]["DatasetDeletionImpactResponse"]
 export type DatasetDeletionResponse =
@@ -105,6 +109,21 @@ export async function getDatasetPreview(
         path: { dataset_id: datasetId, version_id: versionId },
         query: { limit },
       },
+    }
+  )
+  return unwrap(result.data, result.response)
+}
+
+export async function createExperimentPreview(
+  datasetId: string,
+  versionId: string,
+  payload: ExperimentPreviewRequest
+): Promise<ExperimentPreview> {
+  const result = await apiClient.POST(
+    "/datasets/{dataset_id}/versions/{version_id}/experiment-preview",
+    {
+      params: { path: { dataset_id: datasetId, version_id: versionId } },
+      body: payload,
     }
   )
   return unwrap(result.data, result.response)
@@ -280,6 +299,20 @@ export function datasetErrorMessage(error: unknown): string {
         "Dataset processing is still active. Wait for it to finish before deleting.",
       cascade_confirmation_required:
         "Review the deletion impact and confirm the cascade before deleting.",
+      too_many_categories:
+        "A selected categorical feature exceeds the configured category limit. Exclude it or reduce its cardinality.",
+      too_many_features:
+        "The selected preprocessing options generate too many features. Reduce the selected columns or encoding width.",
+      memory_estimate_exceeded:
+        "The estimated training matrix exceeds the configured memory budget. Reduce the data or generated feature count.",
+      preview_input_memory_exceeded:
+        "The selected source columns are too large to prepare safely in the API memory budget. Select fewer columns or a smaller dataset.",
+      stratification_not_possible:
+        "The selected split cannot preserve all target classes. Adjust the split or turn stratification off.",
+      invalid_ordinal_order:
+        "The ordinal category order must include every observed category and be unique.",
+      sparse_not_applicable:
+        "Sparse output requires at least one one-hot encoded feature. Choose one-hot encoding or dense output.",
     }
     return messages[error.code] ?? error.message
   }

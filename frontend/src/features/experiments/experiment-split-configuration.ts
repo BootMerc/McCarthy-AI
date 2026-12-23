@@ -84,6 +84,15 @@ export function validateSplitConfiguration(
 
   if (!Number.isSafeInteger(randomSeed) || randomSeed < 0) {
     errors.push("Random seed must be a non-negative whole number.")
+  } else {
+    const maximumSeed = validationPercent > 0 ? 4_294_967_294 : 4_294_967_295
+    if (randomSeed > maximumSeed) {
+      errors.push(
+        validationPercent > 0
+          ? "Random seed cannot exceed 4,294,967,294 when validation is enabled."
+          : "Random seed cannot exceed 4,294,967,295."
+      )
+    }
   }
   if (taskType === "regression" && stratify) {
     errors.push("Stratification is available only for classification.")

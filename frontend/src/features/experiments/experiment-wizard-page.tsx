@@ -10,7 +10,7 @@ import {
   LoaderCircle,
   Target,
 } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "react-router"
 
 import { Button } from "@/components/ui/button"
@@ -24,15 +24,18 @@ import {
 } from "@/components/ui/card"
 import {
   datasetErrorMessage,
+  createExperimentPreview,
   formatCount,
   getDataset,
   getProfileColumns,
   listDatasets,
   type DatasetSummary,
   type DatasetVersion,
+  type ExperimentPreviewRequest,
 } from "@/features/datasets/datasets-api"
 import { ExperimentColumnsStep } from "@/features/experiments/experiment-columns-step"
 import { ExperimentSplitsStep } from "@/features/experiments/experiment-splits-step"
+import { ExperimentPreviewStep } from "@/features/experiments/experiment-preview-step"
 import {
   createDefaultFeatureConfigurations,
   isNumericFeature,
@@ -47,7 +50,7 @@ import {
 } from "@/features/experiments/experiment-split-configuration"
 
 const DATASET_PAGE_SIZE = 25
-type WizardStep = 1 | 2 | 3 | 4 | 5
+type WizardStep = 1 | 2 | 3 | 4 | 5 | 6
 type TaskType = "classification" | "regression"
 
 const steps = [
@@ -60,6 +63,7 @@ const steps = [
   },
   { number: 4, title: "Splits & checks", description: "Set data allocation" },
   { number: 5, title: "Review", description: "Check your draft" },
+  { number: 6, title: "Preview", description: "Estimate prepared data" },
 ] as const
 
 function versionLabel(version: DatasetVersion) {
@@ -138,6 +142,9 @@ export function ExperimentWizardPage() {
   const [removeDuplicates, setRemoveDuplicates] = useState(false)
   const [splitConfiguration, setSplitConfiguration] =
     useState<SplitConfiguration>(DEFAULT_SPLIT_CONFIGURATION)
+  const [matrixFormat, setMatrixFormat] = useState<"auto" | "dense" | "sparse">(
+    "auto"
+  )
 
   const datasetsQuery = useQuery({
     queryKey: ["datasets", "list", datasetOffset],
@@ -201,8 +208,55 @@ export function ExperimentWizardPage() {
     canChooseFeatures && featureErrors.length === 0 && splitErrors.length === 0
   const datasetName = datasetQuery.data?.name ?? selectedDatasetSummary?.name
   const currentPage = datasetsQuery.data
+  const previewMutation = useMutation({
+    mutationFn: () => {
+      if (
+        !taskType ||
+        !selectedDatasetId ||
+        !selectedVersionId ||
+        !targetColumn
+      ) {
+        throw new Error(
+          "Complete the experiment setup before building its preview."
+        )
+      }
+      const payload: ExperimentPreviewRequest = {
+        task_type: taskType,
+        target_column: targetColumn,
+        features: profileColumns
+          .filter(
+            (column) =>
+              column.name !== targetColumn &&
+              featureConfigurations[column.name]?.included
+          )
+          .map((column) => {
+            const configuration = featureConfigurations[column.name]
+            return {
+              column: column.name,
+              missing_strategy: configuration.missingStrategy,
+              fill_value: configuration.fillValue,
+              encoding: configuration.encoding,
+              ordinal_categories: configuration.ordinalCategories,
+            }
+          }),
+        remove_duplicates: removeDuplicates,
+        train_percent: splitConfiguration.trainPercent,
+        validation_percent: splitConfiguration.validationPercent,
+        test_percent: splitConfiguration.testPercent,
+        random_seed: splitConfiguration.randomSeed,
+        stratify: splitConfiguration.stratify,
+        matrix_format: matrixFormat,
+      }
+      return createExperimentPreview(
+        selectedDatasetId,
+        selectedVersionId,
+        payload
+      )
+    },
+  })
 
   function handleDatasetChange(datasetId: string) {
+    previewMutation.reset()
     const summary = datasetOptions.find((dataset) => dataset.id === datasetId)
     setSelectedDatasetId(datasetId)
     setSelectedDatasetSummary(summary ?? null)
@@ -213,6 +267,7 @@ export function ExperimentWizardPage() {
   }
 
   function handleVersionChange(versionId: string) {
+    previewMutation.reset()
     setSelectedVersionId(versionId)
     setTaskType("")
     setTargetColumn("")
@@ -230,6 +285,7 @@ export function ExperimentWizardPage() {
   }
 
   function handleTaskChange(nextTask: TaskType) {
+    previewMutation.reset()
     setTaskType(nextTask)
     setSplitConfiguration((current) => ({
       ...current,
@@ -254,6 +310,7 @@ export function ExperimentWizardPage() {
     if (nextStep === 4 && canChooseFeatures && featureErrors.length === 0)
       setStep(4)
     if (nextStep === 5 && canReview) setStep(5)
+    if (nextStep === 6 && canReview) setStep(6)
   }
 
   return (
@@ -285,7 +342,7 @@ export function ExperimentWizardPage() {
 
       <nav
         aria-label="Experiment setup steps"
-        className="grid grid-cols-2 gap-2 sm:grid-cols-5"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
       >
         {steps.map((item) => (
           <StepMarker
@@ -298,7 +355,8 @@ export function ExperimentWizardPage() {
               (item.number === 3 && !canChooseFeatures) ||
               (item.number === 4 &&
                 (!canChooseFeatures || featureErrors.length > 0)) ||
-              (item.number === 5 && !canReview)
+              (item.number === 5 && !canReview) ||
+              (item.number === 6 && !canReview)
             }
             onClick={() => goToStep(item.number)}
           />
@@ -570,7 +628,10 @@ export function ExperimentWizardPage() {
               <select
                 id="experiment-target"
                 value={targetColumn}
-                onChange={(event) => setTargetColumn(event.target.value)}
+                onChange={(event) => {
+                  previewMutation.reset()
+                  setTargetColumn(event.target.value)
+                }}
                 disabled={!taskType || targetColumns.length === 0}
                 className="h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -628,14 +689,18 @@ export function ExperimentWizardPage() {
             rowCount={selectedVersion.row_count}
             targetColumn={targetColumn}
             configurations={featureConfigurations}
-            onChange={(column, patch) =>
+            onChange={(column, patch) => {
+              previewMutation.reset()
               setFeatureConfigurations((current) => ({
                 ...current,
                 [column]: { ...current[column], ...patch },
               }))
-            }
+            }}
             removeDuplicates={removeDuplicates}
-            onRemoveDuplicatesChange={setRemoveDuplicates}
+            onRemoveDuplicatesChange={(value) => {
+              previewMutation.reset()
+              setRemoveDuplicates(value)
+            }}
           />
           {featureErrors.length > 0 && (
             <div
@@ -669,9 +734,10 @@ export function ExperimentWizardPage() {
         <div className="space-y-4">
           <ExperimentSplitsStep
             configuration={splitConfiguration}
-            onChange={(patch) =>
+            onChange={(patch) => {
+              previewMutation.reset()
               setSplitConfiguration((current) => ({ ...current, ...patch }))
-            }
+            }}
             taskType={taskType}
             target={selectedTarget}
             rowCount={selectedVersion.row_count}
@@ -870,6 +936,13 @@ export function ExperimentWizardPage() {
               >
                 Edit features & cleaning
               </Button>
+              <Button
+                type="button"
+                onClick={() => setStep(6)}
+                disabled={!canReview}
+              >
+                Build preprocessing preview <ArrowRight aria-hidden="true" />
+              </Button>
               <Button asChild variant="outline">
                 <Link to="/experiments">
                   Return to Experiments <ChevronRight aria-hidden="true" />
@@ -878,6 +951,25 @@ export function ExperimentWizardPage() {
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {step === 6 && selectedVersion && taskType && targetColumn && (
+        <ExperimentPreviewStep
+          matrixFormat={matrixFormat}
+          onMatrixFormatChange={(value) => {
+            setMatrixFormat(value)
+            previewMutation.reset()
+          }}
+          preview={previewMutation.data}
+          loading={previewMutation.isPending}
+          error={
+            previewMutation.error
+              ? datasetErrorMessage(previewMutation.error)
+              : null
+          }
+          onGenerate={() => previewMutation.mutate()}
+          onBack={() => setStep(5)}
+        />
       )}
     </div>
   )
