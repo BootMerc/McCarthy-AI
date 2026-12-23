@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
-test("@live registration, sign-in, account changes and sign-out use the real API", async ({
+test("@live authenticated dataset and experiment preparation flow uses real services", async ({
   page,
 }) => {
   test.skip(
@@ -59,10 +59,19 @@ test("@live registration, sign-in, account changes and sign-out use the real API
     page.getByRole("heading", { name: "Datasets", level: 2 })
   ).toBeVisible()
   await page.getByLabel("Dataset name").fill(datasetName)
+  const cohortRows = ["customer_id,region,amount,churn"]
+  for (let index = 0; index < 60; index += 1) {
+    const customerId = String(index + 1).padStart(6, "0")
+    const region = ["north", "south", "east", "west"][index % 4]
+    const amount = 10 + index
+    const churn = index % 2 === 0 ? "no" : "yes"
+    cohortRows.push(`${customerId},${region},${amount},${churn}`)
+  }
+
   await page.getByLabel("Choose a dataset file").setInputFiles({
     name: "cohort-live.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("customer_id,amount\n001234,10\n000777,20\n"),
+    buffer: Buffer.from(`${cohortRows.join("\n")}\n`),
   })
   await page.getByRole("button", { name: "Upload dataset" }).click()
   await expect(page).toHaveURL(/\/datasets\/[0-9a-f-]{36}$/)
@@ -72,14 +81,77 @@ test("@live registration, sign-in, account changes and sign-out use the real API
   ).toBeVisible({ timeout: 120_000 })
   await expect(page.getByText("Data preview", { exact: true })).toBeVisible()
   await expect(
-    page.getByRole("cell", { name: "001234", exact: true })
+    page.getByRole("cell", { name: "000001", exact: true })
   ).toBeVisible()
   await expect(
     page.getByRole("cell", { name: "10", exact: true })
   ).toBeVisible()
-  await expect(page.getByText("Column profile", { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "Explore your data" })
+  ).toBeVisible()
 
-  await page.getByRole("link", { name: "Back to datasets" }).click()
+  // Exercise the complete wizard and its preprocessing endpoint against the
+  // same PostgreSQL, Redis, Parquet storage, API, and worker-backed dataset.
+  await page.getByRole("link", { name: "Experiments" }).click()
+  await page.getByRole("link", { name: "Set up your first experiment" }).click()
+  await page.locator("#experiment-dataset").selectOption({
+    label: "Live cohort data · 1 version",
+  })
+  await page.locator("#experiment-version").selectOption({
+    label: "Version 1 · cohort-live.csv · 60 rows",
+  })
+  await page.getByRole("button", { name: "Continue" }).click()
+
+  await page.getByRole("radio", { name: /Classification/ }).check()
+  await page.locator("#experiment-target").selectOption("churn")
+  await page.getByRole("button", { name: "Review setup" }).click()
+  await expect(
+    page.getByText("Select features and configure cleaning", { exact: true })
+  ).toBeVisible()
+  await expect(page.getByLabel("Use amount as a feature")).toBeChecked()
+  await expect(page.getByLabel("Use region as a feature")).toBeChecked()
+  await page.getByRole("button", { name: "Review setup" }).click()
+  await expect(
+    page.getByText("Configure data splits", { exact: true })
+  ).toBeVisible()
+  await page.getByRole("button", { name: "Review setup" }).click()
+  await expect(
+    page.getByText("Review your experiment setup", { exact: true })
+  ).toBeVisible()
+
+  await page
+    .getByRole("button", { name: "Build preprocessing preview" })
+    .click()
+  await expect(
+    page.getByText("Preprocessing preview", { exact: true })
+  ).toBeVisible()
+  const previewResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes("/experiment-preview") &&
+      response.request().method() === "POST"
+  )
+  await page
+    .getByRole("button", { name: "Build preprocessing preview" })
+    .click()
+  const previewResponse = await previewResponsePromise
+  expect(previewResponse.status()).toBe(200)
+  const previewBody = await previewResponse.json()
+  expect(previewBody.dataset_rows).toBe(60)
+  expect(previewBody.usable_rows).toBe(60)
+  expect(previewBody.training_only_fit).toBe(true)
+  expect(previewBody.estimator_fitted).toBe(false)
+  expect(previewResponse.headers()["cache-control"]).toBe("no-store")
+  await expect(
+    page.getByText("Prepared training preview", { exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByText("No estimator was fitted", { exact: false })
+  ).toBeVisible()
+
+  await page.getByRole("link", { name: "Datasets" }).click()
+  await expect(
+    page.getByRole("heading", { name: "Datasets", level: 2 })
+  ).toBeVisible()
   await expect(page.getByText(datasetName, { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "View" }).click()
   await expect(page.getByRole("heading", { name: datasetName })).toBeVisible()
