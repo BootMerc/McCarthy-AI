@@ -32,15 +32,22 @@ import {
   type DatasetVersion,
 } from "@/features/datasets/datasets-api"
 import { ExperimentColumnsStep } from "@/features/experiments/experiment-columns-step"
+import { ExperimentSplitsStep } from "@/features/experiments/experiment-splits-step"
 import {
   createDefaultFeatureConfigurations,
   isNumericFeature,
   validateFeatureConfigurations,
   type FeatureConfigurationMap,
 } from "@/features/experiments/experiment-configuration"
+import {
+  DEFAULT_SPLIT_CONFIGURATION,
+  assessStratification,
+  validateSplitConfiguration,
+  type SplitConfiguration,
+} from "@/features/experiments/experiment-split-configuration"
 
 const DATASET_PAGE_SIZE = 25
-type WizardStep = 1 | 2 | 3 | 4
+type WizardStep = 1 | 2 | 3 | 4 | 5
 type TaskType = "classification" | "regression"
 
 const steps = [
@@ -51,7 +58,8 @@ const steps = [
     title: "Features & cleaning",
     description: "Select and prepare columns",
   },
-  { number: 4, title: "Review", description: "Check your draft" },
+  { number: 4, title: "Splits & checks", description: "Set data allocation" },
+  { number: 5, title: "Review", description: "Check your draft" },
 ] as const
 
 function versionLabel(version: DatasetVersion) {
@@ -128,6 +136,8 @@ export function ExperimentWizardPage() {
   const [featureConfigurations, setFeatureConfigurations] =
     useState<FeatureConfigurationMap>({})
   const [removeDuplicates, setRemoveDuplicates] = useState(false)
+  const [splitConfiguration, setSplitConfiguration] =
+    useState<SplitConfiguration>(DEFAULT_SPLIT_CONFIGURATION)
 
   const datasetsQuery = useQuery({
     queryKey: ["datasets", "list", datasetOffset],
@@ -177,7 +187,18 @@ export function ExperimentWizardPage() {
         featureConfigurations
       )
     : ["Choose a ready dataset version first."]
-  const canReview = canChooseFeatures && featureErrors.length === 0
+  const selectedTarget = profileColumns.find(
+    (column) => column.name === targetColumn
+  )
+  const stratification = assessStratification(
+    selectedTarget,
+    selectedVersion?.row_count ?? null
+  )
+  const splitErrors = taskType
+    ? validateSplitConfiguration(splitConfiguration, taskType, stratification)
+    : ["Choose a prediction task first."]
+  const canReview =
+    canChooseFeatures && featureErrors.length === 0 && splitErrors.length === 0
   const datasetName = datasetQuery.data?.name ?? selectedDatasetSummary?.name
   const currentPage = datasetsQuery.data
 
@@ -205,10 +226,15 @@ export function ExperimentWizardPage() {
         : {}
     )
     setRemoveDuplicates(false)
+    setSplitConfiguration(DEFAULT_SPLIT_CONFIGURATION)
   }
 
   function handleTaskChange(nextTask: TaskType) {
     setTaskType(nextTask)
+    setSplitConfiguration((current) => ({
+      ...current,
+      stratify: nextTask === "classification",
+    }))
     if (
       nextTask === "regression" &&
       targetColumn &&
@@ -225,7 +251,9 @@ export function ExperimentWizardPage() {
     if (nextStep === 1) setStep(1)
     if (nextStep === 2 && canContinueToTask) setStep(2)
     if (nextStep === 3 && canChooseFeatures) setStep(3)
-    if (nextStep === 4 && canReview) setStep(4)
+    if (nextStep === 4 && canChooseFeatures && featureErrors.length === 0)
+      setStep(4)
+    if (nextStep === 5 && canReview) setStep(5)
   }
 
   return (
@@ -257,7 +285,7 @@ export function ExperimentWizardPage() {
 
       <nav
         aria-label="Experiment setup steps"
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-5"
       >
         {steps.map((item) => (
           <StepMarker
@@ -268,7 +296,9 @@ export function ExperimentWizardPage() {
             disabled={
               (item.number === 2 && !canContinueToTask) ||
               (item.number === 3 && !canChooseFeatures) ||
-              (item.number === 4 && !canReview)
+              (item.number === 4 &&
+                (!canChooseFeatures || featureErrors.length > 0)) ||
+              (item.number === 5 && !canReview)
             }
             onClick={() => goToStep(item.number)}
           />
@@ -626,7 +656,7 @@ export function ExperimentWizardPage() {
             </Button>
             <Button
               type="button"
-              disabled={!canReview}
+              disabled={featureErrors.length > 0}
               onClick={() => setStep(4)}
             >
               Review setup <ArrowRight aria-hidden="true" />
@@ -636,6 +666,55 @@ export function ExperimentWizardPage() {
       )}
 
       {step === 4 && selectedVersion && taskType && targetColumn && (
+        <div className="space-y-4">
+          <ExperimentSplitsStep
+            configuration={splitConfiguration}
+            onChange={(patch) =>
+              setSplitConfiguration((current) => ({ ...current, ...patch }))
+            }
+            taskType={taskType}
+            target={selectedTarget}
+            rowCount={selectedVersion.row_count}
+            stratification={stratification}
+            selectedFeatures={profileColumns
+              .filter(
+                (column) =>
+                  column.name !== targetColumn &&
+                  featureConfigurations[column.name]?.included
+              )
+              .map((column) => column.name)}
+          />
+          {splitErrors.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              <p className="font-medium">
+                Resolve these split settings to continue:
+              </p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {splitErrors.map((error) => (
+                  <li key={error}>{error}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t pt-4">
+            <Button type="button" variant="outline" onClick={() => setStep(3)}>
+              <ArrowLeft aria-hidden="true" /> Back to features
+            </Button>
+            <Button
+              type="button"
+              disabled={!canReview}
+              onClick={() => setStep(5)}
+            >
+              Review setup <ArrowRight aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 5 && selectedVersion && taskType && targetColumn && (
         <Card>
           <CardHeader>
             <div className="flex items-center gap-3">
@@ -645,8 +724,8 @@ export function ExperimentWizardPage() {
               <div className="space-y-1">
                 <CardTitle>Review your experiment setup</CardTitle>
                 <CardDescription>
-                  Check the dataset, prediction task, and target before moving
-                  on to feature configuration.
+                  Review the dataset, prediction task, selected features,
+                  cleaning rules, and split configuration.
                 </CardDescription>
               </div>
               <Badge variant="outline" className="ml-auto shrink-0">
@@ -699,6 +778,33 @@ export function ExperimentWizardPage() {
                   {removeDuplicates ? "Remove before splitting" : "Keep"}
                 </dd>
               </div>
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
+                <dt className="text-xs text-muted-foreground">Data split</dt>
+                <dd className="text-sm font-medium">
+                  {splitConfiguration.trainPercent}% train ·{" "}
+                  {splitConfiguration.validationPercent}% validation ·{" "}
+                  {splitConfiguration.testPercent}% test
+                </dd>
+              </div>
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
+                <dt className="text-xs text-muted-foreground">Random seed</dt>
+                <dd className="text-sm font-medium">
+                  {splitConfiguration.randomSeed}
+                </dd>
+              </div>
+              {taskType === "classification" && (
+                <div className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_1fr] sm:gap-4">
+                  <dt className="text-xs text-muted-foreground">
+                    Stratification
+                  </dt>
+                  <dd className="text-sm font-medium">
+                    {splitConfiguration.stratify ? "Requested" : "Off"}
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {stratification.reason}
+                    </span>
+                  </dd>
+                </div>
+              )}
               {profileColumns
                 .filter(
                   (column) =>
@@ -738,14 +844,14 @@ export function ExperimentWizardPage() {
 
             <div className="rounded-lg border border-dashed bg-muted/30 p-4">
               <p className="text-sm font-medium">
-                Your setup is ready for the next step.
+                Your experiment configuration is ready for the next step.
               </p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Feature selection and cleaning choices are held in this wizard
-                draft. Imputation will be fitted on training rows only; target
-                missing rows and configured drop-rows operations run before
-                splitting. This review does not save an experiment or start a
-                training job.
+                This is a client-side draft only. Dataset-level cleaning runs
+                before splitting; preprocessing is fitted on training rows only
+                and reused for validation/test. Leakage checks are performed on
+                training rows only. This review does not save an experiment or
+                start a training job.
               </p>
             </div>
 
@@ -753,9 +859,16 @@ export function ExperimentWizardPage() {
               <Button
                 type="button"
                 variant="outline"
+                onClick={() => setStep(4)}
+              >
+                <ArrowLeft aria-hidden="true" /> Edit splits & checks
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setStep(3)}
               >
-                <ArrowLeft aria-hidden="true" /> Edit features & cleaning
+                Edit features & cleaning
               </Button>
               <Button asChild variant="outline">
                 <Link to="/experiments">

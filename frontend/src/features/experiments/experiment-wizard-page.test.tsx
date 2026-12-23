@@ -175,15 +175,38 @@ describe("experiment wizard foundation", () => {
     )
     await user.click(screen.getByRole("button", { name: "Review setup" }))
 
+    expect(screen.getByText("Configure data splits")).toBeInTheDocument()
+    expect(screen.getByLabelText("Training percentage")).toHaveValue(70)
+    expect(screen.getByLabelText("Test percentage")).toHaveValue(30)
+    await user.click(
+      screen.getByRole("checkbox", { name: /Use a separate validation split/ })
+    )
+    expect(
+      screen.getByLabelText("Validation (optional) percentage")
+    ).toHaveValue(10)
+    const randomSeed = screen.getByLabelText("Random seed")
+    await user.clear(randomSeed)
+    await user.type(randomSeed, "123")
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
     expect(screen.getByText("Review your experiment setup")).toBeInTheDocument()
     expect(screen.getByText("Retail outcomes")).toBeInTheDocument()
     expect(screen.getByText("Regression", { exact: true })).toBeInTheDocument()
     expect(screen.getByText("revenue", { exact: true })).toBeInTheDocument()
     expect(screen.getByText("Remove before splitting")).toBeInTheDocument()
+    expect(
+      screen.getByText(/60% train · 10% validation · 30% test/)
+    ).toBeInTheDocument()
+    expect(screen.getByText("123", { exact: true })).toBeInTheDocument()
 
     await user.click(
-      screen.getByRole("button", { name: "Edit features & cleaning" })
+      screen.getByRole("button", { name: "Edit splits & checks" })
     )
+    expect(screen.getByText("Configure data splits")).toBeInTheDocument()
+    expect(
+      screen.getByLabelText("Validation (optional) percentage")
+    ).toHaveValue(10)
+    expect(screen.getByLabelText("Random seed")).toHaveValue(123)
+    await user.click(screen.getByRole("button", { name: "Back to features" }))
     expect(
       screen.getByRole("checkbox", { name: /^Remove duplicate rows/ })
     ).toBeChecked()
@@ -241,6 +264,55 @@ describe("experiment wizard foundation", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Review setup" })).toBeEnabled()
     )
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    expect(screen.getByText("Configure data splits")).toBeInTheDocument()
+  })
+
+  it("explains when a singleton target class makes stratification unavailable", async () => {
+    const user = userEvent.setup()
+    const versionWithRareClass = {
+      ...readyVersion,
+      profile: {
+        columns: readyVersion.profile.columns.map((column) =>
+          column.name === "converted"
+            ? {
+                ...column,
+                top_values: [
+                  { value: "true", count: 249 },
+                  { value: "false", count: 1 },
+                ],
+              }
+            : column
+        ),
+      },
+    }
+    server.use(mockDatasetList(), mockDatasetDetail([versionWithRareClass]))
+    renderExperimentRoute()
+
+    await user.selectOptions(await screen.findByLabelText("Dataset"), datasetId)
+    await user.selectOptions(
+      await screen.findByLabelText("Dataset version"),
+      versionId
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("radio", { name: /Classification/ }))
+    await user.selectOptions(
+      screen.getByLabelText("Target column"),
+      "converted"
+    )
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+
+    expect(
+      screen.getAllByText(/Class “false” has fewer than two rows/)
+    ).toHaveLength(2)
+    const stratify = screen.getByRole("checkbox", {
+      name: /Stratify by target class/,
+    })
+    expect(stratify).toBeChecked()
+    expect(stratify).toBeEnabled()
+    await user.click(stratify)
+    expect(screen.getByRole("button", { name: "Review setup" })).toBeEnabled()
   })
 
   it("does not allow queued or processing versions to be selected", async () => {
