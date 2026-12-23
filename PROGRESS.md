@@ -1,9 +1,9 @@
 # PROGRESS
 
 - Current phase: Phase 4, exploration and experiment preparation.
-- Current checkpoint: P4-CP3 (column selection and data cleaning) is implemented and locally
-  verified; owner review is pending. It has not been committed or pushed. The
-  six-checkpoint Phase 4 plan is recorded in `docs/phase-4-experiment-plan.md`.
+- Current checkpoint: P4-CP4 (splits, compatibility, and leakage) is implemented and locally
+  verified; owner review is pending. It has not been committed or pushed. The six-checkpoint
+  Phase 4 plan is recorded in `docs/phase-4-experiment-plan.md`.
 - P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
   (`feat(datasets): add dataset exploration views`).
 - P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
@@ -39,6 +39,22 @@
   mypy, frontend TypeScript/ESLint/Prettier, OpenAPI consistency, production build, Compose config,
   and `git diff --check` passed. Playwright passed 9 tests with one live-service test skipped by
   design outside the isolated stack. The Vite build retains its non-blocking large-chunk advisory.
+- P4-CP3 was owner-approved and pushed to `main` as `89aba48`
+  (`feat(experiments): add feature and cleaning configuration`).
+- P4-CP4 implementation: added a fifth wizard step for reproducible train/test allocation, an
+  optional separately reported validation split, random seed, and classification stratification
+  preconditions. The wizard detects a known singleton target class from complete profile counts and
+  requires the user to explicitly disable stratification; incomplete bounded counts remain unknown
+  and are marked for a preparation-time check. Added ADR-0005 sparse-input compatibility metadata
+  and tested rejection rules for KNN, Linear Regression, and Ridge options. The setup screen warns
+  about selected identifier-like features and explicitly defers target-identical/near-perfect
+  predictor detection until row-level preparation, where the audit must use training rows only.
+  This remains client-side configuration only; no API, database, persistence, model execution or
+  training behavior changed.
+- P4-CP4 verification: full frontend suite 44 passed across 7 files; TypeScript, ESLint, Prettier,
+  generated OpenAPI type consistency, production Vite build and `git diff --check` passed. The Vite
+  build retains its non-blocking large-chunk advisory. No backend files or API schema changed; Python
+  tests, Playwright, Docker Compose and hosted CI were not run for this frontend-only checkpoint.
   Owner review is pending. Do not commit or push until approval.
 - Phase 3 remains complete: P3-CP1 through P3-CP6 are owner-approved, committed and pushed. CP5
   hosted CI follow-up `feb6bdd` passed all three jobs in run #16; CP6 local verification included

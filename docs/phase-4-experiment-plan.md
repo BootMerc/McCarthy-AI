@@ -1,7 +1,8 @@
 # Phase 4 — Exploration and experiment preparation
 
-**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1 and P4-CP2 are committed and pushed
-as `8d18c5f` and `acde7b2`. P4-CP3 is implemented and locally verified; owner review is pending.
+**Status:** Phase 4 was owner-approved on 2026-12-22. P4-CP1, P4-CP2 and P4-CP3 are committed and
+pushed as `8d18c5f`, `acde7b2` and `89aba48`. P4-CP4 is implemented and locally verified; owner
+review is pending.
 
 **Governing decisions:** [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
 [ADR-0007](adr/0007-scope-readings.md), [ADR-0009](adr/0009-resource-limits-and-global-protection.md),
@@ -24,8 +25,8 @@ package remains independent of FastAPI, SQLAlchemy, Celery, and Redis.
 | ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
 | P4-CP1     | Dataset exploration and profiling visualizations | Profile metrics, type composition, missingness, bounded categorical summaries, numeric ranges, empty states, and existing dataset lifecycle flows are tested | Committed and pushed (`8d18c5f`)                       |
 | P4-CP2     | Experiment wizard foundation                     | Authenticated wizard selects an owned ready dataset version, defines the task and target, and preserves the draft while navigating steps                     | Committed and pushed (`acde7b2`)                       |
-| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Implemented and locally verified; owner review pending |
-| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Planned                                                |
+| P4-CP3     | Column selection and data cleaning               | Feature inclusion/exclusion, dataset-level cleaning, target handling, imputers, encoders, and ordinal order validation are covered                           | Committed and pushed (`89aba48`)                       |
+| P4-CP4     | Splits, compatibility, and leakage               | Train/test and optional validation configuration, stratification preconditions, algorithm-option compatibility, and train-only leakage warnings are covered  | Implemented and locally verified; owner review pending |
 | P4-CP5     | Preprocessing preview and memory estimation      | Training-only fit, held-out transformation, unseen-category behavior, dense/sparse selection, feature/cardinality limits, and memory rejection are tested    | Planned                                                |
 | P4-CP6     | Integration and Phase 4 exit                     | End-to-end browser and real-service tests cover the complete experiment-preparation workflow and negative cases                                              | Planned                                                |
 
@@ -211,7 +212,53 @@ setup wizard`). Hosted CI status is not asserted here.
 All local verification commands exited successfully. Hosted CI is not asserted. The checkpoint
 remains uncommitted and awaits owner review.
 
-## 7. Phase 4 exit criteria
+## 7. P4-CP4 — Splits, compatibility, and leakage
+
+### Scope delivered locally
+
+- Added a fifth wizard step with train/test percentages, optional validation percentage, and a
+  non-negative integer random seed. Defaults are 70% train, no validation split and 30% test.
+- Enabling validation starts with a 60/10/30 allocation. All percentages must be non-negative,
+  train and test must be non-empty, and the total must equal 100% before review is enabled.
+- Classification can request stratification. If complete target-class counts are available, every
+  class must have at least two rows. A known singleton class disables no control silently: the
+  user must explicitly turn stratification off. If bounded profile counts are incomplete, the UI
+  labels eligibility as unknown and leaves the definitive check to preparation. Missing target
+  rows are accounted for when checking whether profile counts are complete.
+- Regression does not allow stratification. The selected seed and split allocation are included in
+  the review summary. Validation remains a separate optional split and is reserved for early
+  stopping only where a later algorithm supports it.
+- Added data-driven sparse compatibility metadata for the algorithms/options explicitly documented
+  in ADR-0005, plus pure validation for KNN tree/metric restrictions, Linear Regression
+  `positive=true`, and Ridge solver restrictions. The complete 14-algorithm catalog and executable
+  gate remain Phase 5 scope; this checkpoint does not claim to implement them.
+- Added a leakage-audit section. Selected identifier-like feature names are called out for review.
+  Near-perfect single-predictor and target-identical checks are explicitly deferred because the
+  ingestion profile has aggregate summaries rather than row-level relationships. The preparation
+  audit must calculate all leakage findings from training rows only; the setup UI does not invent
+  leakage findings.
+- No API, database, persistence, training or inference behavior changed. Split and compatibility
+  configuration remains in the client-side wizard draft. No estimator or training job is run.
+
+### Verification evidence
+
+| Check                                | Result                                    |
+| ------------------------------------ | ----------------------------------------- |
+| Split and compatibility helper tests | 9 passed                                  |
+| Experiment wizard tests              | 7 passed                                  |
+| Full frontend unit suite             | 44 passed across 7 files                  |
+| TypeScript                           | Passed                                    |
+| ESLint                               | Passed                                    |
+| Prettier                             | Passed                                    |
+| Generated OpenAPI type consistency   | Passed; no API schema change              |
+| Production Vite build                | Passed; non-blocking large-chunk advisory |
+| `git diff --check`                   | Passed                                    |
+
+All listed local verification commands exited successfully. Python tests, Playwright, Docker
+Compose and hosted CI were not run for this frontend-only checkpoint. The checkpoint remains
+uncommitted and awaits owner review.
+
+## 8. Phase 4 exit criteria
 
 Phase 4 is complete only when:
 
@@ -227,7 +274,7 @@ Phase 4 is complete only when:
 - The browser flow and real-service checks pass, documentation matches the implementation, and the
   owner reviews the evidence.
 
-## 8. Change control
+## 9. Change control
 
 This plan is constrained by the accepted ADRs. Changing preprocessing order, matrix compatibility,
 memory formulas, split semantics, or wizard scope requires an explicit decision and an updated ADR
