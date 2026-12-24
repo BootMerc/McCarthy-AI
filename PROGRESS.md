@@ -1272,8 +1272,8 @@ in `ef81672`, followed by the documentation-formatting CI update in `5b8d56b`.
 
 ## Phase 5 — P5-CP2 framework-independent training and evaluation (2026-12-24)
 
-**Status:** implemented locally; targeted and full local verification passed; owner review pending.
-No commit or push has been made.
+**Status:** owner-approved and pushed on 2026-12-24. Implementation commit: `c468f4d`;
+checkpoint documentation commit: `43f6108`.
 
 ### Delivered
 

@@ -25,13 +25,13 @@ McCarthy AI is being built to bring the tabular machine-learning workflow into o
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                     |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                       |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                             |
-| Machine-learning workflows | 14-estimator catalog and train/evaluate pipeline implemented locally; CP2 owner review pending; durable jobs and artifacts remain in development |
-| Deployment and inference   | Planned roadmap milestone                                                                                                                        |
+| Area                       | Current state                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                           |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented             |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented   |
+| Machine-learning workflows | 14-estimator catalog and train/evaluate pipeline owner-approved; durable jobs and safe artifacts remain in development |
+| Deployment and inference   | Planned roadmap milestone                                                                                              |
 
 ## Development timeline
 
@@ -51,7 +51,7 @@ The project is being delivered in reviewable phases. This timeline highlights th
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
 
-Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5 now has a validated estimator catalog and a framework-independent fit/evaluate pipeline; the durable job lifecycle and safe artifact workflow are still to come. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5's estimator catalog and framework-independent fit/evaluate pipeline are owner-approved; durable job execution and safe model artifacts are the remaining Phase 5 work. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 
