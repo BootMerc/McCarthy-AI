@@ -90,19 +90,22 @@ memory limits and clear rejection of incompatible algorithm options. See
 [ADR-0007](adr/0007-scope-readings.md).
 
 The owner-approved checkpoint sequence and detailed data contract are recorded in the
-[Phase 4 experiment plan](phase-4-experiment-plan.md). P4-CP1 through P4-CP3 are reviewed,
-committed and pushed as `8d18c5f`, `acde7b2` and `89aba48`. P4-CP4 (splits, compatibility, and
-leakage) is implemented and locally verified; owner review is pending. P4-CP5 and P4-CP6 remain
-planned and will be started in order after each preceding checkpoint is reviewed.
+[Phase 4 experiment plan](phase-4-experiment-plan.md). P4-CP1 through P4-CP6 are owner-approved,
+committed and pushed. Phase 4 was closed on 2026-12-24 after review of the CP6 local verification
+evidence. Hosted GitHub Actions were not run for CP6.
 
-| Checkpoint | Scope                                            | Current state                                          |
-| ---------- | ------------------------------------------------ | ------------------------------------------------------ |
-| P4-CP1     | Dataset exploration and profiling visualizations | Committed and pushed (`8d18c5f`)                       |
-| P4-CP2     | Experiment wizard foundation                     | Committed and pushed (`acde7b2`)                       |
-| P4-CP3     | Column selection and data cleaning               | Committed and pushed (`89aba48`)                       |
-| P4-CP4     | Splits, compatibility, and leakage               | Implemented and locally verified; owner review pending |
-| P4-CP5     | Preprocessing preview and memory estimation      | Planned                                                |
-| P4-CP6     | Integration and Phase 4 exit                     | Planned                                                |
+| Checkpoint | Scope                                            | Current state                                 |
+| ---------- | ------------------------------------------------ | --------------------------------------------- |
+| P4-CP1     | Dataset exploration and profiling visualizations | Committed and pushed (`8d18c5f`)              |
+| P4-CP2     | Experiment wizard foundation                     | Committed and pushed (`acde7b2`)              |
+| P4-CP3     | Column selection and data cleaning               | Committed and pushed (`89aba48`)              |
+| P4-CP4     | Splits, compatibility, and leakage               | Committed and pushed (ends at `96079bb`)      |
+| P4-CP5     | Preprocessing preview and memory estimation      | Committed and pushed (ends at `ef555a0`)      |
+| P4-CP6     | Integration and Phase 4 exit                     | Owner-approved and pushed (ends at `c3a9c9e`) |
+
+**Phase 4 exit:** accepted by the owner on 2026-12-24. The CP6 local verification evidence is
+recorded in `PROGRESS.md` and the [Phase 4 experiment plan](phase-4-experiment-plan.md). Hosted
+GitHub Actions were not run for CP6.
 
 ## Phase 5 — Training, monitoring and safe artifacts
 
@@ -120,6 +123,12 @@ gate passes positive and negative cases. See
 [ADR-0004](adr/0004-artifact-format-skops.md),
 [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) and
 [ADR-0006](adr/0006-live-updates-by-polling.md).
+
+The checkpoint sequence and acceptance gates are defined in the
+[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 is implemented and locally verified;
+owner review is pending. It establishes the framework-independent 14-estimator catalog, typed
+option validation, matrix compatibility rules, and safe estimator construction. It does not yet
+queue or execute training jobs.
 
 ## Phase 6 — Experiments, model registry and deletion
 

@@ -1,9 +1,10 @@
 # PROGRESS
 
-- Current phase: Phase 4, exploration and experiment preparation.
-- Current checkpoint: P4-CP6, integration and Phase 4 exit. CP1 through CP5 are committed and
-  pushed. CP6 is implemented and locally verified; final owner review remains before Phase 4 is
-  declared complete. See `docs/phase-4-experiment-plan.md` for the six-checkpoint plan and evidence.
+- Current phase: Phase 5, training, monitoring and safe artifacts.
+- Current checkpoint: P5-CP1, algorithm catalog and estimator construction. Phase 4 was owner-
+  approved on 2026-12-24 and is closed; all six checkpoints are committed and pushed. See
+  `docs/phase-4-experiment-plan.md` for the accepted exit evidence and
+  `docs/phase-5-training-plan.md` for the current checkpoint contract.
 - P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
   (`feat(datasets): add dataset exploration views`).
 - P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
@@ -1229,6 +1230,42 @@ frontend unit tests and the production build passed. The ordinary Playwright sui
 The isolated live stack passed all 22 PostgreSQL/Redis/worker integration tests and the live Chromium
 workflow (1 passed in 17.4 seconds). Alembic migration and API readiness passed. The exact temporary
 Compose project, containers, network, volumes and runtime image were removed successfully. Hosted
-GitHub Actions were not run. The existing non-blocking Vite bundle-size advisory remains. CP6 is
-implemented and locally verified, pending owner review; Phase 4 is not declared complete until the
-owner accepts the evidence. The pre-existing untracked `HANDOFF.md` has been left untouched.
+GitHub Actions were not run. The existing non-blocking Vite bundle-size advisory remains. The owner
+approved this evidence on 2026-12-24; Phase 4 is closed. CP6 was committed and pushed in
+`018549b`, `d7089b3` and `c3a9c9e`. The pre-existing untracked `HANDOFF.md` has been left untouched.
+
+## Phase 5 — P5-CP1 algorithm catalog and estimator construction (2026-12-24)
+
+**Status:** implemented locally; targeted and full local verification passed; owner review pending.
+No commit or push has been made.
+
+### Delivered
+
+- Added `ml_engine/src/mccarthy_ml/algorithms.py`, a framework-independent immutable catalog with
+  seven classification and seven regression estimator entries (14 task-specific entries total).
+- Each entry declares its stable ID, task, estimator class, parameter defaults, parameter types,
+  choices and numeric bounds. The builder only resolves classes listed in the code-owned catalog.
+- Added typed validation for task mismatches, unknown algorithms/parameters, incorrect types,
+  non-finite or out-of-range numbers, invalid matrix formats and unsupported dense/sparse options.
+- Enforced the accepted ADR-0005 sparse restrictions for KNN, Linear Regression and Ridge. The
+  constructor injects the random seed and supported `n_jobs` only from trusted runtime arguments;
+  callers cannot override those through model parameters.
+- XGBoost classification/regression entries are optional and lazily detected. XGBoost is not
+  installed in this environment, so both entries report unavailable with an install instruction;
+  no substitute estimator is selected. Data-dependent loss options that require target-value
+  guards (binary-only exponential boosting and Poisson regression criteria) are not advertised.
+- Added `ml_engine/tests/test_algorithms.py`. No backend API, migration, job persistence, Celery task,
+  training workflow, artifact serializer, frontend code or dependency/lockfile change was added.
+
+### Verification evidence
+
+- Targeted tests: `33 passed`; all 12 installed estimators fitted and predicted using dense and
+  sparse matrices. The two optional XGBoost estimators were detected as unavailable.
+- Ruff format/check passed; mypy passed for the new module.
+- `scripts/verify.ps1 -SkipE2E` passed: Python suite `393 passed, 22 deselected`; Ruff format/check;
+  mypy (33 source files); frontend Prettier, ESLint, TypeScript, OpenAPI consistency, 46 Vitest tests;
+  production build; Compose configuration; and `git diff --check`.
+- Ordinary Playwright suite: `9 passed, 1 skipped`. The skipped `@live` case requires the isolated
+  real-service stack and was not run for this ML-only checkpoint.
+- The production build retains the existing non-blocking Vite bundle-size advisory (545.77 kB JS,
+  161.69 kB gzip). Hosted GitHub Actions were not run.

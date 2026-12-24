@@ -1,0 +1,154 @@
+# Phase 5 — Training, monitoring and safe artifacts
+
+**Status:** P5-CP1 is implemented locally and targeted/full local verification passed; owner review
+is pending. Phase 4 was owner-approved and closed on 2026-12-24.
+
+**Governing decisions:** [ADR-0003](adr/0003-ingest-and-training-workers.md),
+[ADR-0004](adr/0004-artifact-format-skops.md),
+[ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
+[ADR-0006](adr/0006-live-updates-by-polling.md),
+[ADR-0007](adr/0007-scope-readings.md),
+[ADR-0009](adr/0009-resource-limits-and-global-protection.md), and
+[ADR-0011](adr/0011-development-and-verification-protocol.md).
+
+## 1. Goal and boundary
+
+Phase 5 turns a reviewed Phase 4 experiment configuration into a reproducible model training run.
+It establishes a supported estimator catalog, fits and evaluates models asynchronously, exposes
+durable job state and incremental logs, and saves the preprocessing pipeline and estimator as one
+verifiable artifact.
+
+The machine-learning package remains independent of FastAPI, SQLAlchemy, Celery and Redis. The
+training worker runs on the dedicated `training` queue; PostgreSQL remains the source of truth for
+job state and Celery's result backend remains disabled. The training worker is isolated from the
+ingestion worker. Training admission and execution must enforce the configured queue, per-user,
+memory and time limits before and during work.
+
+Phase 5 does not add experiment history/comparison or model registration (Phase 6), deployment or
+the inference API (Phase 7), or speculative PyTorch/Hugging Face infrastructure (Phase 8).
+
+## 2. Checkpoint sequence
+
+| Checkpoint | Scope                                             | Exit gate                                                                                                                                                                                                            | Status                                    |
+| ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Implemented locally; owner review pending |
+| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Planned                                   |
+| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Planned                                   |
+| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped job records, validated submission, queue and memory admission, atomic dispatch and API tests pass against real PostgreSQL/Redis                                                              | Planned                                   |
+| P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions and cursor-based logs pass real-service tests                                                     | Planned                                   |
+| P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Planned                                   |
+
+Checkpoints are implemented in order. Each checkpoint stops for owner review before the next begins;
+approval of this plan does not pre-approve later checkpoint implementation. No commit or push is
+made without the owner's instruction.
+
+## 3. Accepted execution contracts
+
+### Algorithm catalog
+
+- The MVP catalog contains seven classification estimators and seven regression estimators: Logistic
+  Regression, Decision Tree, Random Forest, Gradient Boosting, SVC, KNN and XGBoost for classification;
+  Linear Regression, Ridge, Lasso, Decision Tree, Random Forest, Gradient Boosting and XGBoost for
+  regression.
+- The catalog is data-driven and lives in `mccarthy_ml`; the API and frontend consume catalog data
+  rather than duplicating estimator-specific rules.
+- Only explicitly declared options are accepted. Unknown options, wrong types, invalid ranges,
+  task mismatches, unavailable optional dependencies and matrix incompatibilities are rejected
+  before training is queued.
+- XGBoost remains an optional dependency. It is reported unavailable when its extra is not installed;
+  there is no silent fallback to another estimator.
+- Randomness and parallelism are supplied by the training runtime, not trusted from user parameters.
+- Dense/sparse support and conditional restrictions follow ADR-0005. Compatibility rules are catalog
+  metadata and are executable, not informal UI-only hints.
+
+### Training and evaluation
+
+- The training path uses the immutable ready Parquet snapshot and the reviewed Phase 4 configuration.
+- Dataset-level cleaning, target-row removal, split semantics and preprocessing fit order remain
+  exactly as specified by ADR-0005. Imputers and encoders are fitted on training rows only; that same
+  fitted preprocessing is applied to training, validation and test partitions.
+- The estimator is fitted on the transformed training partition only. Validation is used only where
+  a supported algorithm explicitly needs it; test metrics remain held out for final evaluation.
+- Metrics and curves are task-specific, finite, bounded and derived from actual predictions. The
+  system must not invent percentages or progress values.
+
+### Jobs, workers and monitoring
+
+- PostgreSQL is authoritative for job state. Celery transports task messages only; its result backend
+  remains disabled.
+- A worker claims a queued job with one atomic conditional update. Late acknowledgements, prefetch 1,
+  a heartbeat lease and stale-job recovery prevent duplicate execution after redelivery or worker loss.
+- Training is isolated on the `training` queue. A long training run must not delay ingestion.
+- Time, queue count, per-user running jobs, training memory and worker concurrency use ADR-0009
+  settings. Admission estimates memory before queueing; worker-side checks revalidate critical limits.
+- Cancellation is honored only at defined safe boundaries. Terminal states are stable and idempotent.
+- The UI polls queued/running jobs every 1–2 seconds and stops at a terminal state. Logs use an
+  incremental cursor; progress percentages are shown only when an estimator reports real iterations.
+
+### Artifacts
+
+- Persist the fitted preprocessing pipeline and estimator together so inference reproduces training
+  transformations. The only serializer is skops; pickle-family serializers and unsafe fallbacks remain
+  prohibited by the repository's Ruff rule.
+- A fixed code-owned trust allowlist is used. Save-time verification checks untrusted types, reloads
+  the artifact through that allowlist, validates the pipeline structure and compares predictions.
+- The manifest records artifact format, algorithm identity, task, preprocessing contract, library
+  versions, trusted component types, file size and SHA-256. Load-time checks verify the digest,
+  versions, approved structure and allowlist before prediction.
+- The compatibility gate covers every offered estimator and preprocessing combination in dense and
+  sparse form where supported, including explicit negative cases. Any unsupported combination is
+  rejected and named; no fallback serializer is permitted.
+
+## 4. P5-CP1 — Algorithm catalog and estimator construction
+
+### Scope
+
+- Add the 14 task-specific estimator definitions to `ml_engine` as immutable catalog metadata.
+- Declare each estimator's stable ID, task type, display name, supported user parameters, defaults,
+  types, choices and numeric bounds.
+- Encode the ADR-0005 dense/sparse rules in catalog metadata and reject known incompatible options
+  before estimator construction.
+- Validate task type, unknown parameters, types, finite numeric values, bounds and optional
+  dependencies. Do not accept runtime-only `random_state` or `n_jobs` from the user.
+- Construct estimators through an explicit class allowlist. Inject the run seed and bounded worker
+  parallelism from trusted runtime arguments only when the estimator supports them.
+- Keep XGBoost import lazy and optional. The catalog identifies its availability; selecting it without
+  the optional package raises a stable, actionable error rather than substituting another estimator.
+- Add dense and sparse estimator smoke tests for every installed catalog entry and negative tests for
+  task mismatch, unsupported options, invalid values and ADR-0005 sparse restrictions.
+
+### Observed local verification
+
+- `uv run pytest ml_engine/tests/test_algorithms.py -q`: 33 passed.
+- `scripts/verify.ps1 -SkipE2E`: passed. The default Python suite reported 393 passed and
+  22 integration tests deselected; Ruff format/check, mypy (33 source files), frontend Prettier,
+  ESLint, TypeScript, OpenAPI consistency, 46 Vitest tests, production build, Compose config and
+  `git diff --check` passed.
+- `npm run test:e2e`: 9 passed, 1 skipped. The skipped test is the `@live` flow and requires the
+  dedicated real-service stack; it was not run for this ML-only checkpoint.
+- All 12 installed estimators fitted and predicted with both dense and sparse inputs. The two
+  XGBoost entries were detected as unavailable because the optional package is not installed.
+- The production build retains the existing non-blocking Vite chunk-size advisory (545.77 kB JS,
+  161.69 kB gzip). Hosted GitHub Actions were not run. No dependency or lockfile changes were needed.
+
+### Out of scope
+
+No API routes, database migration, training-job persistence, queue submission, Celery task, model fit
+workflow, evaluation endpoint, artifact serialization or frontend changes are included in CP1.
+
+### Exit criteria
+
+- Exactly 14 unique estimator IDs exist: seven classification and seven regression entries.
+- The catalog and builder import without importing any backend/web framework.
+- Every installed catalog estimator constructs and fits in a dense smoke test; sparse smoke tests pass
+  for advertised-compatible configurations.
+- Unknown IDs, unavailable optional packages, wrong tasks, unknown options, invalid types/ranges and
+  sparse incompatibilities produce stable domain errors.
+- Random state and `n_jobs` are runtime-controlled, and same-seed supported estimators are repeatable.
+- Ruff, mypy and the relevant ML-engine tests pass; no unrelated lockfile or dependency changes occur.
+
+## 5. Change control
+
+The accepted ADRs constrain this phase. Changes to preprocessing order, supported algorithms/options,
+matrix compatibility, artifact trust, queue semantics, resource admission or monitoring guarantees
+require an explicit decision and, where the architecture changes, an amended ADR before implementation.

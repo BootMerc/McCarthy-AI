@@ -19,37 +19,39 @@
 
 McCarthy AI is being built to bring the tabular machine-learning workflow into one place: manage data, prepare experiments, train and evaluate models, keep versioned artifacts, and expose selected models through an inference API. The project is self-hosted by design, with a modular Python backend, a separate machine-learning package, and a typed web interface.
 
-> **Development status:** the foundation, account experience, and dataset lifecycle are implemented. Model experimentation, training, model management, and deployment are part of the public roadmap and are not presented as completed capabilities.
+> **Development status:** the foundation, account experience, dataset lifecycle, exploration, and experiment preparation are implemented. Phase 5 has started with the estimator catalog; actual training execution, model artifacts, model management, and deployment are still in development or on the roadmap.
 
 ---
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                         |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented           |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented |
-| Machine-learning workflows | Package boundary and dependency baseline established; product workflows are on the roadmap                           |
-| Deployment and inference   | Planned roadmap milestone                                                                                            |
+| Area                       | Current state                                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                      |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                        |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented              |
+| Machine-learning workflows | 14-estimator catalog and constructor validation implemented locally; owner review pending; training execution not yet implemented |
+| Deployment and inference   | Planned roadmap milestone                                                                                                         |
 
 ## Development timeline
 
 The project is being delivered in reviewable phases. This timeline highlights the major milestones and current progression; checkpoint-level implementation evidence is tracked separately.
 
-| Phase | Milestone                                | Status       |
-| ----- | ---------------------------------------- | ------------ |
-| 01    | Project foundation                       | **Complete** |
-| 02    | Accounts and sessions                    | **Complete** |
-| 03    | Dataset ingestion and lifecycle          | **Complete** |
-| 04    | Exploration and experiment preparation   | **Next**     |
-| 05    | Training, monitoring, and safe artifacts | On roadmap   |
-| 06    | Experiments and model registry           | On roadmap   |
-| 07    | Deployments and inference API            | On roadmap   |
-| 08    | Deferred framework decision              | On roadmap   |
-| 09    | End-to-end MVP acceptance and hardening  | On roadmap   |
+| Phase | Milestone                                | Status          |
+| ----- | ---------------------------------------- | --------------- |
+| 01    | Project foundation                       | **Complete**    |
+| 02    | Accounts and sessions                    | **Complete**    |
+| 03    | Dataset ingestion and lifecycle          | **Complete**    |
+| 04    | Exploration and experiment preparation   | **Complete**    |
+| 05    | Training, monitoring, and safe artifacts | **In progress** |
+| 06    | Experiments and model registry           | On roadmap      |
+| 07    | Deployments and inference API            | On roadmap      |
+| 08    | Deferred framework decision              | On roadmap      |
+| 09    | End-to-end MVP acceptance and hardening  | On roadmap      |
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
+
+Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5 is now underway; its checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 
@@ -206,6 +208,7 @@ This script requires Docker Compose 2.24.4 or newer and a configured `.env`. It 
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [Development roadmap](docs/development_roadmap.md)         | Phase-level goals and acceptance direction                                      |
 | [Phase 4 experiment plan](docs/phase-4-experiment-plan.md) | Experiment-preparation checkpoints and data contracts                           |
+| [Phase 5 training plan](docs/phase-5-training-plan.md)     | Training, evaluation, job monitoring, and artifact checkpoint contracts         |
 | [Architecture](docs/architecture.md)                       | Runtime topology, package boundaries, and data flow                             |
 | [Security](docs/security.md)                               | Implemented controls, known boundaries, and production-readiness considerations |
 | [Architecture decision records](docs/adr/README.md)        | Accepted design decisions and their implementation phases                       |
