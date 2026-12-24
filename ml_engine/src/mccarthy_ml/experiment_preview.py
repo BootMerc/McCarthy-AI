@@ -76,6 +76,18 @@ class ExperimentPreviewConfig:
     limits: PreviewLimits = PreviewLimits()
 
 
+@dataclass(frozen=True, slots=True)
+class _ExperimentPartitions:
+    dataset_rows: int
+    duplicate_rows_removed: int
+    target_rows_removed: int
+    drop_rows_removed: int
+    usable_rows: int
+    train: pd.DataFrame
+    validation: pd.DataFrame
+    test: pd.DataFrame
+
+
 def _reject(code: str, message: str, *remedies: str) -> NoReturn:
     raise ExperimentPreviewError(code, message, *remedies)
 
@@ -231,6 +243,108 @@ def _prepare_imputer(feature: FeaturePreparation, training: pd.Series) -> Simple
         fill = 0.0 if feature.kind == "numeric" else "__missing__"
         return SimpleImputer(strategy="constant", fill_value=fill, keep_empty_features=True)
     return SimpleImputer(strategy=strategy, keep_empty_features=True)
+
+
+def _build_feature_pipeline(
+    feature: FeaturePreparation,
+    training: pd.Series,
+    matrix_format: Literal["dense", "sparse"],
+) -> Pipeline:
+    """Build the exact per-column transformation used by preview and training."""
+    steps: list[tuple[str, object]] = [("imputer", _prepare_imputer(feature, training))]
+    if feature.kind == "categorical":
+        if feature.encoding == "one_hot":
+            encoder = OneHotEncoder(
+                handle_unknown="ignore", sparse_output=matrix_format == "sparse"
+            )
+        else:
+            encoder = OrdinalEncoder(
+                categories=[list(feature.ordinal_categories)],
+                handle_unknown="use_encoded_value",
+                unknown_value=-1,
+                dtype=np.float64,
+            )
+        steps.append(("encoder", encoder))
+    return Pipeline(steps)
+
+
+def _prepare_partitions(
+    frame: pd.DataFrame, config: ExperimentPreviewConfig
+) -> _ExperimentPartitions:
+    """Apply the dataset-level contract and deterministic split shared with training."""
+    selected_columns = [feature.name for feature in config.features]
+    working = frame.loc[:, [*selected_columns, config.target_column]].copy(deep=False)
+    dataset_rows = len(working)
+    for feature in config.features:
+        if feature.kind == "numeric":
+            working[feature.name] = pd.to_numeric(working[feature.name], errors="coerce").replace(
+                [np.inf, -np.inf], np.nan
+            )
+        else:
+            working[feature.name] = (
+                working[feature.name]
+                .map(lambda value: str(value) if pd.notna(value) else np.nan)
+                .astype(object)
+            )
+
+    duplicate_rows_removed = 0
+    if config.remove_duplicates:
+        before = len(working)
+        working = working.drop_duplicates(ignore_index=True)
+        duplicate_rows_removed = before - len(working)
+
+    target = working[config.target_column]
+    if config.task_type == "regression":
+        numeric_target = pd.to_numeric(target, errors="coerce")
+        valid_target = numeric_target.notna() & np.isfinite(numeric_target.astype(float))
+        working[config.target_column] = numeric_target
+    else:
+        valid_target = target.notna()
+    target_rows_removed = int((~valid_target).sum())
+    working = working.loc[valid_target].copy()
+
+    drop_columns = [
+        feature.name for feature in config.features if feature.missing_strategy == "drop_rows"
+    ]
+    dropped_feature_rows = (
+        int(working[drop_columns].isna().any(axis=1).sum()) if drop_columns else 0
+    )
+    if drop_columns:
+        working = working.dropna(subset=drop_columns).copy()
+
+    if len(working) < 2:
+        _reject(
+            "insufficient_rows", "Fewer than two usable rows remain after dataset-level cleaning."
+        )
+    if config.task_type == "regression":
+        if not pd.api.types.is_numeric_dtype(working[config.target_column]):
+            _reject("invalid_target_type", "Regression requires a numeric target column.")
+    elif working[config.target_column].nunique(dropna=True) < 2:
+        _reject("invalid_target_classes", "Classification requires at least two target classes.")
+
+    if config.split.stratify:
+        counts = working[config.target_column].value_counts(dropna=True)
+        if not counts.empty and int(counts.min()) < 2:
+            _reject(
+                "stratification_not_possible",
+                "Every target class must contain at least two rows before stratification.",
+                "Add rows to the rare class or explicitly turn stratification off.",
+            )
+
+    train, validation, test = _split_frame(working, config)
+    if train.empty or test.empty or (config.split.validation_percent > 0 and validation.empty):
+        _reject("invalid_split", "Every requested data partition must contain at least one row.")
+
+    return _ExperimentPartitions(
+        dataset_rows=dataset_rows,
+        duplicate_rows_removed=duplicate_rows_removed,
+        target_rows_removed=target_rows_removed,
+        drop_rows_removed=dropped_feature_rows,
+        usable_rows=len(working),
+        train=train,
+        validation=validation,
+        test=test,
+    )
 
 
 def _memory_estimates(
@@ -413,69 +527,15 @@ def build_experiment_preview(
             "invalid_preview_limit", "The prepared-data preview must contain between 1 and 25 rows."
         )
 
-    selected_columns = [feature.name for feature in config.features]
-    working = frame.loc[:, [*selected_columns, config.target_column]].copy(deep=False)
-    dataset_rows = len(working)
-    for feature in config.features:
-        if feature.kind == "numeric":
-            working[feature.name] = pd.to_numeric(working[feature.name], errors="coerce").replace(
-                [np.inf, -np.inf], np.nan
-            )
-        else:
-            working[feature.name] = (
-                working[feature.name]
-                .map(lambda value: str(value) if pd.notna(value) else np.nan)
-                .astype(object)
-            )
-
-    duplicate_rows_removed = 0
-    if config.remove_duplicates:
-        before = len(working)
-        working = working.drop_duplicates(ignore_index=True)
-        duplicate_rows_removed = before - len(working)
-
-    target = working[config.target_column]
-    if config.task_type == "regression":
-        numeric_target = pd.to_numeric(target, errors="coerce")
-        valid_target = numeric_target.notna() & np.isfinite(numeric_target.astype(float))
-        working[config.target_column] = numeric_target
-    else:
-        valid_target = target.notna()
-    target_rows_removed = int((~valid_target).sum())
-    working = working.loc[valid_target].copy()
-
-    drop_columns = [
-        feature.name for feature in config.features if feature.missing_strategy == "drop_rows"
-    ]
-    dropped_feature_rows = (
-        int(working[drop_columns].isna().any(axis=1).sum()) if drop_columns else 0
-    )
-    if drop_columns:
-        working = working.dropna(subset=drop_columns).copy()
-
-    if len(working) < 2:
-        _reject(
-            "insufficient_rows", "Fewer than two usable rows remain after dataset-level cleaning."
-        )
-    if config.task_type == "regression":
-        if not all(pd.api.types.is_numeric_dtype(working[name]) for name in [config.target_column]):
-            _reject("invalid_target_type", "Regression requires a numeric target column.")
-    elif working[config.target_column].nunique(dropna=True) < 2:
-        _reject("invalid_target_classes", "Classification requires at least two target classes.")
-
-    if config.split.stratify:
-        counts = working[config.target_column].value_counts(dropna=True)
-        if not counts.empty and int(counts.min()) < 2:
-            _reject(
-                "stratification_not_possible",
-                "Every target class must contain at least two rows before stratification.",
-                "Add rows to the rare class or explicitly turn stratification off.",
-            )
-
-    train, validation, test = _split_frame(working, config)
-    if train.empty or test.empty or (config.split.validation_percent > 0 and validation.empty):
-        _reject("invalid_split", "Every requested data partition must contain at least one row.")
-    usable_rows = len(working)
+    partitions = _prepare_partitions(frame, config)
+    train = partitions.train
+    validation = partitions.validation
+    test = partitions.test
+    dataset_rows = partitions.dataset_rows
+    duplicate_rows_removed = partitions.duplicate_rows_removed
+    target_rows_removed = partitions.target_rows_removed
+    dropped_feature_rows = partitions.drop_rows_removed
+    usable_rows = partitions.usable_rows
 
     numeric_features = [feature for feature in config.features if feature.kind == "numeric"]
     categorical_features = [feature for feature in config.features if feature.kind == "categorical"]
@@ -490,7 +550,11 @@ def build_experiment_preview(
             categories.add(feature.fill_value)
         elif not categories and feature.missing_strategy == "most_frequent":
             categories.add("__missing__")
-        actual_values = {str(value) for value in working[feature.name].dropna().unique()}
+        actual_values = {
+            str(value)
+            for partition in (train, validation, test)
+            for value in partition[feature.name].dropna().unique()
+        }
         if feature.encoding == "ordinal":
             ordered = set(feature.ordinal_categories)
             unknown_order = actual_values - ordered
@@ -511,7 +575,9 @@ def build_experiment_preview(
                 )
             if (
                 feature.missing_strategy == "constant"
-                and working[feature.name].isna().any()
+                and any(
+                    partition[feature.name].isna().any() for partition in (train, validation, test)
+                )
                 and feature.fill_value not in ordered
             ):
                 _reject(
@@ -556,10 +622,6 @@ def build_experiment_preview(
                         "count": unseen_count,
                     }
                 )
-
-    # The split frames are now the working partitions; release the dataset-level
-    # projection before fitting feature pipelines to reduce peak API memory.
-    del working
 
     if generated_width > config.limits.max_generated_features:
         _reject(
@@ -612,23 +674,7 @@ def build_experiment_preview(
     # categories without asking ColumnTransformer.fit() to build a full transformed
     # training matrix as an intermediate result.
     for feature in [*numeric_features, *categorical_features]:
-        imputer = _prepare_imputer(feature, train[feature.name])
-        steps: list[tuple[str, object]] = [("imputer", imputer)]
-        if feature.kind == "categorical":
-            if feature.encoding == "one_hot":
-                encoder = OneHotEncoder(
-                    handle_unknown="ignore", sparse_output=selected_format == "sparse"
-                )
-            else:
-                encoder = OrdinalEncoder(
-                    categories=[list(feature.ordinal_categories)],
-                    handle_unknown="use_encoded_value",
-                    unknown_value=-1,
-                    dtype=np.float64,
-                )
-            steps.append(("encoder", encoder))
-
-        pipeline = Pipeline(steps)
+        pipeline = _build_feature_pipeline(feature, train[feature.name], selected_format)
         pipeline.fit(train[[feature.name]])
         fitted_transformers.append((feature, pipeline))
 
