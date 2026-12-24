@@ -4,10 +4,19 @@
 
   <!-- 60/30/10 palette: ink, slate and copper. -->
   <rect width="1200" height="340" rx="22" fill="#142127" />
-  <rect width="360" height="340" rx="22" fill="#30464D" />
-  <path d="M338 0H360V340H338Z" fill="#30464D" />
-  <path d="M360 28V312" stroke="#607177" stroke-opacity=".55" />
-  <path d="M1080 0H1178Q1200 0 1200 22V318Q1200 340 1178 340H1080V0Z" fill="#D9A16C" />
+
+  <!-- Slate field: an uneven, organic edge replaces the hard panel divider. -->
+  <path d="M0 0H296C333 0 363 14 361 48C358 83 337 101 359 130C384 162 365 185 350 209C333 238 367 259 357 286C349 311 358 329 385 340H0Z" fill="#30464D" />
+  <path d="M0 0H296C333 0 363 14 361 48C358 83 337 101 359 130C384 162 365 185 350 209C333 238 367 259 357 286C349 311 358 329 385 340" stroke="#607177" stroke-opacity=".35" stroke-width="1.2" />
+
+  <!-- Quiet tonal movement in the ink field, using the existing slate color. -->
+  <path d="M377 -32C462 20 436 78 515 111C602 147 638 88 710 112C780 135 791 205 872 219C930 229 976 193 1041 218C987 252 929 279 866 265C782 247 773 187 704 174C633 161 600 218 525 186C448 152 417 98 377 -32Z" fill="#30464D" fill-opacity=".22" />
+  <path d="M406 -18C480 31 471 80 535 103C604 128 653 80 711 103" stroke="#607177" stroke-opacity=".23" stroke-width="1.1" />
+  <path d="M465 340C548 290 505 251 454 224C409 200 430 172 455 147" stroke="#607177" stroke-opacity=".2" stroke-width="1.1" />
+  <path d="M734 340C811 300 778 267 818 244C857 222 912 248 957 229C1000 212 1023 191 1066 202" stroke="#607177" stroke-opacity=".2" stroke-width="1.1" />
+
+  <!-- Copper brand field: irregular curves soften the opposite edge. -->
+  <path d="M1128 0H1178Q1200 0 1200 22V318Q1200 340 1178 340H1118C1097 340 1088 322 1099 301C1115 271 1083 246 1097 215C1113 181 1084 151 1098 120C1114 87 1085 59 1099 29C1106 12 1115 0 1128 0Z" fill="#D9A16C" />
 
   <!-- Brand panel -->
   <path d="M60 151H94" stroke="#D9A16C" stroke-width="3" stroke-linecap="round" />
