@@ -75,6 +75,6 @@
     <text x="1075" y="242" fill="#F0EEE6" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing=".8" text-anchor="middle">MODEL</text>
   </g>
 
-  <!-- Minimal brand mark -->
-  <path d="M1108 222V116L1140 153L1172 116V222" stroke="#142127" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Simple, optically centered lettermark -->
+  <text x="1147" y="211" fill="#142127" font-family="Segoe UI Light, Segoe UI, Arial, sans-serif" font-size="116" font-weight="300" letter-spacing="-7" text-anchor="middle">M</text>
 </svg>
