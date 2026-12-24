@@ -1,7 +1,8 @@
 # Phase 5 — Training, monitoring and safe artifacts
 
-**Status:** P5-CP1 is implemented locally and targeted/full local verification passed; owner review
-is pending. Phase 4 was owner-approved and closed on 2026-12-24.
+**Status:** P5-CP1 is owner-approved and pushed; P5-CP2 is implemented locally and targeted/full
+local verification passed; owner review is pending. Phase 4 was owner-approved and closed on
+2026-12-24.
 
 **Governing decisions:** [ADR-0003](adr/0003-ingest-and-training-workers.md),
 [ADR-0004](adr/0004-artifact-format-skops.md),
@@ -31,8 +32,8 @@ the inference API (Phase 7), or speculative PyTorch/Hugging Face infrastructure 
 
 | Checkpoint | Scope                                             | Exit gate                                                                                                                                                                                                            | Status                                    |
 | ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Implemented locally; owner review pending |
-| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Planned                                   |
+| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`)     |
+| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Implemented locally; owner review pending |
 | P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Planned                                   |
 | P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped job records, validated submission, queue and memory admission, atomic dispatch and API tests pass against real PostgreSQL/Redis                                                              | Planned                                   |
 | P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions and cursor-based logs pass real-service tests                                                     | Planned                                   |
@@ -147,7 +148,56 @@ workflow, evaluation endpoint, artifact serialization or frontend changes are in
 - Random state and `n_jobs` are runtime-controlled, and same-seed supported estimators are repeatable.
 - Ruff, mypy and the relevant ML-engine tests pass; no unrelated lockfile or dependency changes occur.
 
-## 5. Change control
+## 5. P5-CP2 — Framework-independent training and evaluation
+
+### Scope and implementation
+
+- Add `mccarthy_ml.training.run_training_evaluation` without importing the API, database, Celery,
+  Redis or filesystem services. The input is the in-memory frame and the same typed Phase 4
+  `ExperimentPreviewConfig` used by the preparation preview.
+- Reuse Phase 4's configuration validation, dataset-level duplicate/target/drop-row cleanup,
+  deterministic split and memory/category checks. The preview and training paths share the same
+  partition builder and per-feature imputer/encoder factory.
+- Construct a fitted `ColumnTransformer` and estimator inside one scikit-learn `Pipeline`. Numeric
+  and categorical transformations retain the Phase 4 order; dense/sparse output is enforced at
+  inference as well as during fit. The fitted pipeline keeps preprocessing and estimator together
+  for the CP3 artifact boundary.
+- Fit imputation statistics, encoders and estimator on training rows only. Compute train, validation
+  and test metrics from actual predictions; validation is not used for fitting or early stopping in
+  this checkpoint. Held-out transformations and predictions run in bounded batches (256 rows by
+  default; supported batch size 1–4096).
+- Classification metrics: accuracy, macro precision, macro recall and macro F1; binary ROC-AUC and
+  bounded ROC/precision-recall curves use probability or decision scores. Multiclass macro
+  one-vs-rest ROC-AUC is emitted only when the estimator supplies genuine class probabilities.
+  Confusion matrices include the estimator's class order and any class absent from training.
+- Regression metrics: MAE, MSE, RMSE and R² when the partition has at least two rows. Test-only
+  actual-versus-predicted and residual-versus-predicted curves are capped at 200 points. Binary
+  classification test curves are capped at 101 points. Unsupported curves are omitted rather than
+  fabricated; all returned metric and curve values are finite.
+- `TrainingResult.as_dict()` returns bounded JSON-friendly metrics and curve data while excluding
+  the fitted model object. `TrainingResult.fitted_pipeline` exposes the fitted preprocessing/model
+  pipeline for the later artifact checkpoint.
+
+### Observed local verification
+
+- Targeted tests: 36 passed across the Phase 4 preview and Phase 5 training modules.
+- The training tests fit and evaluate every installed catalog estimator in both dense and sparse
+  formats. All 12 installed estimators passed; the two XGBoost entries remain unavailable because
+  the optional package is not installed.
+- Tests cover reproducibility, training-only imputation, validation/test partition metrics,
+  train-only estimator fit, binary SVC decision-score curves, multiclass probability-based AUC,
+  regression metrics/curves, sparse inference output, task/option rejection, cleaned-row counts,
+  bounded batch sizes and JSON-safe finite results.
+- Full repository verification and ordinary Playwright results are recorded in `PROGRESS.md`.
+  The real-service `@live` flow and hosted GitHub Actions are not part of this checkpoint.
+
+### Out of scope
+
+No persisted job, database migration/model, API route, Celery task, queue admission, worker lifecycle,
+heartbeat/log endpoint, cancellation handling, skops serialization, artifact manifest/allowlist or
+frontend workflow is added in CP2.
+
+## 6. Change control
 
 The accepted ADRs constrain this phase. Changes to preprocessing order, supported algorithms/options,
 matrix compatibility, artifact trust, queue semantics, resource admission or monitoring guarantees

@@ -125,10 +125,12 @@ gate passes positive and negative cases. See
 [ADR-0006](adr/0006-live-updates-by-polling.md).
 
 The checkpoint sequence and acceptance gates are defined in the
-[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 is implemented and locally verified;
-owner review is pending. It establishes the framework-independent 14-estimator catalog, typed
-option validation, matrix compatibility rules, and safe estimator construction. It does not yet
-queue or execute training jobs.
+[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 is owner-approved and pushed. P5-CP2 is
+implemented locally and its review is pending. The machine-learning package now provides the
+framework-independent 14-estimator catalog and a train/evaluate pipeline that reuses Phase 4
+preparation, fits only on training rows, evaluates train/validation/test partitions, and returns a
+fitted preprocessing-plus-estimator pipeline. Durable job submission, worker execution, artifact
+serialization and frontend integration remain later Phase 5 checkpoints.
 
 ## Phase 6 — Experiments, model registry and deletion
 

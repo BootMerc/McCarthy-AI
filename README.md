@@ -19,19 +19,19 @@
 
 McCarthy AI is being built to bring the tabular machine-learning workflow into one place: manage data, prepare experiments, train and evaluate models, keep versioned artifacts, and expose selected models through an inference API. The project is self-hosted by design, with a modular Python backend, a separate machine-learning package, and a typed web interface.
 
-> **Development status:** the foundation, account experience, dataset lifecycle, exploration, and experiment preparation are implemented. Phase 5 has started with the estimator catalog; actual training execution, model artifacts, model management, and deployment are still in development or on the roadmap.
+> **Development status:** the foundation, account experience, dataset lifecycle, exploration, and experiment preparation are implemented. Phase 5 now includes a 14-estimator catalog and a standalone training/evaluation pipeline; durable training jobs, safe model artifacts, model management, and deployment remain in development or on the roadmap.
 
 ---
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                                     |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                      |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                        |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented              |
-| Machine-learning workflows | 14-estimator catalog and constructor validation implemented locally; owner review pending; training execution not yet implemented |
-| Deployment and inference   | Planned roadmap milestone                                                                                                         |
+| Area                       | Current state                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                     |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                       |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                             |
+| Machine-learning workflows | 14-estimator catalog and train/evaluate pipeline implemented locally; CP2 owner review pending; durable jobs and artifacts remain in development |
+| Deployment and inference   | Planned roadmap milestone                                                                                                                        |
 
 ## Development timeline
 
@@ -51,7 +51,7 @@ The project is being delivered in reviewable phases. This timeline highlights th
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
 
-Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5 is now underway; its checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5 now has a validated estimator catalog and a framework-independent fit/evaluate pipeline; the durable job lifecycle and safe artifact workflow are still to come. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 

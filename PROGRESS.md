@@ -1236,8 +1236,8 @@ approved this evidence on 2026-12-24; Phase 4 is closed. CP6 was committed and p
 
 ## Phase 5 — P5-CP1 algorithm catalog and estimator construction (2026-12-24)
 
-**Status:** implemented locally; targeted and full local verification passed; owner review pending.
-No commit or push has been made.
+**Status:** owner-approved and pushed in `c53646a`; the Phase 5 plan and roadmap update was pushed
+in `ef81672`, followed by the documentation-formatting CI update in `5b8d56b`.
 
 ### Delivered
 
@@ -1269,3 +1269,44 @@ No commit or push has been made.
   real-service stack and was not run for this ML-only checkpoint.
 - The production build retains the existing non-blocking Vite bundle-size advisory (545.77 kB JS,
   161.69 kB gzip). Hosted GitHub Actions were not run.
+
+## Phase 5 — P5-CP2 framework-independent training and evaluation (2026-12-24)
+
+**Status:** implemented locally; targeted and full local verification passed; owner review pending.
+No commit or push has been made.
+
+### Delivered
+
+- Refactored `ml_engine/src/mccarthy_ml/experiment_preview.py` to expose shared, internal helpers
+  for dataset-level cleanup, deterministic train/validation/test splitting, and per-feature
+  imputer/encoder construction. The preview and training paths now use the same preparation
+  implementation and the same feature transformation factory.
+- Added `ml_engine/src/mccarthy_ml/training.py` with `run_training_evaluation`, a framework-independent
+  fit/evaluate entry point. It reuses the Phase 4 preparation gate for validation, split feasibility,
+  category/feature limits, matrix selection and memory estimates.
+- Fits preprocessing and the selected catalog estimator on training rows only. The returned fitted
+  scikit-learn `Pipeline` retains the preprocessing and estimator together for the CP3 artifact
+  boundary. Dense and CSR sparse output are preserved for later prediction.
+- Evaluates train, validation and test partitions with bounded prediction batches. Classification
+  reports accuracy, macro precision/recall/F1, confusion matrices, binary ROC-AUC and supported
+  curves; multiclass probability-based OVR AUC is emitted only when genuine class probabilities
+  are available. Regression reports MAE, MSE, RMSE and R², plus bounded test-only diagnostic curves.
+- Metric and curve data is finite and bounded. `TrainingResult.as_dict()` returns JSON-friendly
+  evaluation data without serializing or exposing the fitted pipeline object.
+- Added `ml_engine/tests/test_training.py`, including a fit/evaluate smoke matrix for every installed
+  catalog estimator in both dense and sparse formats. No API route, migration, persisted job, Celery
+  task, worker lifecycle, artifact serializer or frontend workflow was added.
+
+### Verification evidence
+
+- Targeted Phase 4 preview and Phase 5 training tests: `36 passed`.
+- All 12 installed catalog estimators trained and evaluated in both dense and sparse modes. The two
+  XGBoost entries were unavailable because the optional package is not installed.
+- Ruff format/check passed; mypy passed for both ML-engine source modules.
+- `scripts/verify.ps1 -SkipE2E` passed: Python suite `409 passed, 22 deselected`; Ruff format/check;
+  mypy (34 source files); frontend Prettier, ESLint, TypeScript, OpenAPI consistency, 46 Vitest tests;
+  production build; Compose configuration; and `git diff --check`.
+- Ordinary Playwright suite: `9 passed, 1 skipped`. The skipped `@live` case requires the isolated
+  real-service stack and was not run for this ML-only checkpoint.
+- The production build retains the existing non-blocking Vite bundle-size advisory (545.77 kB JS,
+  161.69 kB gzip). Hosted GitHub Actions were not run. No dependency or lockfile changes were made.
