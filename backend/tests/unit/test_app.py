@@ -74,6 +74,17 @@ def test_authentication_api_is_present_in_openapi() -> None:
     assert expected <= actual
 
 
+def test_training_submission_api_is_present_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+
+    operation = schema["paths"]["/datasets/{dataset_id}/versions/{version_id}/training-jobs"][
+        "post"
+    ]
+    assert operation["responses"]["202"]["description"]
+    request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
+    assert request_schema["$ref"].endswith("/TrainingJobSubmissionRequest")
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)

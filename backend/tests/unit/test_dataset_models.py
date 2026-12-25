@@ -6,7 +6,13 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
 from mccarthy_api.accounts.models import User  # noqa: F401
-from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob, StorageDeletion
+from mccarthy_api.datasets.models import (
+    Dataset,
+    DatasetVersion,
+    IngestionJob,
+    StorageDeletion,
+    TrainingJob,
+)
 
 
 def test_datasets_are_owned_by_users_and_have_bounded_names() -> None:
@@ -79,14 +85,46 @@ def test_storage_deletion_journal_survives_source_resource_deletion() -> None:
     }
 
 
+def test_training_jobs_are_owner_scoped_durable_queue_records() -> None:
+    table = TrainingJob.__table__
+    owner_foreign_key = next(iter(table.c.owner_id.foreign_keys))
+    version_foreign_key = next(iter(table.c.dataset_version_id.foreign_keys))
+
+    assert owner_foreign_key.target_fullname == "users.id"
+    assert owner_foreign_key.ondelete == "CASCADE"
+    assert version_foreign_key.target_fullname == "dataset_versions.id"
+    assert version_foreign_key.ondelete == "CASCADE"
+    assert table.c.algorithm_parameters.type.__class__.__name__ == "JSONB"
+    assert table.c.experiment_config.type.__class__.__name__ == "JSONB"
+    assert {constraint.name for constraint in table.constraints if constraint.name} >= {
+        "ck_training_jobs_status",
+        "ck_training_jobs_attempt_count",
+        "ck_training_jobs_memory_positive",
+        "ck_training_jobs_task_type",
+        "ck_training_jobs_matrix_format",
+        "ck_training_jobs_train_rows_positive",
+        "ck_training_jobs_feature_count_positive",
+        "ck_training_jobs_running_timestamps",
+        "ck_training_jobs_completed_timestamp",
+    }
+    assert {index.name for index in table.indexes} >= {
+        "ix_training_jobs_owner_queue",
+        "ix_training_jobs_dispatch",
+        "ix_training_jobs_running_heartbeat",
+    }
+
+
 def test_dataset_tables_compile_for_postgresql_with_lifecycle_constraints() -> None:
     dataset_sql = str(CreateTable(Dataset.__table__).compile(dialect=postgresql.dialect()))
     version_sql = str(CreateTable(DatasetVersion.__table__).compile(dialect=postgresql.dialect()))
     job_sql = str(CreateTable(IngestionJob.__table__).compile(dialect=postgresql.dialect()))
     deletion_sql = str(CreateTable(StorageDeletion.__table__).compile(dialect=postgresql.dialect()))
+    training_sql = str(CreateTable(TrainingJob.__table__).compile(dialect=postgresql.dialect()))
 
     assert "ON DELETE CASCADE" in dataset_sql
     assert "raw_sha256 ~ '^[0-9a-f]{64}$'" in version_sql
     assert "status <> 'ready' OR" in version_sql
     assert "status <> 'running' OR" in job_sql
     assert "status <> 'done' OR" in deletion_sql
+    assert "memory_estimate_bytes <= memory_budget_bytes" in training_sql
+    assert "ON DELETE CASCADE" in training_sql

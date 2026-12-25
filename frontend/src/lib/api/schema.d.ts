@@ -276,6 +276,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/versions/{version_id}/training-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Training Job
+         * @description Validate and persist one owner-scoped training request as a durable queue entry.
+         */
+        post: operations["submit_training_job_datasets__dataset_id__versions__version_id__training_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/deletion-impact": {
         parameters: {
             query?: never;
@@ -367,6 +387,10 @@ export interface components {
             versions: components["schemas"]["DatasetDeletionVersionImpact"][];
             /** Jobs */
             jobs: {
+                [key: string]: number;
+            };
+            /** Training Jobs */
+            training_jobs: {
                 [key: string]: number;
             };
             /** Files By Kind */
@@ -812,6 +836,104 @@ export interface components {
             sessions_revoked: number;
         };
         /**
+         * TrainingJobResponse
+         * @description Public durable training-job receipt; private config and storage keys stay hidden.
+         */
+        TrainingJobResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Algorithm Id */
+            algorithm_id: string;
+            /**
+             * Matrix Format
+             * @enum {string}
+             */
+            matrix_format: "dense" | "sparse";
+            /** Memory Estimate Bytes */
+            memory_estimate_bytes: number;
+            /** Memory Budget Bytes */
+            memory_budget_bytes: number;
+            /** Train Rows */
+            train_rows: number;
+            /** Generated Feature Count */
+            generated_feature_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * TrainingJobSubmissionRequest
+         * @description Reviewed preparation settings plus one catalog-owned estimator selection.
+         */
+        TrainingJobSubmissionRequest: {
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Target Column */
+            target_column: string;
+            /** Features */
+            features: components["schemas"]["ExperimentFeatureConfigurationRequest"][];
+            /**
+             * Remove Duplicates
+             * @default false
+             */
+            remove_duplicates: boolean;
+            /**
+             * Train Percent
+             * @default 70
+             */
+            train_percent: number;
+            /**
+             * Validation Percent
+             * @default 0
+             */
+            validation_percent: number;
+            /**
+             * Test Percent
+             * @default 30
+             */
+            test_percent: number;
+            /**
+             * Random Seed
+             * @default 42
+             */
+            random_seed: number;
+            /**
+             * Stratify
+             * @default true
+             */
+            stratify: boolean;
+            /**
+             * Matrix Format
+             * @default auto
+             * @enum {string}
+             */
+            matrix_format: "auto" | "dense" | "sparse";
+            /** Algorithm Id */
+            algorithm_id: string;
+            /** Algorithm Parameters */
+            algorithm_parameters?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * UserResponse
          * @description Public account fields; password hashes and session tokens are never serialized.
          */
@@ -1211,7 +1333,7 @@ export interface operations {
                     "application/json": components["schemas"]["DatasetDeletionResponse"];
                 };
             };
-            /** @description The impact is stale or ingestion jobs block deletion. */
+            /** @description The impact is stale or active ingestion/training jobs block deletion. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1332,6 +1454,54 @@ export interface operations {
             };
             /** @description The experiment draft violates preprocessing or resource limits. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    submit_training_job_datasets__dataset_id__versions__version_id__training_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingJobSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingJobResponse"];
+                };
+            };
+            /** @description The selected dataset version is not ready. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The experiment, estimator, or resource estimate is invalid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The per-user or global training queue is full. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

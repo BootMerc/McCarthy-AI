@@ -183,6 +183,96 @@ class IngestionJob(Base):
     last_dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class TrainingJob(Base):
+    """Durable owner-scoped training request and PostgreSQL dispatch-outbox record."""
+
+    __tablename__ = "training_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')",
+            name="ck_training_jobs_status",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_training_jobs_attempt_count"),
+        CheckConstraint(
+            "memory_estimate_bytes > 0 AND memory_budget_bytes > 0 "
+            "AND memory_estimate_bytes <= memory_budget_bytes",
+            name="ck_training_jobs_memory_positive",
+        ),
+        CheckConstraint(
+            "task_type IN ('classification', 'regression')",
+            name="ck_training_jobs_task_type",
+        ),
+        CheckConstraint(
+            "matrix_format IN ('dense', 'sparse')",
+            name="ck_training_jobs_matrix_format",
+        ),
+        CheckConstraint("train_rows > 0", name="ck_training_jobs_train_rows_positive"),
+        CheckConstraint(
+            "generated_feature_count > 0", name="ck_training_jobs_feature_count_positive"
+        ),
+        CheckConstraint(
+            "status <> 'running' OR (started_at IS NOT NULL AND heartbeat_at IS NOT NULL)",
+            name="ck_training_jobs_running_timestamps",
+        ),
+        CheckConstraint(
+            "status NOT IN ('succeeded', 'failed', 'cancelled') OR completed_at IS NOT NULL",
+            name="ck_training_jobs_completed_timestamp",
+        ),
+        ForeignKeyConstraint(
+            ["owner_id"], ["users.id"], name="fk_training_jobs_owner_id_users", ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["dataset_version_id"],
+            ["dataset_versions.id"],
+            name="fk_training_jobs_dataset_version_id",
+            ondelete="CASCADE",
+        ),
+        Index("ix_training_jobs_owner_queue", "owner_id", "status", "created_at"),
+        Index(
+            "ix_training_jobs_dispatch",
+            "status",
+            "next_attempt_at",
+            "last_dispatched_at",
+        ),
+        Index(
+            "ix_training_jobs_running_heartbeat",
+            "heartbeat_at",
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    dataset_version_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="queued", server_default=text("'queued'")
+    )
+    task_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    algorithm_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    algorithm_parameters: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    experiment_config: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    matrix_format: Mapped[str] = mapped_column(String(10), nullable=False)
+    memory_estimate_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    memory_budget_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    train_rows: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    generated_feature_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    celery_task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class StorageDeletion(Base):
     """Retryable file-deletion journal; intentionally has no resource foreign key."""
 

@@ -25,6 +25,7 @@ from mccarthy_api.datasets.models import (
     DatasetVersion,
     IngestionJob,
     StorageDeletion,
+    TrainingJob,
 )
 from mccarthy_api.datasets.reconcile import reconcile_unreferenced_files
 from mccarthy_api.datasets.storage import resolve_storage_path
@@ -438,6 +439,85 @@ def test_dataset_deletion_is_blocked_while_an_ingestion_job_is_running(
                 with Session(engine) as db:
                     assert db.get(Dataset, dataset_id) is not None
                     assert set(db.scalars(select(StorageDeletion.id))) == journal_before
+            finally:
+                engine.dispose()
+    finally:
+        _cleanup(settings, [email], [ip])
+
+
+def test_dataset_deletion_is_blocked_while_a_training_job_is_queued(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A queued training request retains the immutable source snapshot until it is handled."""
+    from mccarthy_api.datasets import router as datasets_router
+
+    settings = _settings(tmp_path / "queued-training-deletion-storage")
+    email, ip = f"queued-training-delete-{uuid4().hex}@example.test", _new_ip()
+    monkeypatch.setattr(datasets_router, "_queue_storage_purge", lambda: None)
+    try:
+        with TestClient(create_app(settings=settings), client=(ip, 8106)) as client:
+            _sign_in(client, email, "Queued Training Owner")
+            dataset_id, file_paths = _seed_deletion_dataset(settings, email)
+
+            engine = create_database_engine(settings)
+            try:
+                with Session(engine) as db:
+                    dataset = db.get(Dataset, dataset_id)
+                    assert dataset is not None
+                    owner_id = dataset.owner_id
+                    version = db.scalar(
+                        select(DatasetVersion).where(DatasetVersion.dataset_id == dataset_id)
+                    )
+                    assert version is not None
+                    db.add(
+                        TrainingJob(
+                            owner_id=owner_id,
+                            dataset_version_id=version.id,
+                            status="queued",
+                            task_type="classification",
+                            algorithm_id="logistic_regression",
+                            algorithm_parameters={"C": 1.0},
+                            experiment_config={"target_column": "target"},
+                            matrix_format="dense",
+                            memory_estimate_bytes=1024,
+                            memory_budget_bytes=4096,
+                            train_rows=2,
+                            generated_feature_count=1,
+                        )
+                    )
+                    db.commit()
+
+                preview = client.get(f"/datasets/{dataset_id}/deletion-impact")
+                assert preview.status_code == 200, preview.text
+                impact = preview.json()
+                assert impact["training_jobs"]["queued"] == 1
+                assert impact["blockers"] == [
+                    {
+                        "code": "queued_training_jobs",
+                        "count": 1,
+                        "message": "Wait for queued model training jobs to finish or be cancelled before deleting.",
+                    }
+                ]
+                with Session(engine) as db:
+                    journal_before = set(db.scalars(select(StorageDeletion.id)))
+
+                csrf = client.get("/auth/csrf").json()["csrf_token"]
+                blocked = client.delete(
+                    f"/datasets/{dataset_id}",
+                    params={"cascade": "true", "impact_token": impact["impact_token"]},
+                    headers={"X-CSRF-Token": csrf},
+                )
+                assert blocked.status_code == 409, blocked.text
+                assert blocked.json()["error"]["code"] == "dataset_delete_blocked"
+                assert all(path.exists() for path in file_paths)
+                with Session(engine) as db:
+                    assert db.get(Dataset, dataset_id) is not None
+                    assert set(db.scalars(select(StorageDeletion.id))) == journal_before
+                    assert (
+                        db.scalar(select(TrainingJob.id).where(TrainingJob.owner_id == owner_id))
+                        is not None
+                    )
             finally:
                 engine.dispose()
     finally:

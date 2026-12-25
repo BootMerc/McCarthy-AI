@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pandas as pd
@@ -14,10 +16,13 @@ from fastapi import HTTPException
 from starlette.responses import Response
 
 from mccarthy_api.core.settings import get_settings
+from mccarthy_api.datasets.models import TrainingJob
 from mccarthy_api.datasets.router import (
     ExperimentPreviewRequest,
+    TrainingJobSubmissionRequest,
     preview_dataset_experiment,
     resolve_storage_path,
+    submit_training_job,
 )
 
 
@@ -27,6 +32,35 @@ class _Database:
 
     def scalar(self, _statement: object) -> object | None:
         return self.version
+
+
+class _TrainingDatabase:
+    def __init__(self, scalar_values: list[object]) -> None:
+        self.scalar_values = iter(scalar_values)
+        self.job: object | None = None
+        self.committed = False
+        self.rolled_back = False
+
+    def scalar(self, _statement: object) -> object | None:
+        return next(self.scalar_values)
+
+    def execute(self, _statement: object, _parameters: object = None) -> None:
+        return None
+
+    def add(self, job: object) -> None:
+        self.job = job
+
+    def flush(self) -> None:
+        return None
+
+    def refresh(self, job: object) -> None:
+        cast(TrainingJob, job).created_at = datetime.now(UTC)
+
+    def commit(self) -> None:
+        self.committed = True
+
+    def rollback(self) -> None:
+        self.rolled_back = True
 
 
 def _profile_columns() -> list[dict[str, object]]:
@@ -73,6 +107,16 @@ def _payload() -> ExperimentPreviewRequest:
             "random_seed": 42,
             "stratify": True,
             "matrix_format": "auto",
+        }
+    )
+
+
+def _training_payload() -> TrainingJobSubmissionRequest:
+    return TrainingJobSubmissionRequest.model_validate(
+        {
+            **_payload().model_dump(mode="python"),
+            "algorithm_id": "logistic_regression",
+            "algorithm_parameters": {"C": 2.0},
         }
     )
 
@@ -190,3 +234,136 @@ def test_experiment_preview_endpoint_rejects_oversized_source_projection(
 
     assert caught.value.status_code == 422
     assert caught.value.detail["code"] == "preview_input_memory_exceeded"
+
+
+def test_training_submission_persists_validated_config_and_memory_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _request(tmp_path)
+    settings = request.app.state.settings
+    user_id = uuid4()
+    version_id = uuid4()
+    preview = SimpleNamespace(
+        matrix_format="dense",
+        memory_estimate={
+            "selected_bytes": 16_384,
+            "budget_bytes": settings.train_memory_budget_mb * 1024 * 1024,
+        },
+        split_rows={"train": 28, "validation": 0, "test": 12},
+        generated_feature_count=3,
+    )
+    monkeypatch.setattr(
+        "mccarthy_api.datasets.router.preview_dataset_experiment", lambda **_kwargs: preview
+    )
+    db = _TrainingDatabase([user_id, 0, 0, version_id])
+    response = submit_training_job(
+        dataset_id=uuid4(),
+        version_id=version_id,
+        payload=_training_payload(),
+        request=request,  # type: ignore[arg-type]
+        response=Response(),
+        db=db,  # type: ignore[arg-type]
+        user=SimpleNamespace(id=user_id),  # type: ignore[arg-type]
+    )
+
+    assert response.status == "queued"
+    assert response.id
+    assert response.algorithm_id == "logistic_regression"
+    assert response.memory_estimate_bytes == 16_384
+    assert response.memory_estimate_bytes <= response.memory_budget_bytes
+    assert db.committed is True
+    assert db.rolled_back is False
+    assert db.job is not None
+    assert db.job.algorithm_parameters == {
+        "C": 2.0,
+        "solver": "lbfgs",
+        "max_iter": 1_000,
+        "class_weight": None,
+    }
+    assert "algorithm_id" not in db.job.experiment_config
+    assert "algorithm_parameters" not in db.job.experiment_config
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected_code"),
+    [
+        ([20], "queue_full"),
+        ([0, 3], "user_queue_full"),
+    ],
+)
+def test_training_submission_rejects_full_global_or_owner_queue(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    counts: list[int],
+    expected_code: str,
+) -> None:
+    request = _request(tmp_path)
+    settings = request.app.state.settings
+    user_id = uuid4()
+    preview = SimpleNamespace(
+        matrix_format="dense",
+        memory_estimate={
+            "selected_bytes": 16_384,
+            "budget_bytes": settings.train_memory_budget_mb * 1024 * 1024,
+        },
+        split_rows={"train": 28, "validation": 0, "test": 12},
+        generated_feature_count=3,
+    )
+    monkeypatch.setattr(
+        "mccarthy_api.datasets.router.preview_dataset_experiment", lambda **_kwargs: preview
+    )
+    db = _TrainingDatabase([user_id, *counts])
+
+    with pytest.raises(HTTPException) as caught:
+        submit_training_job(
+            dataset_id=uuid4(),
+            version_id=uuid4(),
+            payload=_training_payload(),
+            request=request,  # type: ignore[arg-type]
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=SimpleNamespace(id=user_id),  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 429
+    assert caught.value.detail["code"] == expected_code
+    assert caught.value.headers == {"Retry-After": "30"}
+    assert db.job is None
+
+
+def test_training_submission_rejects_task_mismatched_algorithm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _request(tmp_path)
+    settings = request.app.state.settings
+    monkeypatch.setattr(
+        "mccarthy_api.datasets.router.preview_dataset_experiment",
+        lambda **_kwargs: SimpleNamespace(
+            matrix_format="dense",
+            memory_estimate={
+                "selected_bytes": 16_384,
+                "budget_bytes": settings.train_memory_budget_mb * 1024 * 1024,
+            },
+            split_rows={"train": 28, "validation": 0, "test": 12},
+            generated_feature_count=3,
+        ),
+    )
+    payload = _training_payload().model_copy(
+        update={"task_type": "regression", "algorithm_id": "logistic_regression"}
+    )
+    db = _TrainingDatabase([])
+
+    with pytest.raises(HTTPException) as caught:
+        submit_training_job(
+            dataset_id=uuid4(),
+            version_id=uuid4(),
+            payload=payload,
+            request=request,  # type: ignore[arg-type]
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=SimpleNamespace(id=uuid4()),  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 422
+    assert caught.value.detail["code"] == "task_type_mismatch"
+    assert db.job is None

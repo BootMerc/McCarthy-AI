@@ -35,7 +35,13 @@ from mccarthy_api.datasets.deletion_tokens import (
     issue_impact_token,
     verify_impact_token,
 )
-from mccarthy_api.datasets.models import Dataset, DatasetVersion, IngestionJob, StorageDeletion
+from mccarthy_api.datasets.models import (
+    Dataset,
+    DatasetVersion,
+    IngestionJob,
+    StorageDeletion,
+    TrainingJob,
+)
 from mccarthy_api.datasets.preview import PreviewCell, read_parquet_preview
 from mccarthy_api.datasets.storage import (
     MEBIBYTE,
@@ -50,6 +56,7 @@ from mccarthy_api.datasets.storage import (
     resolve_storage_path,
     store_upload,
 )
+from mccarthy_ml.algorithms import AlgorithmConfigurationError, validate_algorithm_configuration
 from mccarthy_ml.experiment_preview import (
     ExperimentPreviewConfig,
     ExperimentPreviewError,
@@ -62,6 +69,7 @@ from mccarthy_ml.experiment_preview import (
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 system_router = APIRouter(prefix="/system", tags=["system"])
 INGEST_QUEUE_LOCK_ID = 1_296_255_316  # Stable PostgreSQL advisory-lock key for queue admission.
+TRAINING_QUEUE_LOCK_ID = 1_296_255_317  # Separate lock for global training queue admission.
 MAX_UPLOAD_FORM_FIELD_BYTES = 64 * 1024
 logger = logging.getLogger("mccarthy_api.datasets")
 
@@ -131,6 +139,30 @@ class ExperimentPreviewRequest(BaseModel):
     matrix_format: Literal["auto", "dense", "sparse"] = "auto"
 
     model_config = ConfigDict(extra="forbid")
+
+
+class TrainingJobSubmissionRequest(ExperimentPreviewRequest):
+    """Reviewed preparation settings plus one catalog-owned estimator selection."""
+
+    algorithm_id: str = Field(min_length=1, max_length=64)
+    algorithm_parameters: dict[str, object] = Field(default_factory=dict)
+
+
+class TrainingJobResponse(BaseModel):
+    """Public durable training-job receipt; private config and storage keys stay hidden."""
+
+    id: UUID
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    task_type: Literal["classification", "regression"]
+    algorithm_id: str
+    matrix_format: Literal["dense", "sparse"]
+    memory_estimate_bytes: int
+    memory_budget_bytes: int
+    train_rows: int
+    generated_feature_count: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ExperimentUnseenCategoryResponse(BaseModel):
@@ -240,6 +272,7 @@ class DatasetDeletionImpactResponse(BaseModel):
     dataset: dict[str, object]
     versions: list[DatasetDeletionVersionImpact]
     jobs: dict[str, int]
+    training_jobs: dict[str, int]
     files_by_kind: list[DatasetDeletionFileKindImpact]
     total_file_count: int
     total_bytes: int
@@ -308,6 +341,7 @@ def _dataset_deletion_impact(
     dataset: Dataset,
     versions: list[DatasetVersion],
     jobs: list[IngestionJob],
+    training_jobs: list[TrainingJob],
     settings: Settings,
 ) -> DatasetDeletionImpactResponse:
     """Build the exact owner-visible cascade summary and bind a short-lived token to it."""
@@ -316,6 +350,12 @@ def _dataset_deletion_impact(
     for job in jobs:
         if job.status in job_counts:
             job_counts[job.status] += 1
+    training_job_counts = {
+        state: 0 for state in ("queued", "running", "succeeded", "failed", "cancelled")
+    }
+    for training_job in training_jobs:
+        if training_job.status in training_job_counts:
+            training_job_counts[training_job.status] += 1
 
     version_impacts = [
         DatasetDeletionVersionImpact(
@@ -364,11 +404,28 @@ def _dataset_deletion_impact(
                 "message": "Wait for active dataset processing to finish before deleting.",
             }
         )
+    if training_job_counts["queued"]:
+        blockers.append(
+            {
+                "code": "queued_training_jobs",
+                "count": training_job_counts["queued"],
+                "message": "Wait for queued model training jobs to finish or be cancelled before deleting.",
+            }
+        )
+    if training_job_counts["running"]:
+        blockers.append(
+            {
+                "code": "running_training_jobs",
+                "count": training_job_counts["running"],
+                "message": "Wait for active model training jobs to finish or be cancelled before deleting.",
+            }
+        )
 
     impact_data: dict[str, object] = {
         "dataset": {"id": str(dataset.id), "name": dataset.name},
         "versions": [version.model_dump(mode="json") for version in version_impacts],
         "jobs": job_counts,
+        "training_jobs": training_job_counts,
         "files_by_kind": [item.model_dump(mode="json") for item in files_by_kind],
         "total_file_count": raw_count + len(parquet_versions),
         "total_bytes": sum(item.total_bytes for item in files_by_kind),
@@ -470,6 +527,37 @@ def _lock_ingest_queue(db: Session, settings: Settings) -> None:
             429,
             "queue_full",
             "The dataset processing queue is full. Try again later.",
+            retry_after=30,
+        )
+
+
+def _lock_training_queue(db: Session, user_id: UUID, settings: Settings) -> None:
+    """Serialize owner/global queue admission before inserting a durable training job."""
+    _lock_owner(db, user_id)
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_id)"),
+        {"lock_id": TRAINING_QUEUE_LOCK_ID},
+    )
+    global_queued = db.scalar(
+        select(func.count()).select_from(TrainingJob).where(TrainingJob.status == "queued")
+    )
+    if int(global_queued or 0) >= settings.max_queued_training_jobs:
+        raise _raise_error(
+            429,
+            "queue_full",
+            "The training queue is full. Try again later.",
+            retry_after=30,
+        )
+    owner_queued = db.scalar(
+        select(func.count())
+        .select_from(TrainingJob)
+        .where(TrainingJob.owner_id == user_id, TrainingJob.status == "queued")
+    )
+    if int(owner_queued or 0) >= settings.max_queued_jobs_per_user:
+        raise _raise_error(
+            429,
+            "user_queue_full",
+            "You already have the maximum number of queued training jobs. Try again after one finishes.",
             retry_after=30,
         )
 
@@ -941,6 +1029,129 @@ def preview_dataset_experiment(
     return ExperimentPreviewResponse.model_validate(result)
 
 
+@router.post(
+    "/{dataset_id}/versions/{version_id}/training-jobs",
+    response_model=TrainingJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        409: {"description": "The selected dataset version is not ready."},
+        422: {"description": "The experiment, estimator, or resource estimate is invalid."},
+        429: {"description": "The per-user or global training queue is full."},
+    },
+)
+def submit_training_job(
+    dataset_id: UUID,
+    version_id: UUID,
+    payload: TrainingJobSubmissionRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> TrainingJobResponse:
+    """Validate and persist one owner-scoped training request as a durable queue entry."""
+    settings = _settings(request)
+
+    # Use the exact same ready-snapshot, feature, split and ADR-0009 preparation gate as the
+    # interactive preview. This computes estimates but never fits an estimator or persists a
+    # transformed dataset.
+    preview = preview_dataset_experiment(
+        dataset_id=dataset_id,
+        version_id=version_id,
+        payload=payload,
+        request=request,
+        response=Response(),
+        db=db,
+        user=user,
+    )
+    try:
+        spec = validate_algorithm_configuration(
+            payload.algorithm_id,
+            payload.task_type,
+            payload.algorithm_parameters,
+            matrix_format=preview.matrix_format,
+        )
+    except AlgorithmConfigurationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": exc.code,
+                "message": exc.message,
+                "remedies": [
+                    "Choose an available estimator for this task and matrix format, then correct its parameters."
+                ],
+            },
+        ) from exc
+
+    memory_estimate_bytes = int(preview.memory_estimate["selected_bytes"])
+    memory_budget_bytes = int(preview.memory_estimate["budget_bytes"])
+    if (
+        memory_estimate_bytes <= 0
+        or memory_budget_bytes != settings.train_memory_budget_mb * MEBIBYTE
+        or memory_estimate_bytes > memory_budget_bytes
+    ):
+        raise _raise_error(
+            422,
+            "memory_estimate_exceeded",
+            "The estimated training matrix does not fit the configured training memory budget.",
+        )
+
+    # Persist a fully expanded, JSON-safe parameter set. Runtime-only random_state and n_jobs
+    # are intentionally supplied by the future worker and can never be user-controlled.
+    effective_parameters: dict[str, object] = {
+        parameter.name: parameter.default for parameter in spec.parameters
+    }
+    effective_parameters.update(payload.algorithm_parameters)
+    experiment_config = payload.model_dump(
+        mode="json", exclude={"algorithm_id", "algorithm_parameters"}
+    )
+
+    try:
+        _lock_training_queue(db, user.id, settings)
+        version_exists = db.scalar(
+            select(DatasetVersion.id)
+            .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
+            .where(
+                Dataset.id == dataset_id,
+                Dataset.owner_id == user.id,
+                DatasetVersion.id == version_id,
+                DatasetVersion.status == "ready",
+            )
+            .with_for_update(of=DatasetVersion)
+        )
+        if version_exists is None:
+            raise _raise_error(
+                409,
+                "dataset_not_ready",
+                "The selected dataset version is no longer ready for training.",
+            )
+
+        job = TrainingJob(
+            id=uuid4(),
+            owner_id=user.id,
+            dataset_version_id=version_id,
+            status="queued",
+            task_type=payload.task_type,
+            algorithm_id=payload.algorithm_id,
+            algorithm_parameters=effective_parameters,
+            experiment_config=experiment_config,
+            matrix_format=preview.matrix_format,
+            memory_estimate_bytes=memory_estimate_bytes,
+            memory_budget_bytes=memory_budget_bytes,
+            train_rows=int(preview.split_rows["train"]),
+            generated_feature_count=preview.generated_feature_count,
+        )
+        db.add(job)
+        db.flush()
+        db.refresh(job)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    response.headers["Cache-Control"] = "no-store"
+    return TrainingJobResponse.model_validate(job)
+
+
 @router.get(
     "/{dataset_id}/deletion-impact",
     response_model=DatasetDeletionImpactResponse,
@@ -977,15 +1188,30 @@ def get_dataset_deletion_impact(
         if version_ids
         else []
     )
+    training_jobs = (
+        list(
+            db.scalars(
+                select(TrainingJob)
+                .where(TrainingJob.dataset_version_id.in_(version_ids))
+                .order_by(TrainingJob.created_at)
+            )
+        )
+        if version_ids
+        else []
+    )
     response.headers["Cache-Control"] = "no-store"
-    return _dataset_deletion_impact(dataset, versions, jobs, _settings(request))
+    return _dataset_deletion_impact(dataset, versions, jobs, training_jobs, _settings(request))
 
 
 @router.delete(
     "/{dataset_id}",
     response_model=DatasetDeletionResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    responses={409: {"description": "The impact is stale or ingestion jobs block deletion."}},
+    responses={
+        409: {
+            "description": "The impact is stale or active ingestion/training jobs block deletion."
+        }
+    },
 )
 def delete_dataset(
     dataset_id: UUID,
@@ -1004,9 +1230,9 @@ def delete_dataset(
             "Dataset deletion requires explicit cascade confirmation.",
         )
 
-    # Serialize with uploads at the owner/dataset level, then use the worker's job -> version
-    # ordering. The worker claims a job before updating its version; reversing these two locks
-    # here could deadlock a claim or failure transition against a confirmed deletion.
+    # Serialize with submissions at the owner/dataset level, then lock job rows before versions.
+    # Workers claim their durable job row before touching the immutable dataset version; reversing
+    # this order could deadlock a claim or terminal transition against confirmed deletion.
     _lock_owner(db, user.id)
     dataset = db.scalar(
         select(Dataset)
@@ -1034,6 +1260,18 @@ def delete_dataset(
         if version_ids
         else []
     )
+    training_jobs = (
+        list(
+            db.scalars(
+                select(TrainingJob)
+                .where(TrainingJob.dataset_version_id.in_(version_ids))
+                .order_by(TrainingJob.created_at)
+                .with_for_update()
+            )
+        )
+        if version_ids
+        else []
+    )
     versions = list(
         db.scalars(
             select(DatasetVersion)
@@ -1043,7 +1281,7 @@ def delete_dataset(
         )
     )
     settings = _settings(request)
-    impact = _dataset_deletion_impact(dataset, versions, jobs, settings)
+    impact = _dataset_deletion_impact(dataset, versions, jobs, training_jobs, settings)
     response.headers["Cache-Control"] = "no-store"
 
     fingerprint_data = impact.model_dump(mode="json", exclude={"impact_token", "expires_at"})
@@ -1066,7 +1304,7 @@ def delete_dataset(
             request,
             impact,
             code="dataset_delete_blocked",
-            message="Dataset processing must finish before this dataset can be deleted.",
+            message="Dataset ingestion and training jobs must finish before this dataset can be deleted.",
         )
 
     file_specs: list[tuple[str, str, UUID]] = []

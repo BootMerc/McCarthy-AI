@@ -18,7 +18,7 @@ pytestmark = pytest.mark.integration
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_CONFIG = REPOSITORY_ROOT / "backend" / "migrations" / "alembic.ini"
-DATASETS_REVISION = "0004_ingestion_dispatch"
+TRAINING_JOBS_REVISION = "0005_training_jobs"
 
 
 def test_postgres_connectivity_and_dataset_migration() -> None:
@@ -35,7 +35,7 @@ def test_postgres_connectivity_and_dataset_migration() -> None:
 
         with engine.connect() as connection:
             current_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert current_revision == DATASETS_REVISION
+        assert current_revision == TRAINING_JOBS_REVISION
 
         with engine.connect() as connection:
             tables = set(connection.dialect.get_table_names(connection))
@@ -45,6 +45,7 @@ def test_postgres_connectivity_and_dataset_migration() -> None:
             "datasets",
             "dataset_versions",
             "ingestion_jobs",
+            "training_jobs",
             "storage_deletions",
             "alembic_version",
         } <= tables
@@ -74,6 +75,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                     "datasets",
                     "dataset_versions",
                     "ingestion_jobs",
+                    "training_jobs",
                     "storage_deletions",
                     "alembic_version",
                 } <= tables
@@ -85,6 +87,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                 assert "datasets" not in tables
                 assert "dataset_versions" not in tables
                 assert "ingestion_jobs" not in tables
+                assert "training_jobs" not in tables
                 assert "storage_deletions" not in tables
 
                 command.upgrade(config, "head")
@@ -96,6 +99,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                     "datasets",
                     "dataset_versions",
                     "ingestion_jobs",
+                    "training_jobs",
                     "storage_deletions",
                     "alembic_version",
                 } <= tables

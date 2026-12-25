@@ -23,7 +23,7 @@ from mccarthy_api.accounts.rate_limits import pseudonymize_email
 from mccarthy_api.app import create_app
 from mccarthy_api.core.database import create_database_engine
 from mccarthy_api.core.settings import get_settings
-from mccarthy_api.datasets.models import Dataset, DatasetVersion
+from mccarthy_api.datasets.models import Dataset, DatasetVersion, TrainingJob
 from mccarthy_api.datasets.storage import resolve_storage_path
 
 pytestmark = pytest.mark.integration
@@ -283,3 +283,123 @@ def test_experiment_preview_uses_real_services_and_enforces_owner_boundary(
                 engine.dispose()
     finally:
         _cleanup(settings, [owner_email, other_email], [owner_ip, other_ip, anonymous_ip])
+
+
+def test_training_submission_persists_atomically_and_enforces_owner_and_queue_limits(
+    tmp_path: Path,
+) -> None:
+    settings = _settings(tmp_path / "training-job-storage").model_copy(
+        update={"max_queued_jobs_per_user": 1, "max_queued_training_jobs": 2}
+    )
+    owner_email = f"training-owner-{uuid4().hex}@example.test"
+    other_email = f"training-other-{uuid4().hex}@example.test"
+    third_email = f"training-third-{uuid4().hex}@example.test"
+    owner_ip, other_ip, third_ip, anonymous_ip = (
+        _new_ip(),
+        _new_ip(),
+        _new_ip(),
+        _new_ip(),
+    )
+    ports = (8221, 8222, 8223, 8224)
+
+    try:
+        owner_app = create_app(settings=settings)
+        with (
+            TestClient(owner_app, client=(owner_ip, ports[0])) as owner,
+            TestClient(create_app(settings=settings), client=(other_ip, ports[1])) as other,
+            TestClient(create_app(settings=settings), client=(third_ip, ports[2])) as third,
+            TestClient(create_app(settings=settings), client=(anonymous_ip, ports[3])) as anonymous,
+        ):
+            _sign_in(owner, owner_email, "Training Job Owner")
+            _sign_in(other, other_email, "Training Job Other")
+            _sign_in(third, third_email, "Training Job Third")
+            owner_dataset, owner_version, _ = _seed_ready_dataset(settings, owner_email)
+            other_dataset, other_version, _ = _seed_ready_dataset(settings, other_email)
+            third_dataset, third_version, _ = _seed_ready_dataset(settings, third_email)
+
+            def submission_payload() -> dict[str, object]:
+                return {
+                    "task_type": "classification",
+                    "target_column": "target",
+                    "features": [
+                        {"column": "amount", "missing_strategy": "mean"},
+                        {
+                            "column": "region",
+                            "missing_strategy": "most_frequent",
+                            "encoding": "one_hot",
+                        },
+                    ],
+                    "remove_duplicates": True,
+                    "train_percent": 70,
+                    "validation_percent": 0,
+                    "test_percent": 30,
+                    "random_seed": 42,
+                    "stratify": True,
+                    "matrix_format": "auto",
+                    "algorithm_id": "logistic_regression",
+                    "algorithm_parameters": {"C": 2.0},
+                }
+
+            owner_endpoint = f"/datasets/{owner_dataset}/versions/{owner_version}/training-jobs"
+            owner_response = _post_with_csrf(owner, owner_endpoint, submission_payload())
+            assert owner_response.status_code == 202, owner_response.text
+            owner_job = owner_response.json()
+            assert owner_job["status"] == "queued"
+            assert owner_job["algorithm_id"] == "logistic_regression"
+            assert owner_job["matrix_format"] == "dense"
+            assert owner_job["memory_estimate_bytes"] <= owner_job["memory_budget_bytes"]
+            assert owner_job["train_rows"] > 0
+
+            # A queued job consumes one owner slot, and foreign/anonymous callers cannot enqueue
+            # against another user's immutable dataset version.
+            owner_full = _post_with_csrf(owner, owner_endpoint, submission_payload())
+            assert owner_full.status_code == 429
+            assert owner_full.json()["error"]["code"] == "user_queue_full"
+            assert (
+                _post_with_csrf(anonymous, owner_endpoint, submission_payload()).status_code == 401
+            )
+            assert _post_with_csrf(other, owner_endpoint, submission_payload()).status_code == 404
+
+            other_endpoint = f"/datasets/{other_dataset}/versions/{other_version}/training-jobs"
+            other_response = _post_with_csrf(other, other_endpoint, submission_payload())
+            assert other_response.status_code == 202, other_response.text
+            other_job = other_response.json()
+
+            # The global cap is enforced under a PostgreSQL advisory transaction lock.
+            third_endpoint = f"/datasets/{third_dataset}/versions/{third_version}/training-jobs"
+            global_full = _post_with_csrf(third, third_endpoint, submission_payload())
+            assert global_full.status_code == 429
+            assert global_full.json()["error"]["code"] == "queue_full"
+            assert global_full.headers["retry-after"] == "30"
+
+            # PostgreSQL stores the durable outbox entry and its exact reviewed configuration;
+            # Celery publication is deliberately activated with the CP5 worker task.
+            assert owner_app.state.redis.ping()
+            engine = create_database_engine(settings)
+            try:
+                with Session(engine) as db:
+                    persisted = list(
+                        db.scalars(
+                            select(TrainingJob).where(
+                                TrainingJob.id.in_([owner_job["id"], other_job["id"]])
+                            )
+                        )
+                    )
+                    assert len(persisted) == 2
+                    by_id = {str(job.id): job for job in persisted}
+                    saved_owner_job = by_id[owner_job["id"]]
+                    assert saved_owner_job.owner_id != by_id[other_job["id"]].owner_id
+                    assert saved_owner_job.dataset_version_id == owner_version
+                    assert saved_owner_job.algorithm_parameters["C"] == 2.0
+                    assert saved_owner_job.algorithm_parameters["max_iter"] == 1_000
+                    assert saved_owner_job.experiment_config["target_column"] == "target"
+                    assert saved_owner_job.status == "queued"
+                    assert saved_owner_job.last_dispatched_at is None
+            finally:
+                engine.dispose()
+    finally:
+        _cleanup(
+            settings,
+            [owner_email, other_email, third_email],
+            [owner_ip, other_ip, third_ip, anonymous_ip],
+        )
