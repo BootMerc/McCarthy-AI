@@ -1,6 +1,6 @@
 # Phase 5 — Training, monitoring and safe artifacts
 
-**Status:** P5-CP1 and P5-CP2 are owner-approved and pushed. P5-CP3 is implemented locally and
+**Status:** P5-CP1 through P5-CP3 are owner-approved and pushed. P5-CP4 is implemented locally and
 awaiting owner review. Phase 4 was
 owner-approved and closed on 2026-12-24.
 
@@ -34,8 +34,8 @@ the inference API (Phase 7), or speculative PyTorch/Hugging Face infrastructure 
 | ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`) |
 | P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Owner-approved and pushed (`43f6108`) |
-| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Implemented locally — review pending  |
-| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped job records, validated submission, queue and memory admission, atomic dispatch and API tests pass against real PostgreSQL/Redis                                                              | Planned                               |
+| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Owner-approved and pushed (`8acf563`) |
+| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped jobs, validated submission, memory and per-user/global queue admission, transactional dispatch intent, deletion protection and real-service API tests pass                                   | Implemented locally - review pending  |
 | P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions and cursor-based logs pass real-service tests                                                     | Planned                               |
 | P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Planned                               |
 
@@ -252,9 +252,61 @@ round-tripped here.
 No API route, database migration, persisted artifact record, worker integration, upload/download
 endpoint, artifact retention policy, model registration or frontend workflow is added in CP3.
 
+**Owner approval:** approved by the owner on 2026-12-25; implementation and documentation commits
+are pushed (`fd7d018`, `8acf563`).
+
+## 7. P5-CP4 - Durable training jobs and admission API
+
+### Scope and implementation
+
+- Add migration `0005_training_jobs` and the SQLAlchemy `TrainingJob` model with owner and immutable
+  dataset-version foreign keys, status/attempt/timestamp constraints, estimator and experiment JSONB
+  snapshots, matrix format, estimated memory/budget, train-row and generated-feature metadata, and
+  queue/dispatch/heartbeat indexes.
+- Add `POST /datasets/{dataset_id}/versions/{version_id}/training-jobs` with a 202 receipt. The
+  endpoint reuses the Phase 4 ready-snapshot and preparation preview gate, validates the estimator
+  against the catalog and the preview's selected dense/sparse format, expands safe catalog defaults,
+  and rejects invalid or unavailable algorithms before creating a record.
+- Recheck the selected preparation memory estimate against `TRAIN_MEMORY_BUDGET_MB`. Admission
+  serializes per-owner requests with the existing user row lock and global requests with a dedicated
+  PostgreSQL advisory transaction lock, then enforces `MAX_QUEUED_JOBS_PER_USER` and
+  `MAX_QUEUED_TRAINING_JOBS` before commit.
+- The PostgreSQL row is the atomic enqueue/outbox boundary. Redis/Celery publication and runnable
+  worker registration remain in CP5, alongside claim/lease/retry behavior; no unregistered task is
+  sent to the live training queue in this checkpoint.
+- Extend confirmed dataset deletion impact and locking to include queued/running training jobs, so
+  a source snapshot cannot be removed while an admitted job still references it.
+- Add unit coverage for model constraints, OpenAPI registration, parameter expansion, task mismatch,
+  memory boundaries and per-user/global queue admission. Add real-service integration coverage for
+  owner privacy, queued persistence, queue caps and deletion blocking; service-backed results remain
+  not run until PostgreSQL and Redis are available.
+
+### Out of scope
+
+No model fitting, Celery publication, worker claims, heartbeat, retry/recovery, cancellation API,
+monitoring/log endpoints, artifact creation, or frontend job workflow is implemented in CP4. Those
+remain P5-CP5 and P5-CP6 work.
+
+### Observed verification
+
+- Full unit suite: `474 passed, 24 deselected`.
+- Ruff format check: 98 files already formatted; full Ruff lint passed.
+- Strict mypy passed across 35 source files.
+- `alembic upgrade head --sql` successfully generated the full migration chain through
+  `0005_training_jobs`.
+- `scripts/verify.ps1 -SkipE2E` passed: Python unit tests, Ruff, mypy, frontend Prettier/ESLint/
+  TypeScript, generated OpenAPI type consistency, 46 Vitest tests, production build, Compose
+  configuration validation and `git diff --check`.
+- The new PostgreSQL/Redis API integration tests are written but not run in this environment.
+- Docker Desktop is unavailable in the current session and no local PostgreSQL (`5432`) or Redis
+  (`6379`) listener was reachable; no real-service integration result is claimed.
+- Playwright and hosted GitHub Actions were not run for CP4. The production build retains its
+  existing non-blocking Vite chunk-size advisory (545.77 kB JS, 161.69 kB gzip).
+- No dependency or lockfile changes were made.
+
 **Owner approval:** pending.
 
-## 7. Change control
+## 8. Change control
 
 The accepted ADRs constrain this phase. Changes to preprocessing order, supported algorithms/options,
 matrix compatibility, artifact trust, queue semantics, resource admission or monitoring guarantees

@@ -19,19 +19,19 @@
 
 McCarthy AI is being built to bring the tabular machine-learning workflow into one place: manage data, prepare experiments, train and evaluate models, keep versioned artifacts, and expose selected models through an inference API. The project is self-hosted by design, with a modular Python backend, a separate machine-learning package, and a typed web interface.
 
-> **Development status:** the foundation, account experience, dataset lifecycle, exploration, and experiment preparation are implemented. Phase 5 includes a 14-estimator catalog and a standalone training/evaluation pipeline; the skops-only artifact module is implemented locally and awaiting review. Durable training jobs, model management, and deployment remain in development or on the roadmap.
+> **Development status:** the foundation, account experience, dataset lifecycle, exploration, and experiment preparation are implemented. Phase 5's 14-estimator catalog, standalone training/evaluation pipeline, and skops-only artifact boundary are owner-approved. The durable training-job migration and owner-scoped submission/admission API are implemented locally and awaiting review; Celery worker execution and frontend integration remain in development.
 
 ---
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                                       |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                        |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                          |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                |
-| Machine-learning workflows | 14-estimator catalog and train/evaluate pipeline approved; safe artifact module awaiting review; durable jobs remain in development |
-| Deployment and inference   | Planned roadmap milestone                                                                                                           |
+| Area                       | Current state                                                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                               |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                 |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                       |
+| Machine-learning workflows | 14-estimator catalog, train/evaluate pipeline, and safe artifact module approved; durable job submission/admission implemented locally and awaiting review |
+| Deployment and inference   | Planned roadmap milestone                                                                                                                                  |
 
 ## Development timeline
 
@@ -51,7 +51,7 @@ The project is being delivered in reviewable phases. This timeline highlights th
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
 
-Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5's estimator catalog and framework-independent fit/evaluate pipeline are owner-approved. The skops-only artifact module and compatibility gate are implemented locally and awaiting review; durable job execution and frontend integration remain. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5's estimator catalog, framework-independent fit/evaluate pipeline, and skops-only artifact module are owner-approved. The durable training-job migration and owner-scoped submission/admission API are implemented locally and awaiting review. Celery execution and worker monitoring remain in CP5; the frontend training flow remains in CP6. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 

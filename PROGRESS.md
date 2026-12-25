@@ -1,7 +1,8 @@
 # PROGRESS
 
 - Current phase: Phase 5, training, monitoring and safe artifacts.
-- Current checkpoint: P5-CP1, algorithm catalog and estimator construction. Phase 4 was owner-
+- Current checkpoint: P5-CP4, durable training jobs and admission API. P5-CP1 through P5-CP3 are
+  owner-approved and pushed; CP4 is implemented locally and awaiting owner review. Phase 4 was owner-
   approved on 2026-12-24 and is closed; all six checkpoints are committed and pushed. See
   `docs/phase-4-experiment-plan.md` for the accepted exit evidence and
   `docs/phase-5-training-plan.md` for the current checkpoint contract.
@@ -1313,7 +1314,8 @@ checkpoint documentation commit: `43f6108`.
 
 ## Phase 5 — P5-CP3 safe model artifacts and compatibility gate (2026-12-25)
 
-**Status:** implemented locally; awaiting owner review. No commit or push has been made.
+**Status:** owner-approved and pushed. Implementation commit `fd7d018` and checkpoint documentation
+commit `8acf563` are on `main`.
 
 ### Delivered
 
@@ -1352,3 +1354,51 @@ checkpoint documentation commit: `43f6108`.
   real-service stack and was not run for this ML-engine checkpoint.
 - The production build retains the existing non-blocking Vite chunk-size advisory (545.77 kB JS,
   161.69 kB gzip). Hosted GitHub Actions were not run. No dependency or lockfile changes were made.
+
+## Phase 5 - P5-CP4 durable training jobs and admission API (2026-12-25)
+
+**Status:** implemented locally and awaiting owner review. No commit or push has been made.
+
+### Delivered
+
+- Added migration `backend/migrations/versions/0005_training_jobs.py` and the SQLAlchemy
+  `TrainingJob` model. A job stores its owner and dataset-version references, queued/running/terminal
+  state, attempt and dispatch timestamps, algorithm and effective parameter snapshot, experiment
+  configuration snapshot, selected matrix format, memory estimate/budget, and training dimensions.
+- Added `POST /datasets/{dataset_id}/versions/{version_id}/training-jobs` with a 202 response.
+  Submission reuses the existing Phase 4 ready-snapshot and preprocessing preview gate, validates
+  algorithm/task/parameters/matrix compatibility against the catalog, expands catalog defaults,
+  checks the configured memory budget, and stores an owner-scoped durable job record.
+- Queue admission serializes same-owner requests with a PostgreSQL user-row lock and all training
+  submissions with a dedicated PostgreSQL advisory transaction lock. The transaction enforces both
+  `MAX_QUEUED_JOBS_PER_USER` and `MAX_QUEUED_TRAINING_JOBS` before committing the queued record.
+- The job row is the transactional PostgreSQL enqueue/outbox record. Celery publication and worker
+  task registration remain CP5 work; CP4 does not send an unregistered task to the training queue.
+- Extended dataset deletion impact and confirmation to include queued/running training jobs and to
+  lock those job rows before dataset versions. A queued training job now blocks deletion of its
+  source snapshot.
+- Added unit tests for schema constraints, migration ancestry, OpenAPI exposure, effective
+  parameters, task mismatch and queue limits. Added real PostgreSQL/Redis integration tests for
+  owner isolation, durable persistence, global/per-user caps and deletion blocking.
+
+### Verification evidence
+
+- Full Python unit suite: `474 passed, 24 deselected`.
+- Ruff: 98 Python files already formatted; full lint passed.
+- Strict mypy: no issues in 35 source files.
+- Offline Alembic SQL generation completed through `0005_training_jobs`.
+- `scripts/verify.ps1 -SkipE2E` passed: Python tests, Ruff, mypy, frontend Prettier/ESLint/
+  TypeScript, generated OpenAPI type consistency, 46 Vitest tests, production build, Compose
+  configuration validation and `git diff --check`.
+- The new integration tests are written but not run: Docker Desktop is unavailable, and neither
+  PostgreSQL (`localhost:5432`) nor Redis (`localhost:6379`) is listening in this environment.
+- Playwright and hosted GitHub Actions have not been run for CP4. The production build retains the
+  existing non-blocking Vite bundle-size advisory (545.77 kB JS, 161.69 kB gzip).
+- No dependency or lockfile changes were made.
+
+### Dispatch boundary
+
+CP4 commits the durable queue entry in the same PostgreSQL transaction as its complete validated
+configuration and resource admission. The actual Celery message publisher and atomic worker claim
+will be added with the registered execution task in CP5, avoiding delivery to a task name that does
+not yet exist in the worker image.
