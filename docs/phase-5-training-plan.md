@@ -1,6 +1,7 @@
 # Phase 5 — Training, monitoring and safe artifacts
 
-**Status:** P5-CP1 and P5-CP2 are owner-approved and pushed. P5-CP3 is next. Phase 4 was
+**Status:** P5-CP1 and P5-CP2 are owner-approved and pushed. P5-CP3 is implemented locally and
+awaiting owner review. Phase 4 was
 owner-approved and closed on 2026-12-24.
 
 **Governing decisions:** [ADR-0003](adr/0003-ingest-and-training-workers.md),
@@ -33,7 +34,7 @@ the inference API (Phase 7), or speculative PyTorch/Hugging Face infrastructure 
 | ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`) |
 | P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Owner-approved and pushed (`43f6108`) |
-| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Planned                               |
+| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Implemented locally — review pending  |
 | P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped job records, validated submission, queue and memory admission, atomic dispatch and API tests pass against real PostgreSQL/Redis                                                              | Planned                               |
 | P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions and cursor-based logs pass real-service tests                                                     | Planned                               |
 | P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Planned                               |
@@ -199,7 +200,61 @@ frontend workflow is added in CP2.
 **Owner approval:** P5-CP2 was approved on 2026-12-24. The implementation and checkpoint
 documentation are pushed in `c468f4d` and `43f6108`, respectively.
 
-## 6. Change control
+## 6. P5-CP3 — Safe model artifacts and compatibility gate
+
+### Scope and implementation
+
+- Add `mccarthy_ml.artifacts` with skops as the only serializer. The module has no API, database,
+  queue or backend dependency and never falls back to pickle-family formats.
+- Define a fixed, code-owned trust allowlist. On save, inspect skops-reported untrusted types and
+  reject anything outside that constant list; reload with the fixed list and compare predictions
+  before publishing the artifact.
+- Validate the fitted pipeline against the catalog algorithm and approved preprocessing structure.
+  Only the expected pipeline, column transformer, per-feature imputer/encoder steps, optional sparse
+  conversion step and exact catalog estimator are accepted.
+- Write a JSON sidecar manifest with schema/format, algorithm/task, matrix format, output feature
+  names, artifact size, SHA-256, ML library versions, observed untrusted types and pipeline steps.
+  Artifact and manifest writes use temporary files and atomic replacement.
+- On load, validate manifest fields, exact installed library versions, artifact size and digest,
+  skops untrusted types, fixed trust boundary, catalog estimator identity, pipeline structure and
+  feature names before returning the fitted pipeline.
+- Add a catalog-driven round-trip gate for every installed estimator in dense and sparse formats,
+  plus a preprocessing matrix for the currently exposed numeric missing-value strategies,
+  categorical missing-value strategies and one-hot/ordinal encoders. Unsupported sparse ordinal
+  configurations are explicitly rejected.
+
+### Compatibility boundary
+
+The current Phase 4 `FeaturePreparation` contract does not expose grouped one-hot encoding or
+scalers. They are therefore not silently simulated or treated as supported in this checkpoint.
+The CP3 gate covers every preprocessing option currently constructible by the application; the
+additional grouped-encoding/scaler combinations named in ADR-0004 must be added to the real
+preprocessing contract and gate before those options are offered. XGBoost remains optional and is
+not installed in the current verification environment, so its two catalog entries cannot be
+round-tripped here.
+
+### Observed local verification
+
+- `uv run pytest ml_engine/tests/test_artifacts.py -q`: 59 passed after final verification.
+- The compatibility gate round-trips all 12 installed estimators in dense and sparse formats.
+  The two optional XGBoost entries are unavailable in this environment.
+- The preprocessing matrix verifies the currently supported numeric and categorical missing-value
+  strategies with one-hot and ordinal encoding. All supported combinations round-trip; sparse
+  ordinal configurations are rejected by the existing Phase 4 contract.
+- Security tests cover manifest tampering, digest mismatch, version mismatch, unexpected trust
+  entries, algorithm mismatch, missing manifests and required prediction samples.
+- Full repository verification is recorded in `PROGRESS.md`. No dependency or lockfile changes were
+  required. Hosted GitHub Actions and the real-service `@live` browser flow are not run for this
+  ML-engine checkpoint.
+
+### Out of scope
+
+No API route, database migration, persisted artifact record, worker integration, upload/download
+endpoint, artifact retention policy, model registration or frontend workflow is added in CP3.
+
+**Owner approval:** pending.
+
+## 7. Change control
 
 The accepted ADRs constrain this phase. Changes to preprocessing order, supported algorithms/options,
 matrix compatibility, artifact trust, queue semantics, resource admission or monitoring guarantees

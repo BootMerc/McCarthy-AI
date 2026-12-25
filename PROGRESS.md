@@ -1310,3 +1310,45 @@ checkpoint documentation commit: `43f6108`.
   real-service stack and was not run for this ML-only checkpoint.
 - The production build retains the existing non-blocking Vite bundle-size advisory (545.77 kB JS,
   161.69 kB gzip). Hosted GitHub Actions were not run. No dependency or lockfile changes were made.
+
+## Phase 5 — P5-CP3 safe model artifacts and compatibility gate (2026-12-25)
+
+**Status:** implemented locally; awaiting owner review. No commit or push has been made.
+
+### Delivered
+
+- Added `ml_engine/src/mccarthy_ml/artifacts.py` with skops-only artifact persistence and no unsafe
+  serializer fallback. The module stays independent of FastAPI, SQLAlchemy, Celery and Redis.
+- Added a fixed code-owned trust allowlist. Save inspects untrusted types, rejects anything outside
+  the allowlist, reloads the temporary artifact with the fixed trust list and verifies identical
+  predictions before atomically publishing the artifact.
+- Added fitted-pipeline structural checks against the algorithm catalog and Phase 4 preprocessing
+  contract, including the sparse conversion step and exact estimator class.
+- Added a JSON sidecar manifest with format/schema, algorithm/task, matrix format, transformed feature
+  names, file size, SHA-256, NumPy/SciPy/scikit-learn/skops/XGBoost versions, observed untrusted types
+  and pipeline step names. Manifest writes use a temporary file and atomic replacement.
+- Added load-time manifest schema/type checks, exact library-version compatibility, digest and size
+  checks, trust-boundary checks, estimator/structure validation and transformed-feature validation.
+- Added `ml_engine/tests/test_artifacts.py` with save/load, dense/sparse round trips, digest and
+  manifest tampering, library mismatch, algorithm mismatch, and catalog/preprocessing compatibility
+  coverage.
+- The current production preprocessing API does not expose grouped one-hot encoding or scalers.
+  Those combinations are explicitly not claimed as supported; the CP3 gate covers the actual
+  Phase 4 options and documents the additional ADR-0004 matrix work required before offering them.
+
+### Verification evidence
+
+- Targeted artifact tests: `59 passed` (including all 12 installed estimators round-tripped in dense
+  and sparse formats; the two optional XGBoost estimators are unavailable in this environment).
+- The preprocessing compatibility grid covers four numeric missing-value strategies, three
+  categorical missing-value strategies, one-hot and ordinal encoding, and dense/sparse behavior.
+  All supported combinations round-trip; sparse ordinal combinations are rejected by the existing
+  Phase 4 contract.
+- Ruff check/format and mypy for the artifact module passed.
+- `scripts/verify.ps1 -SkipE2E` passed: `468 passed, 22 deselected`; Ruff format/check; mypy (35
+  source files); frontend Prettier, ESLint, TypeScript, OpenAPI consistency, 46 Vitest tests;
+  production build; Compose configuration; and `git diff --check`.
+- Ordinary Playwright suite: `9 passed, 1 skipped`. The skipped `@live` flow requires the isolated
+  real-service stack and was not run for this ML-engine checkpoint.
+- The production build retains the existing non-blocking Vite chunk-size advisory (545.77 kB JS,
+  161.69 kB gzip). Hosted GitHub Actions were not run. No dependency or lockfile changes were made.
