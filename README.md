@@ -19,19 +19,19 @@
 
 McCarthy AI is being built to bring the tabular machine-learning workflow into one place: manage data, prepare experiments, train and evaluate models, keep versioned artifacts, and expose selected models through an inference API. The project is self-hosted by design, with a modular Python backend, a separate machine-learning package, and a typed web interface.
 
-> **Development status:** the foundation, account experience, dataset lifecycle, exploration, and experiment preparation are implemented. Phase 5's 14-estimator catalog, standalone training/evaluation pipeline, and skops-only artifact boundary are owner-approved. The durable training-job migration and owner-scoped submission/admission API are implemented locally and awaiting review; Celery worker execution and frontend integration remain in development.
+> **Development status:** the foundation, account experience, dataset lifecycle, exploration, experiment preparation, durable training workers, monitoring API, and verified artifact publication are implemented. Phase 5 CP1–CP5 are owner-approved and pushed. CP6's authenticated experiment-to-training workflow, live monitoring and results are implemented and real-service verified locally; owner review is pending.
 
 ---
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                                                              |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                               |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                 |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                       |
-| Machine-learning workflows | 14-estimator catalog, train/evaluate pipeline, and safe artifact module approved; durable job submission/admission implemented locally and awaiting review |
-| Deployment and inference   | Planned roadmap milestone                                                                                                                                  |
+| Area                       | Current state                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                                        |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                          |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                                |
+| Machine-learning workflows | 14-estimator catalog, train/evaluate pipeline, durable workers, live monitoring/results, and safe artifact publication implemented locally; CP6 awaits owner review |
+| Deployment and inference   | Planned roadmap milestone                                                                                                                                           |
 
 ## Development timeline
 
@@ -51,7 +51,7 @@ The project is being delivered in reviewable phases. This timeline highlights th
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
 
-Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5's estimator catalog, framework-independent fit/evaluate pipeline, skops-only artifact module, and durable training-job admission API are owner-approved and pushed. The training dispatcher, isolated worker lifecycle, secure artifact publication, and owner-scoped monitoring/cancellation API are implemented and real-service verified locally; CP5 is awaiting owner review. The end-user training flow remains in CP6. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5 CP1–CP5 are owner-approved and pushed. CP6 now connects the experiment wizard to the estimator catalog and training queue, adds live run monitoring and evaluation results, and passes the real-service Phase 5 integration gate. CP6 implementation is complete locally and awaits owner review. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 
@@ -85,13 +85,11 @@ flowchart LR
 
     classDef active fill:#153a36,stroke:#39b8a5,color:#f2fffc
     classDef foundation fill:#202b40,stroke:#8197bc,color:#f4f7ff
-    classDef roadmap fill:#282a31,stroke:#737b8b,color:#e6eaf0,stroke-dasharray:5 4
-    class UI,API,DB,Redis,Files,Ingest active
+    class UI,API,DB,Redis,Files,Ingest,Train active
     class Browser foundation
-    class Train roadmap
 ```
 
-The training worker is part of the isolated service topology; the end-user training workflow is a later roadmap milestone. The diagram distinguishes that boundary rather than implying that model training is already available.
+The training worker is part of the isolated service topology. The authenticated experiment-to-training workflow now submits jobs to that worker and presents live status, evaluation metrics and verified artifact availability.
 
 ### Technology
 
