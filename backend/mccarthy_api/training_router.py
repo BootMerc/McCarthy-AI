@@ -8,15 +8,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
 from mccarthy_api.datasets.models import TrainingJob, TrainingJobLog
+from mccarthy_ml.algorithms import get_algorithm_catalog
 
 router = APIRouter(prefix="/training-jobs", tags=["training"])
+
+AlgorithmValue = str | int | float | bool | None
 
 TrainingStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 TrainingStage = Literal[
@@ -72,6 +75,68 @@ class TrainingJobLogsResponse(BaseModel):
     next_cursor: int
 
 
+class TrainingAlgorithmParameterResponse(BaseModel):
+    """One catalog-owned option that can safely be presented by the browser."""
+
+    name: str
+    kind: Literal["integer", "number", "boolean", "choice"]
+    default: AlgorithmValue
+    description: str
+    choices: list[AlgorithmValue]
+    minimum: int | float | None
+    maximum: int | float | None
+    nullable: bool
+
+
+class TrainingAlgorithmSparseRestrictionResponse(BaseModel):
+    """A catalog-owned parameter restriction for sparse matrices."""
+
+    parameter: str
+    disallowed_values: list[AlgorithmValue]
+    message: str
+
+
+class TrainingAlgorithmResponse(BaseModel):
+    """Public estimator metadata; estimator implementation details stay private."""
+
+    id: str
+    display_name: str
+    task_type: Literal["classification", "regression"]
+    available: bool
+    unavailable_reason: str | None
+    parameters: list[TrainingAlgorithmParameterResponse]
+    sparse_supported: bool
+    sparse_restrictions: list[TrainingAlgorithmSparseRestrictionResponse]
+
+
+class TrainingAlgorithmCatalogResponse(BaseModel):
+    items: list[TrainingAlgorithmResponse]
+
+
+class TrainingJobListItem(BaseModel):
+    """Small owner-visible receipt for a saved training run."""
+
+    id: UUID
+    status: TrainingStatus
+    task_type: Literal["classification", "regression"]
+    algorithm_id: str
+    matrix_format: Literal["dense", "sparse"]
+    artifact_available: bool
+    artifact_size_bytes: int | None
+    created_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TrainingJobListResponse(BaseModel):
+    items: list[TrainingJobListItem]
+    total: int
+    limit: int
+    offset: int
+
+
 def _detail(job: TrainingJob) -> TrainingJobDetailResponse:
     now = datetime.now(UTC)
     end = job.completed_at or now
@@ -98,6 +163,93 @@ def _detail(job: TrainingJob) -> TrainingJobDetailResponse:
         started_at=job.started_at,
         heartbeat_at=job.heartbeat_at,
         completed_at=job.completed_at,
+    )
+
+
+@router.get("/algorithms", response_model=TrainingAlgorithmCatalogResponse)
+def list_training_algorithms(
+    response: Response,
+    _user: Annotated[User, Depends(get_current_user)],
+) -> TrainingAlgorithmCatalogResponse:
+    """Expose the executable ML catalog so the UI never duplicates estimator rules."""
+    catalog = get_algorithm_catalog()
+    response.headers["Cache-Control"] = "private, no-store"
+    return TrainingAlgorithmCatalogResponse(
+        items=[
+            TrainingAlgorithmResponse(
+                id=algorithm.id,
+                display_name=algorithm.display_name,
+                task_type=algorithm.task_type,
+                available=algorithm.available,
+                unavailable_reason=algorithm.unavailable_reason,
+                parameters=[
+                    TrainingAlgorithmParameterResponse(
+                        name=parameter.name,
+                        kind=parameter.kind,
+                        default=parameter.default,
+                        description=parameter.description,
+                        choices=list(parameter.choices),
+                        minimum=parameter.minimum,
+                        maximum=parameter.maximum,
+                        nullable=parameter.nullable,
+                    )
+                    for parameter in algorithm.parameters
+                ],
+                sparse_supported=algorithm.sparse_supported,
+                sparse_restrictions=[
+                    TrainingAlgorithmSparseRestrictionResponse(
+                        parameter=restriction.parameter,
+                        disallowed_values=list(restriction.disallowed_values),
+                        message=restriction.message,
+                    )
+                    for restriction in algorithm.sparse_restrictions
+                ],
+            )
+            for algorithm in catalog
+        ]
+    )
+
+
+@router.get("", response_model=TrainingJobListResponse)
+def list_training_jobs(
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> TrainingJobListResponse:
+    """List recent training runs owned by the authenticated user."""
+    owner_filter = TrainingJob.owner_id == user.id
+    total = db.scalar(select(func.count()).select_from(TrainingJob).where(owner_filter))
+    jobs = list(
+        db.scalars(
+            select(TrainingJob)
+            .where(owner_filter)
+            .order_by(TrainingJob.created_at.desc(), TrainingJob.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return TrainingJobListResponse(
+        items=[
+            TrainingJobListItem(
+                id=job.id,
+                status=job.status,
+                task_type=job.task_type,
+                algorithm_id=job.algorithm_id,
+                matrix_format=job.matrix_format,
+                artifact_available=job.artifact_storage_key is not None,
+                artifact_size_bytes=job.artifact_size_bytes,
+                created_at=job.created_at,
+                started_at=job.started_at,
+                completed_at=job.completed_at,
+            )
+            for job in jobs
+        ],
+        total=int(total or 0),
+        limit=limit,
+        offset=offset,
     )
 
 
