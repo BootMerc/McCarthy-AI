@@ -14,6 +14,8 @@ from mccarthy_api.training_router import (
     cancel_training_job,
     get_training_job,
     get_training_job_logs,
+    list_training_algorithms,
+    list_training_jobs,
 )
 
 
@@ -186,3 +188,78 @@ def test_running_cancellation_is_idempotent() -> None:
 
     assert result.cancel_requested is True
     assert db.added == []
+
+
+def test_training_algorithm_catalog_exposes_catalog_owned_options() -> None:
+    response = Response()
+
+    catalog = list_training_algorithms(
+        response=response,
+        _user=SimpleNamespace(id=uuid4()),  # type: ignore[arg-type]
+    )
+
+    assert len(catalog.items) == 14
+    logistic = next(item for item in catalog.items if item.id == "logistic_regression")
+    assert logistic.display_name == "Logistic Regression"
+    assert logistic.task_type == "classification"
+    assert {parameter.name for parameter in logistic.parameters} == {
+        "C",
+        "solver",
+        "max_iter",
+        "class_weight",
+    }
+    assert response.headers["Cache-Control"] == "private, no-store"
+
+
+def test_training_job_list_is_owner_scoped_and_returns_paged_receipts() -> None:
+    owner_id = uuid4()
+    now = datetime.now(UTC)
+    jobs = [
+        SimpleNamespace(
+            id=uuid4(),
+            owner_id=owner_id,
+            status="succeeded",
+            task_type="classification",
+            algorithm_id="logistic_regression",
+            matrix_format="dense",
+            artifact_storage_key="private/model.skops",
+            artifact_size_bytes=2048,
+            created_at=now,
+            started_at=now - timedelta(seconds=10),
+            completed_at=now,
+        )
+    ]
+
+    class _ListDatabase(_Database):
+        def __init__(self) -> None:
+            super().__init__(None)
+            self.statements: list[object] = []
+
+        def scalar(self, _statement: object) -> int:
+            self.statements.append(_statement)
+            return 3
+
+        def scalars(self, _statement: object) -> list[object]:
+            self.statements.append(_statement)
+            return jobs
+
+    response = Response()
+    db = _ListDatabase()
+    result = list_training_jobs(
+        response=response,
+        db=db,  # type: ignore[arg-type]
+        user=SimpleNamespace(id=owner_id),  # type: ignore[arg-type]
+        limit=1,
+        offset=1,
+    )
+
+    assert result.total == 3
+    assert result.limit == 1
+    assert result.offset == 1
+    assert len(result.items) == 1
+    assert result.items[0].id == jobs[0].id
+    assert result.items[0].artifact_available is True
+    assert not hasattr(result.items[0], "artifact_storage_key")
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert len(db.statements) == 2
+    assert all("training_jobs.owner_id" in str(statement) for statement in db.statements)
