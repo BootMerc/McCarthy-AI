@@ -1,9 +1,10 @@
 # PROGRESS
 
 - Current phase: Phase 5, training, monitoring and safe artifacts.
-- Current checkpoint: P5-CP4, durable training jobs and admission API. P5-CP1 through P5-CP3 are
-  owner-approved and pushed; CP4 is implemented locally and awaiting owner review. Phase 4 was owner-
-  approved on 2026-12-24 and is closed; all six checkpoints are committed and pushed. See
+- Current checkpoint: P5-CP5, training worker lifecycle and monitoring API. P5-CP1 through P5-CP4 are
+  owner-approved and pushed; CP5 implementation and real-service verification are complete locally,
+  with owner review pending. Phase 4 was owner-approved and closed on 2026-12-24; all six checkpoints are
+  committed and pushed. See
   `docs/phase-4-experiment-plan.md` for the accepted exit evidence and
   `docs/phase-5-training-plan.md` for the current checkpoint contract.
 - P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
@@ -1357,7 +1358,8 @@ commit `8acf563` are on `main`.
 
 ## Phase 5 - P5-CP4 durable training jobs and admission API (2026-12-25)
 
-**Status:** implemented locally and awaiting owner review. No commit or push has been made.
+**Status:** owner-approved and pushed. Implementation commit `d1c37ec`; checkpoint documentation
+commit `2376317` is on `main`.
 
 ### Delivered
 
@@ -1372,8 +1374,9 @@ commit `8acf563` are on `main`.
 - Queue admission serializes same-owner requests with a PostgreSQL user-row lock and all training
   submissions with a dedicated PostgreSQL advisory transaction lock. The transaction enforces both
   `MAX_QUEUED_JOBS_PER_USER` and `MAX_QUEUED_TRAINING_JOBS` before committing the queued record.
-- The job row is the transactional PostgreSQL enqueue/outbox record. Celery publication and worker
-  task registration remain CP5 work; CP4 does not send an unregistered task to the training queue.
+- The job row is the transactional PostgreSQL enqueue/outbox record. CP5 registers the corresponding
+  worker task and the durable publisher; the dispatcher runs on the ingestion queue and publishes
+  the registered execution task to the isolated training queue.
 - Extended dataset deletion impact and confirmation to include queued/running training jobs and to
   lock those job rows before dataset versions. A queued training job now blocks deletion of its
   source snapshot.
@@ -1390,8 +1393,8 @@ commit `8acf563` are on `main`.
 - `scripts/verify.ps1 -SkipE2E` passed: Python tests, Ruff, mypy, frontend Prettier/ESLint/
   TypeScript, generated OpenAPI type consistency, 46 Vitest tests, production build, Compose
   configuration validation and `git diff --check`.
-- The new integration tests are written but not run: Docker Desktop is unavailable, and neither
-  PostgreSQL (`localhost:5432`) nor Redis (`localhost:6379`) is listening in this environment.
+- The new CP4 PostgreSQL/Redis integration tests were written but not run at this checkpoint: Docker
+  Desktop and local PostgreSQL/Redis services were unavailable.
 - Playwright and hosted GitHub Actions have not been run for CP4. The production build retains the
   existing non-blocking Vite bundle-size advisory (545.77 kB JS, 161.69 kB gzip).
 - No dependency or lockfile changes were made.
@@ -1399,6 +1402,72 @@ commit `8acf563` are on `main`.
 ### Dispatch boundary
 
 CP4 commits the durable queue entry in the same PostgreSQL transaction as its complete validated
-configuration and resource admission. The actual Celery message publisher and atomic worker claim
-will be added with the registered execution task in CP5, avoiding delivery to a task name that does
-not yet exist in the worker image.
+configuration and resource admission. CP5 adds the registered Celery task, dispatcher, atomic worker
+claim and recovery lifecycle without changing PostgreSQL's role as the source of truth.
+
+## Phase 5 - P5-CP5 training worker lifecycle and monitoring API (2026-12-26)
+
+**Status:** implementation and real-service verification completed locally; owner review is pending.
+No commit or push has been made.
+
+### Delivered
+
+- Added migration `0006_training_lifecycle` with worker stages, an idempotent cancellation request,
+  bounded JSON result storage, verified artifact metadata, and append-only `training_job_logs` with a
+  monotonic database cursor. The storage-deletion journal now supports training-job artifact sources.
+- Registered the training execution and dispatch tasks with Celery. Beat dispatches from the
+  `ingest` queue, reserves due PostgreSQL outbox rows before publishing, and sends work to the
+  dedicated `training` queue. The existing isolated Compose training worker is reused.
+- Added an atomic queued-job claim bound to the current Celery delivery, per-owner running-job
+  admission, a separate heartbeat thread for long estimator fits, worker-side source/configuration/
+  memory revalidation, and bounded prediction checkpoints for cancellation.
+- Added bounded exponential retries for transient failures, stale-lease recovery after worker loss,
+  duplicate-delivery protection, explicit terminal failures after the attempt limit, and soft/hard
+  Celery time limits. A stale or superseded delivery cannot publish a result for a newer lease.
+- Connected the worker to the framework-independent fit/evaluate pipeline and the CP3 skops-only
+  artifact module. Successful completion stores finite evaluation results and a verified artifact
+  reference atomically, after rechecking the owner's storage quota.
+- Added owner-scoped `GET /training-jobs/{job_id}`, cursor-paged
+  `GET /training-jobs/{job_id}/logs`, and idempotent `POST /training-jobs/{job_id}/cancel`. Queued
+  cancellation is immediate; running cancellation is honored at safe worker boundaries and does not
+  forcibly interrupt an estimator's fit call.
+- Extended dataset deletion impact and the deletion journal to include both model artifacts and
+  manifests. Orphan reconciliation protects referenced artifacts and scans the artifact namespace;
+  the deletion review UI now labels model artifacts separately from Parquet snapshots.
+- Added ML callback tests, monitoring/cancellation unit tests, migration/model/settings/Celery tests,
+  storage reconciliation tests, OpenAPI coverage, and a real PostgreSQL/Redis worker integration
+  scenario for stale recovery, duplicate delivery, model fit, artifact save/load verification,
+  status/log polling, retry backoff, queued/running cancellation, attempt exhaustion, and artifact
+  deletion.
+
+### Verification evidence
+
+- Full Python suite: `501 passed, 25 deselected`.
+- Full Ruff lint passed; Python formatting check passed for 103 files; strict mypy passed across 37
+  source files.
+- Offline Alembic SQL generation passed through `0006_training_lifecycle`.
+- `scripts/verify.ps1 -SkipE2E` passed all requested checks: locked Python workspace and lockfile,
+  Ruff, mypy, Python tests, frontend Prettier/ESLint/TypeScript, generated OpenAPI type consistency,
+  46 Vitest tests, production build, Docker Compose configuration, and tracked-diff whitespace.
+- A frontend regression assertion verifies model-artifact and manifest deletion-impact rendering.
+- The isolated Compose stack built and started successfully; PostgreSQL and Redis became healthy,
+  Alembic migrated through `0006_training_lifecycle`, and the API plus both dedicated workers became
+  healthy.
+- The complete service-backed integration suite passed: `25 passed`, including real API upload and
+  ingestion, stale training-lease recovery, duplicate Celery delivery, model fitting, skops artifact
+  publication, owner-visible status/log polling, retry scheduling, queued/running cancellation,
+  exhausted-attempt recovery, and worker-backed artifact/source-file deletion.
+- Live Chromium authentication, dataset upload and experiment-preparation flow passed: `1 passed`
+  (`@live`) against the same isolated Compose API and workers.
+- Hosted GitHub Actions were not run. The production build retains the non-blocking Vite bundle-size
+  advisory (545.83 kB JS, 161.72 kB gzip).
+- No dependency or lockfile changes were made.
+
+### Operational boundary
+
+Job state and logs remain in PostgreSQL; Redis transports at-least-once Celery messages and no Celery
+result backend is introduced. A fit call cannot be safely interrupted mid-estimator; cancellation is
+recorded immediately and applied as soon as the worker reaches the next stage or evaluation batch
+checkpoint. Worker-loss recovery relies on the persisted heartbeat lease and bounded attempt count.
+
+**Owner approval:** pending.

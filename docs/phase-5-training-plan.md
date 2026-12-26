@@ -1,7 +1,7 @@
 # Phase 5 — Training, monitoring and safe artifacts
 
-**Status:** P5-CP1 through P5-CP3 are owner-approved and pushed. P5-CP4 is implemented locally and
-awaiting owner review. Phase 4 was
+**Status:** P5-CP1 through P5-CP4 are owner-approved and pushed. P5-CP5 is implemented locally;
+real-service verification and owner review are pending. Phase 4 was
 owner-approved and closed on 2026-12-24.
 
 **Governing decisions:** [ADR-0003](adr/0003-ingest-and-training-workers.md),
@@ -30,14 +30,14 @@ the inference API (Phase 7), or speculative PyTorch/Hugging Face infrastructure 
 
 ## 2. Checkpoint sequence
 
-| Checkpoint | Scope                                             | Exit gate                                                                                                                                                                                                            | Status                                |
-| ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`) |
-| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Owner-approved and pushed (`43f6108`) |
-| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Owner-approved and pushed (`8acf563`) |
-| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped jobs, validated submission, memory and per-user/global queue admission, transactional dispatch intent, deletion protection and real-service API tests pass                                   | Implemented locally - review pending  |
-| P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions and cursor-based logs pass real-service tests                                                     | Planned                               |
-| P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Planned                               |
+| Checkpoint | Scope                                             | Exit gate                                                                                                                                                                                                            | Status                                                    |
+| ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`)                     |
+| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Owner-approved and pushed (`43f6108`)                     |
+| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Owner-approved and pushed (`8acf563`)                     |
+| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped jobs, validated submission, memory and per-user/global queue admission, transactional dispatch intent, deletion protection and real-service API tests pass                                   | Owner-approved and pushed (`2376317`)                     |
+| P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions, artifacts and cursor logs pass real-service tests                                                | Implemented and service-verified locally - review pending |
+| P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Planned                                                   |
 
 Checkpoints are implemented in order. Each checkpoint stops for owner review before the next begins;
 approval of this plan does not pre-approve later checkpoint implementation. No commit or push is
@@ -304,9 +304,67 @@ remain P5-CP5 and P5-CP6 work.
   existing non-blocking Vite chunk-size advisory (545.77 kB JS, 161.69 kB gzip).
 - No dependency or lockfile changes were made.
 
-**Owner approval:** pending.
+**Owner approval:** approved. Implementation commit `d1c37ec`; checkpoint documentation commit
+`2376317` is on `main`.
 
-## 8. Change control
+## 8. P5-CP5 — Training worker lifecycle and monitoring API
+
+### Scope and implementation
+
+- Add migration `0006_training_lifecycle` with persisted stages, cancellation intent, JSON evaluation
+  results, verified artifact metadata and append-only cursor-addressable training logs. Extend the
+  storage-deletion journal to support training-job artifact records.
+- Register a durable dispatcher and training execution task. The Beat dispatcher runs on the
+  `ingest` queue, reserves due PostgreSQL outbox rows before publishing, and sends executions to the
+  dedicated `training` queue. Keep PostgreSQL authoritative and Celery's result backend disabled.
+- Claim queued work atomically for the current Celery delivery, enforce per-owner running concurrency,
+  and maintain a database heartbeat on a separate thread while estimator fitting is in progress.
+- Revalidate the immutable source snapshot, stored preparation config, algorithm parameters, matrix
+  format, split dimensions and current worker memory budget before estimator construction. Reuse the
+  framework-independent training/evaluation pipeline and perform cancellation checks at stage and
+  prediction-batch boundaries.
+- Apply bounded exponential retries to transient failures, recover expired worker leases, protect
+  against duplicate deliveries and stale completions, and enforce the configured attempt and time
+  limits. Terminal states and stage changes are stored in PostgreSQL.
+- Save the fitted preprocessing/estimator pipeline using the CP3 skops-only serializer and manifest.
+  Commit result metrics and the artifact reference together only after artifact verification and an
+  owner storage-quota recheck.
+- Expose owner-scoped job detail and cursor-paged logs, plus idempotent cancellation. Queued jobs are
+  cancelled immediately; running jobs record cancellation intent and stop only at safe checkpoints.
+- Extend dataset deletion impact/confirmation to include model artifacts and their manifests. Keep
+  referenced artifacts out of orphan cleanup, and display the artifact category in the deletion
+  review.
+
+### Verification evidence
+
+- Full Python suite: `501 passed, 25 deselected`.
+- Ruff lint and formatting passed; strict mypy passed across 37 source files.
+- Offline Alembic SQL generation passed through `0006_training_lifecycle`.
+- `scripts/verify.ps1 -SkipE2E` passed: locked Python workspace and lockfile validation, Ruff,
+  mypy, Python tests, frontend Prettier/ESLint/TypeScript, generated OpenAPI type consistency,
+  46 Vitest tests, production build, Compose configuration validation and `git diff --check`.
+- The isolated Compose stack built and started successfully; PostgreSQL, Redis, API and both workers
+  reached healthy status. Alembic completed the real database migration through
+  `0006_training_lifecycle`.
+- The complete real PostgreSQL/Redis integration suite passed: `25 passed`. This includes actual
+  API-mediated dataset upload/ingestion, stale training-lease recovery, duplicate Celery delivery,
+  model fitting, skops artifact persistence, status/log polling, retry backoff, queued/running
+  cancellation, attempt exhaustion and worker-backed artifact/source-file deletion.
+- Live Chromium authentication, dataset upload and experiment-preparation flow passed: `1 passed`
+  (`@live`) against the same isolated API and worker stack.
+- Hosted GitHub Actions were not run. The production build retains the non-blocking bundle-size
+  advisory (545.83 kB JS, 161.72 kB gzip). No dependencies or lockfiles changed.
+
+### Operational boundary
+
+PostgreSQL remains the source of truth; Celery messages are at-least-once transport only. An estimator
+fit call is not forcibly interrupted: running cancellation is persisted and applied at the next safe
+worker checkpoint. Stale workers cannot update a job after a newer delivery owns its lease.
+
+**Owner approval:** pending. Implementation and the defined local/real-service verification gates are
+complete; the checkpoint is awaiting owner review.
+
+## 9. Change control
 
 The accepted ADRs constrain this phase. Changes to preprocessing order, supported algorithms/options,
 matrix compatibility, artifact trust, queue semantics, resource admission or monitoring guarantees

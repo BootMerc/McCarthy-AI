@@ -51,7 +51,7 @@ The project is being delivered in reviewable phases. This timeline highlights th
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
 
-Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5's estimator catalog, framework-independent fit/evaluate pipeline, and skops-only artifact module are owner-approved. The durable training-job migration and owner-scoped submission/admission API are implemented locally and awaiting review. Celery execution and worker monitoring remain in CP5; the frontend training flow remains in CP6. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5's estimator catalog, framework-independent fit/evaluate pipeline, skops-only artifact module, and durable training-job admission API are owner-approved and pushed. The training dispatcher, isolated worker lifecycle, secure artifact publication, and owner-scoped monitoring/cancellation API are implemented and real-service verified locally; CP5 is awaiting owner review. The end-user training flow remains in CP6. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 
