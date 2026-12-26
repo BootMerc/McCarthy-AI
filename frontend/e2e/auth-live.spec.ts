@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
-test("@live authenticated dataset and experiment preparation flow uses real services", async ({
+test("@live authenticated dataset, training and artifact lifecycle uses real services", async ({
   page,
 }) => {
   test.skip(
     process.env.MCCARTHY_LIVE_E2E !== "1",
     "Run through scripts/stack-smoke.ps1 against disposable PostgreSQL and Redis."
   )
+  // This scenario covers account setup, ingestion, training, artifact deletion
+  // and account security against real services rather than a mocked API.
+  test.setTimeout(240_000)
 
   const email = `mccarthy-live-${randomUUID()}@example.test`
   const initialPassword = "a sufficiently long live password 2026"
@@ -146,6 +149,31 @@ test("@live authenticated dataset and experiment preparation flow uses real serv
   ).toBeVisible()
   await expect(
     page.getByText("No estimator was fitted", { exact: false })
+  ).toBeVisible()
+
+  // Submit a catalog-owned estimator to the durable training queue, then follow
+  // the real worker through evaluation and private artifact publication.
+  await page.getByRole("button", { name: "Choose algorithm" }).click()
+  await page.getByLabel("Estimator").selectOption("decision_tree_classifier")
+  await expect(page.getByLabel("max_depth")).toHaveValue("")
+  await page.getByRole("button", { name: "Start training" }).click()
+  await expect(page).toHaveURL(/\/training-jobs\/[0-9a-f-]{36}$/)
+  await expect(
+    page.getByRole("heading", { name: "Training run" })
+  ).toBeVisible()
+  await expect(
+    page.getByText(
+      "Training, evaluation and artifact verification completed successfully."
+    )
+  ).toBeVisible({ timeout: 120_000 })
+  await expect(
+    page.getByText("Evaluation metrics", { exact: true })
+  ).toBeVisible()
+  await expect(page.getByRole("img", { name: "ROC curve" })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(
+    page.getByText("Verified artifact saved", { exact: true })
   ).toBeVisible()
 
   await page.getByRole("link", { name: "Datasets" }).click()
