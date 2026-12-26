@@ -125,14 +125,17 @@ gate passes positive and negative cases. See
 [ADR-0006](adr/0006-live-updates-by-polling.md).
 
 The checkpoint sequence and acceptance gates are defined in the
-[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 through P5-CP4 are owner-approved and
+[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 through P5-CP5 are owner-approved and
 pushed. The machine-learning package provides the framework-independent 14-estimator catalog, a
 train/evaluate pipeline that reuses Phase 4 preparation and fits only on training rows, and a
 version-pinned artifact save/load boundary. P5-CP4 added the owner-scoped training-job migration and
-submission/admission API. P5-CP5 now adds the durable Celery dispatcher, isolated worker execution,
+submission/admission API. P5-CP5 added the durable Celery dispatcher, isolated worker execution,
 heartbeat/retry/recovery lifecycle, skops artifact publication, and owner-scoped monitoring and
-cancellation API. CP5 implementation and real-service verification are complete locally; owner
-review remains pending. The end-user experiment-to-training workflow remains P5-CP6.
+cancellation API; its real PostgreSQL/Redis integration and worker-backed artifact-deletion tests
+passed before owner approval and push. P5-CP6 now connects the authenticated browser flow to the
+backend estimator catalog and submission API, with live run monitoring, evaluation results and a
+completed end-to-end Phase 5 exit gate. CP6 implementation and local/real-service verification are
+complete; owner review is pending.
 
 ## Phase 6 — Experiments, model registry and deletion
 
