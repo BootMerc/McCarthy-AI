@@ -7,9 +7,11 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     String,
@@ -218,6 +220,16 @@ class TrainingJob(Base):
             "status NOT IN ('succeeded', 'failed', 'cancelled') OR completed_at IS NOT NULL",
             name="ck_training_jobs_completed_timestamp",
         ),
+        CheckConstraint(
+            "stage IN ('queued', 'loading', 'preparing', 'fitting', 'evaluating', 'saving', "
+            "'completed', 'failed', 'cancelled')",
+            name="ck_training_jobs_stage",
+        ),
+        CheckConstraint(
+            "(artifact_storage_key IS NULL AND artifact_size_bytes IS NULL) OR "
+            "(artifact_storage_key IS NOT NULL AND artifact_size_bytes > 0)",
+            name="ck_training_jobs_artifact_metadata",
+        ),
         ForeignKeyConstraint(
             ["owner_id"], ["users.id"], name="fk_training_jobs_owner_id_users", ondelete="CASCADE"
         ),
@@ -247,6 +259,12 @@ class TrainingJob(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="queued", server_default=text("'queued'")
     )
+    stage: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="queued", server_default=text("'queued'")
+    )
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     task_type: Mapped[str] = mapped_column(String(20), nullable=False)
     algorithm_id: Mapped[str] = mapped_column(String(64), nullable=False)
     algorithm_parameters: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
@@ -267,10 +285,44 @@ class TrainingJob(Base):
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    artifact_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    artifact_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     last_dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TrainingJobLog(Base):
+    """Append-only, cursor-addressable lifecycle events for one training job."""
+
+    __tablename__ = "training_job_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "char_length(message) BETWEEN 1 AND 255", name="ck_training_job_logs_message"
+        ),
+        CheckConstraint(
+            "stage IN ('queued', 'loading', 'preparing', 'fitting', 'evaluating', 'saving', "
+            "'completed', 'failed', 'cancelled')",
+            name="ck_training_job_logs_stage",
+        ),
+        ForeignKeyConstraint(
+            ["job_id"],
+            ["training_jobs.id"],
+            name="fk_training_job_logs_job_id",
+            ondelete="CASCADE",
+        ),
+        Index("ix_training_job_logs_job_cursor", "job_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    message: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class StorageDeletion(Base):
@@ -283,7 +335,7 @@ class StorageDeletion(Base):
             name="ck_storage_deletions_file_kind",
         ),
         CheckConstraint(
-            "source_type IN ('dataset_version', 'model_version')",
+            "source_type IN ('dataset_version', 'model_version', 'training_job')",
             name="ck_storage_deletions_source_type",
         ),
         CheckConstraint(

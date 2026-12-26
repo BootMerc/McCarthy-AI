@@ -45,6 +45,11 @@ APPROVED_DEFAULTS: dict[str, Any] = {
     "ingest_stale_after_seconds": 120,
     "ingest_dispatch_interval_seconds": 15,
     "ingest_dispatch_grace_seconds": 60,
+    "training_max_attempts": 3,
+    "training_heartbeat_interval_seconds": 15,
+    "training_stale_after_seconds": 120,
+    "training_dispatch_interval_seconds": 15,
+    "training_dispatch_grace_seconds": 60,
     "train_n_jobs": 2,
     "train_memory_budget_mb": 2560,
     "ingest_memory_budget_mb": 1024,
@@ -292,6 +297,17 @@ def test_the_default_budgets_leave_at_least_20_percent_headroom() -> None:
         (
             {"ingest_dispatch_interval_seconds": 30, "ingest_dispatch_grace_seconds": 15},
             "INGEST_DISPATCH_GRACE_SECONDS must be at least",
+        ),
+        (
+            {
+                "training_heartbeat_interval_seconds": 60,
+                "training_stale_after_seconds": 120,
+            },
+            "TRAINING_STALE_AFTER_SECONDS must exceed twice",
+        ),
+        (
+            {"training_dispatch_interval_seconds": 30, "training_dispatch_grace_seconds": 15},
+            "TRAINING_DISPATCH_GRACE_SECONDS must be at least",
         ),
     ],
 )

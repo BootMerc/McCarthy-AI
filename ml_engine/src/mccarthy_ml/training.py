@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -79,6 +80,7 @@ class TrainingResult:
     memory_estimate: dict[str, int | float]
     partitions: dict[str, PartitionEvaluation]
     fitted_pipeline: Pipeline = field(repr=False, compare=False)
+    verification_features: pd.DataFrame = field(repr=False, compare=False)
 
     def as_dict(self) -> dict[str, object]:
         """Return the bounded JSON-friendly result, excluding the fitted model object."""
@@ -111,6 +113,7 @@ def _evaluate_batches(
     features: pd.DataFrame,
     *,
     batch_rows: int,
+    on_checkpoint: Callable[[], None] | None = None,
 ) -> tuple[
     np.ndarray[Any, Any], np.ndarray[Any, Any] | None, Literal["probability", "decision"] | None
 ]:
@@ -129,6 +132,8 @@ def _evaluate_batches(
         score_kind = "probability"
 
     for start in range(0, len(features), batch_rows):
+        if on_checkpoint is not None:
+            on_checkpoint()
         batch = features.iloc[start : start + batch_rows]
         matrix = feature_pipeline.transform(batch)
         prediction_batches.append(np.asarray(estimator.predict(matrix)).reshape(-1))
@@ -280,8 +285,11 @@ def _evaluate_partition(
     *,
     batch_rows: int,
     include_curves: bool,
+    on_checkpoint: Callable[[], None] | None = None,
 ) -> PartitionEvaluation:
-    predictions, scores, score_kind = _evaluate_batches(pipeline, features, batch_rows=batch_rows)
+    predictions, scores, score_kind = _evaluate_batches(
+        pipeline, features, batch_rows=batch_rows, on_checkpoint=on_checkpoint
+    )
     actual = target.to_numpy()
     if len(predictions) != len(actual):
         raise TrainingPipelineError(
@@ -327,6 +335,9 @@ def run_training_evaluation(
     *,
     n_jobs: int = 1,
     batch_rows: int = 256,
+    on_stage: Callable[[str], None] | None = None,
+    on_prepared: Callable[[dict[str, object]], None] | None = None,
+    on_checkpoint: Callable[[], None] | None = None,
 ) -> TrainingResult:
     """Fit the selected model on training rows and evaluate untouched partitions.
 
@@ -342,7 +353,13 @@ def run_training_evaluation(
 
     # Reuse the complete Phase 4 preparation gate for cleaning, split feasibility, ordinal
     # category coverage, category/feature limits and the pre-materialization memory estimate.
+    if on_stage is not None:
+        on_stage("preparing")
+    if on_checkpoint is not None:
+        on_checkpoint()
     preview = build_experiment_preview(frame, config, preview_rows=1)
+    if on_prepared is not None:
+        on_prepared(preview)
     matrix_format = preview["matrix_format"]
     if matrix_format not in {"dense", "sparse"}:
         raise TrainingPipelineError(
@@ -396,6 +413,11 @@ def run_training_evaluation(
 
     train_features = partitions.train.loc[:, [feature.name for feature in ordered_features]]
     train_target = partitions.train[config.target_column]
+    verification_features = train_features.head(5).copy(deep=True)
+    if on_stage is not None:
+        on_stage("fitting")
+    if on_checkpoint is not None:
+        on_checkpoint()
     try:
         fitted_pipeline.fit(train_features, train_target.to_numpy())
     except MemoryError as exc:
@@ -421,6 +443,10 @@ def run_training_evaluation(
             "The fitted preprocessing pipeline could not describe its output features.",
         ) from exc
 
+    if on_stage is not None:
+        on_stage("evaluating")
+    if on_checkpoint is not None:
+        on_checkpoint()
     evaluations: dict[str, PartitionEvaluation] = {}
     partition_inputs = (
         ("train", partitions.train),
@@ -440,6 +466,7 @@ def run_training_evaluation(
                 config.task_type,
                 batch_rows=batch_rows,
                 include_curves=name == "test",
+                on_checkpoint=on_checkpoint,
             )
         except MemoryError as exc:
             raise TrainingPipelineError(
@@ -476,6 +503,7 @@ def run_training_evaluation(
         memory_estimate=memory_estimate,
         partitions=evaluations,
         fitted_pipeline=fitted_pipeline,
+        verification_features=verification_features,
     )
 
 

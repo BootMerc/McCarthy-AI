@@ -127,6 +127,11 @@ class Settings(BaseSettings):
     ingest_stale_after_seconds: int = Field(default=120, gt=0, le=3600)
     ingest_dispatch_interval_seconds: int = Field(default=15, gt=0, le=300)
     ingest_dispatch_grace_seconds: int = Field(default=60, gt=0, le=3600)
+    training_max_attempts: int = Field(default=3, gt=0, le=10)
+    training_heartbeat_interval_seconds: int = Field(default=15, gt=0, le=300)
+    training_stale_after_seconds: int = Field(default=120, gt=0, le=3600)
+    training_dispatch_interval_seconds: int = Field(default=15, gt=0, le=300)
+    training_dispatch_grace_seconds: int = Field(default=60, gt=0, le=3600)
     train_n_jobs: int = Field(default=2, gt=0)
 
     # --- memory protection (budgets in MiB, container limits in Docker format) ---
@@ -300,6 +305,15 @@ class Settings(BaseSettings):
         if self.ingest_dispatch_grace_seconds < self.ingest_dispatch_interval_seconds:
             problems.append(
                 "INGEST_DISPATCH_GRACE_SECONDS must be at least INGEST_DISPATCH_INTERVAL_SECONDS"
+            )
+        if self.training_stale_after_seconds <= self.training_heartbeat_interval_seconds * 2:
+            problems.append(
+                "TRAINING_STALE_AFTER_SECONDS must exceed twice TRAINING_HEARTBEAT_INTERVAL_SECONDS"
+            )
+        if self.training_dispatch_grace_seconds < self.training_dispatch_interval_seconds:
+            problems.append(
+                "TRAINING_DISPATCH_GRACE_SECONDS must be at least "
+                "TRAINING_DISPATCH_INTERVAL_SECONDS"
             )
         return problems
 

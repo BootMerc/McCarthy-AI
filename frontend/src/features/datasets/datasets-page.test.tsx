@@ -129,9 +129,10 @@ const deletionImpact = {
   files_by_kind: [
     { kind: "raw_upload" as const, file_count: 1, total_bytes: 128 },
     { kind: "parquet_snapshot" as const, file_count: 1, total_bytes: 512 },
+    { kind: "model_artifact" as const, file_count: 2, total_bytes: 2048 },
   ],
-  total_file_count: 2,
-  total_bytes: 640,
+  total_file_count: 4,
+  total_bytes: 2688,
   blockers: [],
   impact_token: "signed-impact-token",
   expires_at: "2026-12-20T12:05:00Z",
@@ -386,8 +387,8 @@ describe("dataset details", () => {
           {
             dataset_id: datasetId,
             status: "deletion_queued",
-            files_queued: 2,
-            total_bytes: 640,
+            files_queued: 4,
+            total_bytes: 2688,
             message: "Deletion queued",
           },
           { status: 202 }
@@ -404,6 +405,9 @@ describe("dataset details", () => {
     expect(screen.getAllByText("Version 1").length).toBeGreaterThan(0)
     expect(screen.getByText("Original uploads")).toBeInTheDocument()
     expect(screen.getByText("Parquet snapshots")).toBeInTheDocument()
+    expect(
+      screen.getByText("Model artifacts and manifests")
+    ).toBeInTheDocument()
 
     const confirmButton = screen.getByRole("button", {
       name: "Permanently delete dataset",

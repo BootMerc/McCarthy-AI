@@ -33,6 +33,7 @@ def test_celery_configures_isolated_queues_and_safe_delivery(monkeypatch) -> Non
     assert application.conf.task_reject_on_worker_lost is True
     assert application.conf.worker_prefetch_multiplier == 1
     assert application.conf.task_time_limit == 1200
+    assert application.conf.task_soft_time_limit == 1170
     assert application.conf.broker_transport_options["visibility_timeout"] == 1800
     assert tuple(queue.name for queue in application.conf.task_queues) == ("ingest", "training")
     assert application.conf.task_routes["mccarthy_api.tasks.smoke.ingest"]["queue"] == "ingest"
@@ -44,6 +45,18 @@ def test_celery_configures_isolated_queues_and_safe_delivery(monkeypatch) -> Non
     assert (
         application.conf.beat_schedule["dispatch-and-reconcile-dataset-ingestion"]["schedule"]
         == settings.ingest_dispatch_interval_seconds
+    )
+    assert (
+        application.conf.beat_schedule["dispatch-and-reconcile-training-jobs"]["task"]
+        == "mccarthy_api.tasks.training.dispatch_queued_training_jobs"
+    )
+    assert (
+        application.conf.beat_schedule["dispatch-and-reconcile-training-jobs"]["schedule"]
+        == settings.training_dispatch_interval_seconds
+    )
+    assert (
+        application.conf.beat_schedule["dispatch-and-reconcile-training-jobs"]["options"]["queue"]
+        == "ingest"
     )
     assert (
         application.conf.beat_schedule["purge-dataset-storage-deletions"]["task"]

@@ -356,6 +356,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/training-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Training Job
+         * @description Return one job only when it belongs to the authenticated owner.
+         */
+        get: operations["get_training_job_training_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/training-jobs/{job_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Training Job Logs
+         * @description Return a bounded sequence after the caller's last monotonic log cursor.
+         */
+        get: operations["get_training_job_logs_training_jobs__job_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/training-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Training Job
+         * @description Cancel queued work immediately or request cancellation at a safe running boundary.
+         */
+        post: operations["cancel_training_job_training_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -371,7 +431,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "raw_upload" | "parquet_snapshot";
+            kind: "raw_upload" | "parquet_snapshot" | "model_artifact";
             /** File Count */
             file_count: number;
             /** Total Bytes */
@@ -834,6 +894,98 @@ export interface components {
             message: string;
             /** Sessions Revoked */
             sessions_revoked: number;
+        };
+        /**
+         * TrainingJobDetailResponse
+         * @description Owner-visible training state; internal configuration and filesystem keys stay private.
+         */
+        TrainingJobDetailResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "loading" | "preparing" | "fitting" | "evaluating" | "saving" | "completed" | "failed" | "cancelled";
+            /** Algorithm Id */
+            algorithm_id: string;
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /**
+             * Matrix Format
+             * @enum {string}
+             */
+            matrix_format: "dense" | "sparse";
+            /** Attempt Count */
+            attempt_count: number;
+            /** Memory Estimate Bytes */
+            memory_estimate_bytes: number;
+            /** Memory Budget Bytes */
+            memory_budget_bytes: number;
+            /** Train Rows */
+            train_rows: number;
+            /** Generated Feature Count */
+            generated_feature_count: number;
+            /** Cancel Requested */
+            cancel_requested: boolean;
+            /** Error Code */
+            error_code: string | null;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Artifact Available */
+            artifact_available: boolean;
+            /** Artifact Size Bytes */
+            artifact_size_bytes: number | null;
+            /** Elapsed Seconds */
+            elapsed_seconds: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Completed At */
+            completed_at: string | null;
+        };
+        /** TrainingJobLogItem */
+        TrainingJobLogItem: {
+            /** Id */
+            id: number;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "loading" | "preparing" | "fitting" | "evaluating" | "saving" | "completed" | "failed" | "cancelled";
+            /** Message */
+            message: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** TrainingJobLogsResponse */
+        TrainingJobLogsResponse: {
+            /** Items */
+            items: components["schemas"]["TrainingJobLogItem"][];
+            /** Next Cursor */
+            next_cursor: number;
         };
         /**
          * TrainingJobResponse
@@ -1587,6 +1739,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetLimitsResponse"];
+                };
+            };
+        };
+    };
+    get_training_job_training_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingJobDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_training_job_logs_training_jobs__job_id__logs_get: {
+        parameters: {
+            query?: {
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingJobLogsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_training_job_training_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingJobDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

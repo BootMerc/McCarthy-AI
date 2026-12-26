@@ -23,6 +23,7 @@ def create_celery_app(settings: Settings) -> Celery:
             "mccarthy_api.tasks.smoke",
             "mccarthy_api.tasks.ingest",
             "mccarthy_api.tasks.storage",
+            "mccarthy_api.tasks.training",
         ],
     )
     application.conf.update(
@@ -35,6 +36,11 @@ def create_celery_app(settings: Settings) -> Celery:
             "dispatch-and-reconcile-dataset-ingestion": {
                 "task": "mccarthy_api.tasks.ingest.dispatch_queued_ingestions",
                 "schedule": float(settings.ingest_dispatch_interval_seconds),
+                "options": {"queue": "ingest"},
+            },
+            "dispatch-and-reconcile-training-jobs": {
+                "task": "mccarthy_api.tasks.training.dispatch_queued_training_jobs",
+                "schedule": float(settings.training_dispatch_interval_seconds),
                 "options": {"queue": "ingest"},
             },
             "purge-dataset-storage-deletions": {
@@ -63,12 +69,14 @@ def create_celery_app(settings: Settings) -> Celery:
         task_routes={
             "mccarthy_api.tasks.smoke.ingest": {"queue": "ingest"},
             "mccarthy_api.tasks.smoke.training": {"queue": "training"},
+            "mccarthy_api.tasks.training.dispatch_queued_training_jobs": {"queue": "ingest"},
             "mccarthy_api.tasks.ingest.*": {"queue": "ingest"},
             "mccarthy_api.tasks.storage.*": {"queue": "ingest"},
             "mccarthy_api.tasks.training.*": {"queue": "training"},
         },
         task_serializer="json",
         task_time_limit=settings.training_time_limit_s,
+        task_soft_time_limit=max(1, settings.training_time_limit_s - 30),
         worker_prefetch_multiplier=1,
     )
     return application

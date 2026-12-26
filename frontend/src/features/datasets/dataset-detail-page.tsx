@@ -959,7 +959,9 @@ export function DatasetDetailPage() {
                         <span className="text-muted-foreground">
                           {file.kind === "raw_upload"
                             ? "Original uploads"
-                            : "Parquet snapshots"}
+                            : file.kind === "parquet_snapshot"
+                              ? "Parquet snapshots"
+                              : "Model artifacts and manifests"}
                         </span>
                         <span className="font-medium tabular-nums">
                           {file.file_count} · {formatBytes(file.total_bytes)}

@@ -85,6 +85,14 @@ def test_training_submission_api_is_present_in_openapi() -> None:
     assert request_schema["$ref"].endswith("/TrainingJobSubmissionRequest")
 
 
+def test_training_monitoring_and_cancellation_api_are_present_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+
+    assert "get" in schema["paths"]["/training-jobs/{job_id}"]
+    assert "get" in schema["paths"]["/training-jobs/{job_id}/logs"]
+    assert "post" in schema["paths"]["/training-jobs/{job_id}/cancel"]
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)

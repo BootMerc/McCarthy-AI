@@ -263,7 +263,7 @@ class DatasetDeletionVersionImpact(BaseModel):
 
 
 class DatasetDeletionFileKindImpact(BaseModel):
-    kind: Literal["raw_upload", "parquet_snapshot"]
+    kind: Literal["raw_upload", "parquet_snapshot", "model_artifact"]
     file_count: int
     total_bytes: int
 
@@ -375,6 +375,7 @@ def _dataset_deletion_impact(
     ]
     raw_count = len(versions)
     parquet_versions = [version for version in versions if version.parquet_storage_key]
+    model_artifacts = [job for job in training_jobs if job.artifact_storage_key]
     files_by_kind = [
         DatasetDeletionFileKindImpact(
             kind="raw_upload",
@@ -385,6 +386,11 @@ def _dataset_deletion_impact(
             kind="parquet_snapshot",
             file_count=len(parquet_versions),
             total_bytes=sum(version.parquet_size_bytes or 0 for version in parquet_versions),
+        ),
+        DatasetDeletionFileKindImpact(
+            kind="model_artifact",
+            file_count=2 * len(model_artifacts),
+            total_bytes=sum(job.artifact_size_bytes or 0 for job in model_artifacts),
         ),
     ]
     blockers: list[dict[str, object]] = []
@@ -427,7 +433,7 @@ def _dataset_deletion_impact(
         "jobs": job_counts,
         "training_jobs": training_job_counts,
         "files_by_kind": [item.model_dump(mode="json") for item in files_by_kind],
-        "total_file_count": raw_count + len(parquet_versions),
+        "total_file_count": raw_count + len(parquet_versions) + 2 * len(model_artifacts),
         "total_bytes": sum(item.total_bytes for item in files_by_kind),
         "blockers": blockers,
     }
@@ -1307,13 +1313,33 @@ def delete_dataset(
             message="Dataset ingestion and training jobs must finish before this dataset can be deleted.",
         )
 
-    file_specs: list[tuple[str, str, UUID]] = []
+    file_specs: list[tuple[str, str, str, UUID]] = []
     for version in versions:
-        file_specs.append((version.raw_storage_key, "raw_upload", version.id))
+        file_specs.append((version.raw_storage_key, "raw_upload", "dataset_version", version.id))
         if version.parquet_storage_key:
-            file_specs.append((version.parquet_storage_key, "parquet_snapshot", version.id))
+            file_specs.append(
+                (version.parquet_storage_key, "parquet_snapshot", "dataset_version", version.id)
+            )
+    for training_job in training_jobs:
+        if training_job.artifact_storage_key:
+            file_specs.extend(
+                (
+                    (
+                        training_job.artifact_storage_key,
+                        "model_artifact",
+                        "training_job",
+                        training_job.id,
+                    ),
+                    (
+                        f"{training_job.artifact_storage_key}.manifest.json",
+                        "model_artifact",
+                        "training_job",
+                        training_job.id,
+                    ),
+                )
+            )
 
-    storage_keys = [storage_key for storage_key, _, _ in file_specs]
+    storage_keys = [storage_key for storage_key, _, _, _ in file_specs]
     existing_entries = (
         list(
             db.scalars(
@@ -1326,22 +1352,22 @@ def delete_dataset(
         else []
     )
     existing_by_key = {entry.storage_key: entry for entry in existing_entries}
-    for storage_key, file_kind, version_id in file_specs:
+    for storage_key, file_kind, source_type, source_id in file_specs:
         entry = existing_by_key.get(storage_key)
         if entry is None:
             db.add(
                 StorageDeletion(
                     storage_key=storage_key,
                     file_kind=file_kind,
-                    source_type="dataset_version",
-                    source_id=version_id,
+                    source_type=source_type,
+                    source_id=source_id,
                     status="pending",
                 )
             )
         else:
             entry.file_kind = file_kind
-            entry.source_type = "dataset_version"
-            entry.source_id = version_id
+            entry.source_type = source_type
+            entry.source_id = source_id
             entry.status = "pending"
             entry.next_attempt_at = datetime.now(UTC)
             entry.last_error_code = None

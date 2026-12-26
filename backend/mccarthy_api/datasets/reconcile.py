@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import Settings, get_settings
-from mccarthy_api.datasets.models import DatasetVersion
+from mccarthy_api.datasets.models import DatasetVersion, TrainingJob
 from mccarthy_api.datasets.storage import StorageUnavailable, remove_storage_key, storage_root
 
 logger = logging.getLogger("mccarthy_api.storage_reconcile")
@@ -35,7 +35,22 @@ def _referenced_keys(factory: sessionmaker[Session], keys: list[str]) -> set[str
                 DatasetVersion.parquet_storage_key.in_(keys)
             )
         )
-        return set(raw).union(key for key in parquet if key is not None)
+        artifact_candidates = {
+            key.removesuffix(".manifest.json") if key.endswith(".manifest.json") else key
+            for key in keys
+        }
+        artifacts = db.scalars(
+            select(TrainingJob.artifact_storage_key).where(
+                TrainingJob.artifact_storage_key.in_(artifact_candidates)
+            )
+        )
+        artifact_keys = {key for key in artifacts if key is not None}
+        return (
+            set(raw)
+            .union(key for key in parquet if key is not None)
+            .union(artifact_keys)
+            .union(f"{key}.manifest.json" for key in artifact_keys)
+        )
 
 
 def _flush_candidates(
@@ -72,7 +87,7 @@ def reconcile_unreferenced_files(
     max_files: int = MAX_FILES_PER_RUN,
     remover: Callable[[Settings, str], None] = remove_storage_key,
 ) -> dict[str, int]:
-    """Delete at most ``max_files`` old, non-symlink files absent from dataset version rows."""
+    """Delete old files absent from dataset-version and model-artifact references."""
     if grace_period.total_seconds() < 0 or max_files < 1:
         raise ValueError("grace_period must be non-negative and max_files must be positive")
 
@@ -95,7 +110,7 @@ def reconcile_unreferenced_files(
         failed += errors
         candidates.clear()
 
-    for namespace in (".staging", "raw", "parquet"):
+    for namespace in (".staging", "raw", "parquet", "artifacts"):
         namespace_root = root / namespace
         if namespace_root.is_symlink() or not namespace_root.is_dir():
             continue

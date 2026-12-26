@@ -12,6 +12,7 @@ from mccarthy_api.datasets.models import (
     IngestionJob,
     StorageDeletion,
     TrainingJob,
+    TrainingJobLog,
 )
 
 
@@ -106,6 +107,8 @@ def test_training_jobs_are_owner_scoped_durable_queue_records() -> None:
         "ck_training_jobs_feature_count_positive",
         "ck_training_jobs_running_timestamps",
         "ck_training_jobs_completed_timestamp",
+        "ck_training_jobs_stage",
+        "ck_training_jobs_artifact_metadata",
     }
     assert {index.name for index in table.indexes} >= {
         "ix_training_jobs_owner_queue",
@@ -128,3 +131,19 @@ def test_dataset_tables_compile_for_postgresql_with_lifecycle_constraints() -> N
     assert "status <> 'done' OR" in deletion_sql
     assert "memory_estimate_bytes <= memory_budget_bytes" in training_sql
     assert "ON DELETE CASCADE" in training_sql
+
+
+def test_training_job_logs_are_append_only_cursor_records() -> None:
+    table = TrainingJobLog.__table__
+    job_foreign_key = next(iter(table.c.job_id.foreign_keys))
+
+    assert job_foreign_key.target_fullname == "training_jobs.id"
+    assert job_foreign_key.ondelete == "CASCADE"
+    assert table.c.id.primary_key
+    assert table.c.id.type.__class__.__name__ == "BigInteger"
+    assert table.c.created_at.nullable is False
+    assert {constraint.name for constraint in table.constraints if constraint.name} >= {
+        "ck_training_job_logs_message",
+        "ck_training_job_logs_stage",
+    }
+    assert {index.name for index in table.indexes} >= {"ix_training_job_logs_job_cursor"}

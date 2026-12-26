@@ -90,6 +90,48 @@ def test_classification_fits_train_only_and_reports_each_partition() -> None:
     assert repeated.as_dict() == result.as_dict()
 
 
+def test_training_callbacks_report_stages_preparation_and_safe_batches() -> None:
+    stages: list[str] = []
+    preparation: list[dict[str, object]] = []
+    checkpoints: list[None] = []
+
+    result = run_training_evaluation(
+        _classification_frame(),
+        _classification_config(),
+        "logistic_regression",
+        on_stage=stages.append,
+        on_prepared=preparation.append,
+        on_checkpoint=lambda: checkpoints.append(None),
+    )
+
+    assert stages == ["preparing", "fitting", "evaluating"]
+    assert len(preparation) == 1
+    assert preparation[0]["matrix_format"] == result.matrix_format
+    assert preparation[0]["split_rows"] == result.split_rows
+    # Checkpoints run before fitting/evaluation and once for each prediction batch.
+    assert len(checkpoints) >= 5
+
+
+def test_preparation_callback_can_stop_before_any_estimator_is_constructed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_builder(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Estimator construction must not begin before worker admission is revalidated.")
+
+    monkeypatch.setattr("mccarthy_ml.training.build_estimator", unexpected_builder)
+
+    def reject_prepared(_preview: dict[str, object]) -> None:
+        raise TrainingPipelineError("admission_changed", "Worker limits changed.")
+
+    with pytest.raises(TrainingPipelineError, match="Worker limits changed"):
+        run_training_evaluation(
+            _classification_frame(),
+            _classification_config(),
+            "logistic_regression",
+            on_prepared=reject_prepared,
+        )
+
+
 def test_validation_and_test_rows_do_not_change_training_imputer_statistics() -> None:
     frame = _classification_frame(40)
     frame.loc[:, "amount"] = 1.0
