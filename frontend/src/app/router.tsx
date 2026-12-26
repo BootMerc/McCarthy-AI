@@ -15,6 +15,7 @@ import { RegisterPage } from "@/features/auth/register-page"
 import { SettingsPage } from "@/features/auth/settings-page"
 import { ExperimentWizardPage } from "@/features/experiments/experiment-wizard-page"
 import { ExperimentsPage } from "@/features/experiments/experiments-page"
+import { TrainingJobPage } from "@/features/training/training-job-page"
 import { SectionPage } from "@/features/shared/section-page"
 
 function RouteErrorPage() {
@@ -65,6 +66,7 @@ const router = createBrowserRouter([
           { path: "datasets", element: <DatasetLibraryPage /> },
           { path: "datasets/:datasetId", element: <DatasetDetailPage /> },
           { path: "experiments/new", element: <ExperimentWizardPage /> },
+          { path: "training-jobs/:jobId", element: <TrainingJobPage /> },
           {
             path: "experiments",
             element: <ExperimentsPage />,
