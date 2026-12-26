@@ -1,9 +1,8 @@
 # PROGRESS
 
 - Current phase: Phase 5, training, monitoring and safe artifacts.
-- Current checkpoint: P5-CP5, training worker lifecycle and monitoring API. P5-CP1 through P5-CP4 are
-  owner-approved and pushed; CP5 implementation and real-service verification are complete locally,
-  with owner review pending. Phase 4 was owner-approved and closed on 2026-12-24; all six checkpoints are
+- Current checkpoint: P5-CP6, frontend workflow and Phase 5 integration exit. P5-CP1 through P5-CP5
+  are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six checkpoints are
   committed and pushed. See
   `docs/phase-4-experiment-plan.md` for the accepted exit evidence and
   `docs/phase-5-training-plan.md` for the current checkpoint contract.
@@ -1407,8 +1406,7 @@ claim and recovery lifecycle without changing PostgreSQL's role as the source of
 
 ## Phase 5 - P5-CP5 training worker lifecycle and monitoring API (2026-12-26)
 
-**Status:** implementation and real-service verification completed locally; owner review is pending.
-No commit or push has been made.
+**Status:** implemented, real-service verified, owner-approved and pushed.
 
 ### Delivered
 
@@ -1470,4 +1468,54 @@ result backend is introduced. A fit call cannot be safely interrupted mid-estima
 recorded immediately and applied as soon as the worker reaches the next stage or evaluation batch
 checkpoint. Worker-loss recovery relies on the persisted heartbeat lease and bounded attempt count.
 
-**Owner approval:** pending.
+**Owner approval:** approved and pushed. Training implementation commit `450c579`; checkpoint and
+roadmap documentation commit `e17376a`.
+
+## Phase 5 - P5-CP6 frontend workflow and Phase 5 integration exit (2026-12-26)
+
+**Status:** implementation and full local/real-service verification complete; awaiting owner review.
+CP6 remains uncommitted and unpushed.
+
+### Delivered so far
+
+- Added authenticated `GET /training-jobs/algorithms` to expose catalog-owned estimator metadata:
+  task type, optional dependency availability, defaults, supported parameter ranges/choices, and
+  dense/sparse compatibility restrictions.
+- Added owner-scoped `GET /training-jobs` with bounded pagination, newest-first receipts, artifact
+  availability/size, and `Cache-Control: private, no-store`.
+- Regenerated `frontend/src/lib/api/schema.d.ts` from the FastAPI OpenAPI document; added typed
+  browser API functions for catalog retrieval, training submission, job list/detail, logs and cancel.
+- Extended the seven-step experiment wizard from preprocessing preview to algorithm selection and
+  catalog-defined parameter controls. Training submission reuses the reviewed dataset version and
+  preprocessing configuration; backend validation and admission remain authoritative.
+- Replaced the Experiments placeholder with the user's recent training-run list and links to reopen
+  individual runs.
+- Added a run-detail page with queued/running polling, worker-stage and log display, safe cancellation,
+  evaluation metrics by partition, classification confusion matrix, supported bounded test curves,
+  and private artifact status. Polling stops once a job is terminal. No model registration or
+  artifact-download behavior is introduced ahead of Phase 6.
+- Preserved nullable numeric estimator defaults such as Decision Tree `max_depth: null` as true
+  `null` submissions. The live Chromium scenario selects Decision Tree, trains with the unset depth,
+  verifies the ROC chart, then continues into dataset and artifact deletion.
+
+### Verification completed so far
+
+- Backend router tests: `8 passed`; full Python suite: `503 passed, 25 deselected`.
+- Full frontend Vitest suite: `49 passed` across 9 files, including async result-curve loading.
+- Full `scripts/verify.ps1 -SkipE2E` passed: Ruff, strict mypy (37 source files), Python tests,
+  TypeScript, ESLint, Prettier, OpenAPI consistency, frontend tests, production build, Compose config
+  and diff whitespace checks.
+- Isolated PostgreSQL/Redis/worker suite: `25 passed`. The training-worker integration test checks all
+  14 catalog entries, response cache policy, owner-scoped run history, a foreign user's empty list and
+  404 on another owner's job, real training/evaluation, artifact publication and deletion cleanup.
+- Live Chromium: `1 passed` in 27.6 seconds against the real API, PostgreSQL, Redis and workers. The
+  flow covers registration/login, ingestion, preprocessing, catalog selection, training submission,
+  model evaluation, nullable Decision Tree depth, ROC chart loading, verified artifact publication,
+  confirmed dataset/artifact deletion and account security. Its test timeout is 240 seconds.
+- Production bundle: main JavaScript 575.69 kB (168.48 kB gzip); evaluation charts are a lazy-loaded
+  433.12 kB chunk (121.69 kB gzip), requested only when persisted curves exist. The existing
+  non-blocking Vite main-chunk warning remains. Hosted GitHub Actions were not run.
+- The isolated stack's exact-name cleanup removed and verified all containers, volumes, network,
+  image and temporary override. The normal development stack was not touched.
+
+**Owner approval:** pending. CP6 remains uncommitted and unpushed.
