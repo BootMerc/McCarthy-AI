@@ -242,11 +242,11 @@ services:
         }
 
         $env:MCCARTHY_LIVE_E2E = "1"
-        Write-Host "`nRunning the live Chromium authentication and dataset lifecycle flow against the isolated API and workers..." -ForegroundColor Cyan
+        Write-Host "`nRunning the live Chromium dataset, training and artifact lifecycle flow against the isolated API and workers..." -ForegroundColor Cyan
         & npm --prefix frontend run test:e2e -- --grep "@live" --workers=1
         $browserExitCode = $LASTEXITCODE
         if ($browserExitCode -ne 0) {
-            throw "Live browser authentication and dataset lifecycle tests failed (exit $browserExitCode)."
+            throw "Live browser dataset, training and artifact lifecycle tests failed (exit $browserExitCode)."
         }
     }
     finally {
