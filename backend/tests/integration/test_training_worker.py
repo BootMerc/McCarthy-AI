@@ -113,12 +113,15 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
     engine = create_database_engine(settings)
     factory = create_session_factory(engine)
     owner_id = uuid4()
+    other_owner_id = uuid4()
     dataset_id: UUID | None = None
     version_id: UUID | None = None
     job_id: UUID | None = None
     email = f"training-worker-{owner_id.hex}@example.test"
+    other_email = f"training-worker-other-{other_owner_id.hex}@example.test"
     password = "a correct horse battery staple 2026"
     client: httpx.Client | None = None
+    other_client: httpx.Client | None = None
 
     try:
         client = httpx.Client(base_url=api_url, timeout=30)
@@ -131,9 +134,44 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
                     password_hash=hash_password(password),
                 )
             )
+            db.add(
+                User(
+                    id=other_owner_id,
+                    email=other_email,
+                    display_name="Training Worker Isolation Test Owner",
+                    password_hash=hash_password(password),
+                )
+            )
             db.commit()
 
         _login(client, email, password)
+        catalog_response = client.get("/training-jobs/algorithms")
+        assert catalog_response.status_code == 200, catalog_response.text
+        assert catalog_response.headers["cache-control"] == "private, no-store"
+        catalog = catalog_response.json()["items"]
+        assert len(catalog) == 14
+        assert sum(item["task_type"] == "classification" for item in catalog) == 7
+        assert sum(item["task_type"] == "regression" for item in catalog) == 7
+        logistic = next(item for item in catalog if item["id"] == "logistic_regression")
+        assert logistic["available"] is True
+        assert {item["name"] for item in logistic["parameters"]} >= {"C", "solver"}
+
+        empty_jobs = client.get("/training-jobs")
+        assert empty_jobs.status_code == 200, empty_jobs.text
+        assert empty_jobs.headers["cache-control"] == "private, no-store"
+        assert empty_jobs.json() == {
+            "items": [],
+            "total": 0,
+            "limit": 25,
+            "offset": 0,
+        }
+
+        other_client = httpx.Client(base_url=api_url, timeout=30)
+        _login(other_client, other_email, password)
+        other_empty_jobs = other_client.get("/training-jobs")
+        assert other_empty_jobs.status_code == 200, other_empty_jobs.text
+        assert other_empty_jobs.json()["items"] == []
+
         csv_lines = ["amount,region,target"]
         csv_lines.extend(
             f"{float(index)},{'north' if index % 2 else 'south'},{'yes' if index % 2 else 'no'}"
@@ -234,6 +272,16 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert detail.json()["status"] == "succeeded"
         assert detail.json()["artifact_available"] is True
         assert "artifact_storage_key" not in detail.json()
+        owner_jobs = client.get("/training-jobs", params={"limit": 1, "offset": 0})
+        assert owner_jobs.status_code == 200, owner_jobs.text
+        assert owner_jobs.json()["total"] == 1
+        assert owner_jobs.json()["items"][0]["id"] == str(job_id)
+        assert owner_jobs.json()["items"][0]["artifact_available"] is True
+        other_jobs = other_client.get("/training-jobs")
+        assert other_jobs.status_code == 200, other_jobs.text
+        assert other_jobs.json()["items"] == []
+        foreign_detail = other_client.get(f"/training-jobs/{job_id}")
+        assert foreign_detail.status_code == 404
         logs_response = client.get(
             f"/training-jobs/{job_id}/logs", params={"after": 0, "limit": 50}
         )
@@ -393,6 +441,8 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert sum(entry.file_kind == "model_artifact" for entry in entries) == 2
         assert all(entry.status == "done" for entry in entries)
     finally:
+        if other_client is not None:
+            other_client.close()
         if client is not None:
             client.close()
         try:
@@ -405,6 +455,9 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
                 user = db.get(User, owner_id)
                 if user is not None:
                     db.delete(user)
+                other_user = db.get(User, other_owner_id)
+                if other_user is not None:
+                    db.delete(other_user)
                 db.commit()
         finally:
             engine.dispose()
