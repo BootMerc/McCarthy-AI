@@ -14,6 +14,8 @@ const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 type ErrorEnvelope = {
   error?: {
     code?: string
+    message?: string
+    request_id?: string
   }
 }
 
