@@ -7,11 +7,13 @@ import { beforeEach, describe, expect, it } from "vitest"
 
 import { ExperimentWizardPage } from "@/features/experiments/experiment-wizard-page"
 import { ExperimentsPage } from "@/features/experiments/experiments-page"
+import { TrainingJobPage } from "@/features/training/training-job-page"
 import { server } from "@/test/server"
 
 const API = "http://localhost/api"
 const datasetId = "5db3a29e-b02d-43eb-a637-2b441b85f971"
 const versionId = "9d0af460-ae93-49c2-8de8-94f3f74a3f23"
+const trainingJobId = "5ec4d9d3-8abf-4fe8-bc59-4e7ef7ab2930"
 const now = "2026-12-22T10:00:00Z"
 
 const dataset = {
@@ -83,6 +85,7 @@ function renderExperimentRoute(initialPath = "/experiments/new") {
     [
       { path: "/experiments", element: <ExperimentsPage /> },
       { path: "/experiments/new", element: <ExperimentWizardPage /> },
+      { path: "/training-jobs/:jobId", element: <TrainingJobPage /> },
     ],
     { initialEntries: [initialPath] }
   )
@@ -342,10 +345,17 @@ describe("experiment wizard foundation", () => {
 
   it("opens the wizard from the Experiments landing page", async () => {
     const user = userEvent.setup()
-    server.use(mockDatasetList())
+    server.use(
+      mockDatasetList(),
+      http.get(API + "/training-jobs", () =>
+        HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 })
+      )
+    )
 
     renderExperimentRoute("/experiments")
-    await user.click(screen.getByRole("link", { name: "Create New Project" }))
+    await user.click(
+      screen.getByRole("link", { name: "Create New Experiment" })
+    )
 
     expect(
       await screen.findByRole("heading", { name: "Create New Project" })
@@ -484,6 +494,232 @@ describe("experiment wizard foundation", () => {
           encoding: "one_hot",
         },
       ],
+    })
+  })
+
+  it("submits a catalog-validated training job and opens its live result page", async () => {
+    const user = userEvent.setup()
+    let submissionPayload: Record<string, unknown> | undefined
+    const previewResponse = {
+      dataset_rows: 250,
+      duplicate_rows_removed: 0,
+      target_rows_removed: 0,
+      drop_rows_removed: 0,
+      usable_rows: 250,
+      split_rows: { train: 175, validation: 0, test: 75 },
+      matrix_format: "dense",
+      matrix_shape: { train: [175, 5], validation: null, test: [75, 5] },
+      generated_feature_count: 5,
+      training_category_counts: { region: 4 },
+      unseen_categories: [],
+      memory_estimate: {
+        dense_bytes: 21000,
+        sparse_bytes: 12600,
+        selected_bytes: 21000,
+        budget_bytes: 2684354560,
+        safety_factor: 3,
+      },
+      feature_names: ["revenue", "region_north"],
+      training_preview: [[125.5, 1]],
+      leakage_warnings: [],
+      split: {
+        train_percent: 70,
+        validation_percent: 0,
+        test_percent: 30,
+        random_seed: 42,
+        stratified: true,
+      },
+      training_only_fit: true,
+      estimator_fitted: false,
+    }
+    const jobDetail = {
+      id: trainingJobId,
+      status: "succeeded",
+      stage: "completed",
+      algorithm_id: "logistic_regression",
+      task_type: "classification",
+      matrix_format: "dense",
+      attempt_count: 1,
+      memory_estimate_bytes: 21000,
+      memory_budget_bytes: 2684354560,
+      train_rows: 175,
+      generated_feature_count: 5,
+      cancel_requested: false,
+      error_code: null,
+      result: {
+        algorithm_id: "logistic_regression",
+        task_type: "classification",
+        matrix_format: "dense",
+        split_rows: { train: 175, validation: 0, test: 75 },
+        partitions: {
+          train: { rows: 175, metrics: { accuracy: 0.94 } },
+          test: {
+            rows: 75,
+            metrics: { accuracy: 0.88, f1_macro: 0.87 },
+            class_labels: ["no", "yes"],
+            confusion_matrix: [
+              [34, 4],
+              [5, 32],
+            ],
+            curves: {
+              roc: [
+                { false_positive_rate: 0, true_positive_rate: 0 },
+                { false_positive_rate: 1, true_positive_rate: 1 },
+              ],
+            },
+          },
+        },
+      },
+      artifact_available: true,
+      artifact_size_bytes: 2048,
+      elapsed_seconds: 1.25,
+      created_at: now,
+      started_at: now,
+      heartbeat_at: now,
+      completed_at: now,
+    }
+    server.use(
+      mockDatasetList(),
+      mockDatasetDetail(),
+      http.get(API + "/training-jobs/algorithms", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "logistic_regression",
+              display_name: "Logistic Regression",
+              task_type: "classification",
+              available: true,
+              unavailable_reason: null,
+              parameters: [
+                {
+                  name: "C",
+                  kind: "number",
+                  default: 1,
+                  description: "Inverse regularization strength.",
+                  choices: [],
+                  minimum: 0.00000001,
+                  maximum: 1000000,
+                  nullable: false,
+                },
+                {
+                  name: "solver",
+                  kind: "choice",
+                  default: "lbfgs",
+                  description: "Optimization algorithm.",
+                  choices: ["lbfgs", "liblinear"],
+                  minimum: null,
+                  maximum: null,
+                  nullable: false,
+                },
+                {
+                  name: "max_depth",
+                  kind: "integer",
+                  default: null,
+                  description:
+                    "Maximum tree depth; null allows unlimited depth.",
+                  choices: [],
+                  minimum: 1,
+                  maximum: 1000,
+                  nullable: true,
+                },
+              ],
+              sparse_supported: true,
+              sparse_restrictions: [],
+            },
+          ],
+        })
+      ),
+      http.post(
+        API +
+          "/datasets/" +
+          datasetId +
+          "/versions/" +
+          versionId +
+          "/experiment-preview",
+        () => HttpResponse.json(previewResponse)
+      ),
+      http.post(
+        API +
+          "/datasets/" +
+          datasetId +
+          "/versions/" +
+          versionId +
+          "/training-jobs",
+        async ({ request }) => {
+          submissionPayload = (await request.json()) as Record<string, unknown>
+          return HttpResponse.json(
+            {
+              id: trainingJobId,
+              status: "queued",
+              task_type: "classification",
+              algorithm_id: "logistic_regression",
+              matrix_format: "dense",
+              memory_estimate_bytes: 21000,
+              memory_budget_bytes: 2684354560,
+              train_rows: 175,
+              generated_feature_count: 5,
+              created_at: now,
+            },
+            { status: 202 }
+          )
+        }
+      ),
+      http.get(API + "/training-jobs/" + trainingJobId, () =>
+        HttpResponse.json(jobDetail)
+      ),
+      http.get(API + "/training-jobs/" + trainingJobId + "/logs", () =>
+        HttpResponse.json({ items: [], next_cursor: 0 })
+      )
+    )
+
+    renderExperimentRoute()
+    await user.selectOptions(await screen.findByLabelText("Dataset"), datasetId)
+    await user.selectOptions(
+      await screen.findByLabelText("Dataset version"),
+      versionId
+    )
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("radio", { name: /Classification/ }))
+    await user.selectOptions(
+      screen.getByLabelText("Target column"),
+      "converted"
+    )
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(screen.getByRole("button", { name: "Review setup" }))
+    await user.click(
+      screen.getByRole("button", { name: "Build preprocessing preview" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Build preprocessing preview" })
+    )
+    expect(
+      await screen.findByText("Prepared training preview")
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Choose algorithm" }))
+    expect(await screen.findByLabelText("Estimator")).toHaveValue(
+      "logistic_regression"
+    )
+    expect(screen.getByLabelText("C")).toHaveValue(1)
+    expect(screen.getByLabelText("max_depth")).toHaveValue(null)
+    await user.click(screen.getByRole("button", { name: "Start training" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Training run" })
+    ).toBeInTheDocument()
+    expect(await screen.findByText("Evaluation metrics")).toBeInTheDocument()
+    expect(
+      await screen.findByText("ROC curve", {}, { timeout: 10_000 })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Verified artifact saved")).toBeInTheDocument()
+    await waitFor(() => expect(submissionPayload).toBeDefined())
+    expect(submissionPayload).toMatchObject({
+      task_type: "classification",
+      target_column: "converted",
+      algorithm_id: "logistic_regression",
+      algorithm_parameters: { C: 1, solver: "lbfgs", max_depth: null },
+      matrix_format: "auto",
     })
   })
 })
