@@ -356,6 +356,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/training-jobs/algorithms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Training Algorithms
+         * @description Expose the executable ML catalog so the UI never duplicates estimator rules.
+         */
+        get: operations["list_training_algorithms_training_jobs_algorithms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/training-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Training Jobs
+         * @description List recent training runs owned by the authenticated user.
+         */
+        get: operations["list_training_jobs_training_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/training-jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -895,6 +935,73 @@ export interface components {
             /** Sessions Revoked */
             sessions_revoked: number;
         };
+        /** TrainingAlgorithmCatalogResponse */
+        TrainingAlgorithmCatalogResponse: {
+            /** Items */
+            items: components["schemas"]["TrainingAlgorithmResponse"][];
+        };
+        /**
+         * TrainingAlgorithmParameterResponse
+         * @description One catalog-owned option that can safely be presented by the browser.
+         */
+        TrainingAlgorithmParameterResponse: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "integer" | "number" | "boolean" | "choice";
+            /** Default */
+            default: string | number | boolean | null;
+            /** Description */
+            description: string;
+            /** Choices */
+            choices: (string | number | boolean | null)[];
+            /** Minimum */
+            minimum: number | null;
+            /** Maximum */
+            maximum: number | null;
+            /** Nullable */
+            nullable: boolean;
+        };
+        /**
+         * TrainingAlgorithmResponse
+         * @description Public estimator metadata; estimator implementation details stay private.
+         */
+        TrainingAlgorithmResponse: {
+            /** Id */
+            id: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Available */
+            available: boolean;
+            /** Unavailable Reason */
+            unavailable_reason: string | null;
+            /** Parameters */
+            parameters: components["schemas"]["TrainingAlgorithmParameterResponse"][];
+            /** Sparse Supported */
+            sparse_supported: boolean;
+            /** Sparse Restrictions */
+            sparse_restrictions: components["schemas"]["TrainingAlgorithmSparseRestrictionResponse"][];
+        };
+        /**
+         * TrainingAlgorithmSparseRestrictionResponse
+         * @description A catalog-owned parameter restriction for sparse matrices.
+         */
+        TrainingAlgorithmSparseRestrictionResponse: {
+            /** Parameter */
+            parameter: string;
+            /** Disallowed Values */
+            disallowed_values: (string | number | boolean | null)[];
+            /** Message */
+            message: string;
+        };
         /**
          * TrainingJobDetailResponse
          * @description Owner-visible training state; internal configuration and filesystem keys stay private.
@@ -962,6 +1069,58 @@ export interface components {
             heartbeat_at: string | null;
             /** Completed At */
             completed_at: string | null;
+        };
+        /**
+         * TrainingJobListItem
+         * @description Small owner-visible receipt for a saved training run.
+         */
+        TrainingJobListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Algorithm Id */
+            algorithm_id: string;
+            /**
+             * Matrix Format
+             * @enum {string}
+             */
+            matrix_format: "dense" | "sparse";
+            /** Artifact Available */
+            artifact_available: boolean;
+            /** Artifact Size Bytes */
+            artifact_size_bytes: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Completed At */
+            completed_at: string | null;
+        };
+        /** TrainingJobListResponse */
+        TrainingJobListResponse: {
+            /** Items */
+            items: components["schemas"]["TrainingJobListItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
         };
         /** TrainingJobLogItem */
         TrainingJobLogItem: {
@@ -1739,6 +1898,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetLimitsResponse"];
+                };
+            };
+        };
+    };
+    list_training_algorithms_training_jobs_algorithms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingAlgorithmCatalogResponse"];
+                };
+            };
+        };
+    };
+    list_training_jobs_training_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingJobListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
