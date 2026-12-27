@@ -20,6 +20,32 @@ import {
 
 type ChartPoint = Record<string, number>
 
+const curveTooltipContentStyle = {
+  backgroundColor: "var(--popover)",
+  border: "1px solid var(--border)",
+  borderRadius: "var(--radius)",
+  boxShadow: "0 1px 3px color-mix(in oklab, var(--foreground) 8%, transparent)",
+  color: "var(--popover-foreground)",
+  fontFamily: "var(--font-sans)",
+  fontSize: 13,
+  padding: "10px 12px",
+}
+
+const curveTooltipLabelStyle = {
+  color: "var(--popover-foreground)",
+  fontSize: 12,
+  fontWeight: 600,
+  marginBottom: 5,
+}
+
+const curveTooltipItemStyle = {
+  color: "var(--popover-foreground)",
+  fontSize: 13,
+  fontWeight: 600,
+  paddingTop: 2,
+  paddingBottom: 2,
+}
+
 export function TrainingResultCharts({
   roc,
   precisionRecall,
@@ -125,7 +151,20 @@ function CurveCard({
                 name={yLabel}
                 tick={{ fontSize: 11 }}
               />
-              <Tooltip />
+              <Tooltip
+                contentStyle={curveTooltipContentStyle}
+                itemStyle={curveTooltipItemStyle}
+                labelStyle={curveTooltipLabelStyle}
+                wrapperStyle={{ outline: "none", zIndex: 50 }}
+                cursor={{
+                  stroke: "var(--muted-foreground)",
+                  strokeDasharray: "4 4",
+                  strokeOpacity: 0.55,
+                }}
+                formatter={(value) =>
+                  typeof value === "number" ? value.toFixed(3) : value
+                }
+              />
               <Line
                 type="monotone"
                 dataKey={yKey}
