@@ -570,6 +570,38 @@ describe("experiment wizard foundation", () => {
           },
         },
       },
+      experiment_setup: {
+        dataset_id: datasetId,
+        dataset_name: "Retail outcomes",
+        dataset_version_id: versionId,
+        task_type: "classification",
+        target_column: "converted",
+        features: [
+          {
+            column: "revenue",
+            missing_strategy: "mean",
+            fill_value: "0",
+            encoding: "one_hot",
+            ordinal_categories: [],
+          },
+          {
+            column: "region",
+            missing_strategy: "most_frequent",
+            fill_value: "0",
+            encoding: "one_hot",
+            ordinal_categories: [],
+          },
+        ],
+        remove_duplicates: false,
+        train_percent: 70,
+        validation_percent: 0,
+        test_percent: 30,
+        random_seed: 42,
+        stratify: true,
+        matrix_format: "auto",
+        algorithm_id: "logistic_regression",
+        algorithm_parameters: { C: 1, solver: "lbfgs", max_depth: null },
+      },
       artifact_available: true,
       artifact_size_bytes: 2048,
       elapsed_seconds: 1.25,
@@ -581,6 +613,27 @@ describe("experiment wizard foundation", () => {
     server.use(
       mockDatasetList(),
       mockDatasetDetail(),
+      http.get(API + "/training-jobs", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: trainingJobId,
+              status: "succeeded",
+              task_type: "classification",
+              algorithm_id: "logistic_regression",
+              matrix_format: "dense",
+              artifact_available: true,
+              artifact_size_bytes: 2048,
+              created_at: now,
+              started_at: now,
+              completed_at: now,
+            },
+          ],
+          total: 1,
+          limit: 25,
+          offset: 0,
+        })
+      ),
       http.get(API + "/training-jobs/algorithms", () =>
         HttpResponse.json({
           items: [
@@ -721,5 +774,72 @@ describe("experiment wizard foundation", () => {
       algorithm_parameters: { C: 1, solver: "lbfgs", max_depth: null },
       matrix_format: "auto",
     })
-  })
+
+    await user.click(
+      screen.getByRole("link", { name: "Review experiment setup" })
+    )
+    expect(await screen.findByLabelText("Estimator")).toHaveValue(
+      "logistic_regression"
+    )
+    expect(screen.getByLabelText("C")).toHaveValue(1)
+    expect(screen.getByLabelText("max_depth")).toHaveValue(null)
+
+    const setupSteps = screen.getByRole("navigation", {
+      name: "Experiment setup steps",
+    })
+    await user.click(
+      within(setupSteps).getByRole("button", { name: /Features & cleaning/ })
+    )
+    expect(
+      screen.getByRole("checkbox", { name: "Use region as a feature" })
+    ).toBeChecked()
+    await user.click(
+      within(setupSteps).getByRole("button", { name: /Splits & checks/ })
+    )
+    expect(screen.getByLabelText("Training percentage")).toHaveValue(70)
+    expect(screen.getByLabelText("Random seed")).toHaveValue(42)
+    await user.click(
+      within(setupSteps).getByRole("button", { name: /Dataset/ })
+    )
+    expect(screen.getByLabelText("Dataset")).toHaveValue(datasetId)
+    expect(screen.getByLabelText("Dataset version")).toHaveValue(versionId)
+
+    await user.click(screen.getByRole("link", { name: /Back to Experiments/ }))
+    await user.click(
+      await screen.findByRole("link", { name: /Logistic Regression/ })
+    )
+    expect(
+      await screen.findByRole("link", { name: "Review experiment setup" })
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("link", { name: "Review experiment setup" })
+    )
+
+    const restoredSteps = screen.getByRole("navigation", {
+      name: "Experiment setup steps",
+    })
+    await user.click(
+      within(restoredSteps).getByRole("button", { name: /Features & cleaning/ })
+    )
+    expect(
+      await screen.findByRole("checkbox", { name: "Use region as a feature" })
+    ).toBeChecked()
+    await user.click(
+      within(restoredSteps).getByRole("button", { name: /Splits & checks/ })
+    )
+    expect(screen.getByLabelText("Training percentage")).toHaveValue(70)
+    expect(screen.getByLabelText("Random seed")).toHaveValue(42)
+    await user.click(
+      within(restoredSteps).getByRole("button", { name: /Preview/ })
+    )
+    expect(
+      await screen.findByText("Prepared training preview")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Choose algorithm" }))
+    expect(await screen.findByLabelText("Estimator")).toHaveValue(
+      "logistic_regression"
+    )
+    expect(screen.getByLabelText("C")).toHaveValue(1)
+    expect(screen.getByLabelText("max_depth")).toHaveValue(null)
+  }, 15_000)
 })
