@@ -1,9 +1,7 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   Activity,
   Boxes,
-  ChevronLeft,
-  ChevronRight,
   Database,
   LayoutDashboard,
   Rocket,
@@ -18,8 +16,6 @@ import { ApiStatus } from "@/components/layout/api-status"
 import { logoutCurrentSession } from "@/features/auth/auth-api"
 import { useCurrentUser } from "@/features/auth/auth-session"
 import { cn } from "@/lib/utils"
-
-const SIDEBAR_STORAGE_KEY = "mccarthy-sidebar-collapsed"
 
 const primaryNavigation = [
   {
@@ -68,9 +64,8 @@ export function AppShell() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: user } = useCurrentUser()
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
-    () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
-  )
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false)
+  const isSidebarCollapsed = !isSidebarExpanded
   const [signOutBusy, setSignOutBusy] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const initials = user?.display_name
@@ -89,10 +84,6 @@ export function AppShell() {
       : location.pathname.startsWith("/experiments/")
         ? "New experiment"
         : "Workspace")
-
-  useEffect(() => {
-    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isSidebarCollapsed))
-  }, [isSidebarCollapsed])
 
   async function handleSignOut() {
     setSignOutError(null)
@@ -120,6 +111,17 @@ export function AppShell() {
           "fixed inset-y-0 left-0 z-20 hidden flex-col border-r bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex",
           isSidebarCollapsed ? "w-[4.5rem]" : "w-64"
         )}
+        onMouseEnter={() => setIsSidebarExpanded(true)}
+        onMouseLeave={() => setIsSidebarExpanded(false)}
+        onFocusCapture={() => setIsSidebarExpanded(true)}
+        onBlurCapture={(event) => {
+          if (
+            !(event.relatedTarget instanceof Node) ||
+            !event.currentTarget.contains(event.relatedTarget)
+          ) {
+            setIsSidebarExpanded(false)
+          }
+        }}
       >
         <div
           className={cn(
@@ -252,28 +254,11 @@ export function AppShell() {
       <div
         className={cn(
           "relative z-10 transition-[padding] duration-300 ease-in-out motion-reduce:transition-none",
-          isSidebarCollapsed ? "lg:pl-[4.5rem]" : "lg:pl-64"
+          "lg:pl-[4.5rem]"
         )}
       >
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b bg-background/90 px-5 backdrop-blur md:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              aria-label={
-                isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
-              }
-              aria-expanded={!isSidebarCollapsed}
-              aria-controls="main-navigation"
-              onClick={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
-              className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:inline-flex"
-              title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              {isSidebarCollapsed ? (
-                <ChevronRight className="size-4" aria-hidden="true" />
-              ) : (
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              )}
-            </button>
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">McCarthy AI</p>
               <h1 className="truncate text-sm font-semibold">{currentPage}</h1>
