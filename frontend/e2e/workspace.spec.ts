@@ -141,9 +141,14 @@ test("workspace shell and dataset upload flow load", async ({ page }) => {
     "Datasets — Upload, inspect and manage data used in your experiments."
   )
 
-  await page.getByRole("button", { name: "Collapse sidebar" }).click()
+  const sidebar = page.getByRole("complementary")
+  await expect(sidebar).toHaveCSS("width", "72px")
+  await sidebar.hover({ position: { x: 24, y: 32 } })
+  await expect(sidebar).toHaveCSS("width", "256px")
   await expect(
-    page.getByRole("button", { name: "Expand sidebar" })
+    page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByText("Workspace")
   ).toBeVisible()
   await expect(
     page
@@ -151,10 +156,11 @@ test("workspace shell and dataset upload flow load", async ({ page }) => {
       .getByRole("link", { name: "Datasets" })
   ).toBeVisible()
 
+  await page.mouse.move(800, 300)
+  await expect(sidebar).toHaveCSS("width", "72px")
+
   await page.reload()
-  await expect(
-    page.getByRole("button", { name: "Expand sidebar" })
-  ).toBeVisible()
+  await expect(page.getByRole("complementary")).toHaveCSS("width", "72px")
 
   await page.locator('summary[aria-label="System status"]').click()
   await expect(
