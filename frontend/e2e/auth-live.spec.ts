@@ -176,6 +176,43 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
     page.getByText("Verified artifact saved", { exact: true })
   ).toBeVisible()
 
+  await page.getByRole("link", { name: "Review experiment setup" }).click()
+  await expect(page).toHaveURL(/\/experiments\/new$/)
+  await expect(page.getByLabel("Estimator")).toHaveValue(
+    "decision_tree_classifier"
+  )
+  await expect(page.getByLabel("max_depth")).toHaveValue("")
+  const setupSteps = page.getByRole("navigation", {
+    name: "Experiment setup steps",
+  })
+  await setupSteps.getByRole("button", { name: /Features & cleaning/ }).click()
+  await expect(page.getByLabel("Use amount as a feature")).toBeChecked()
+  await expect(page.getByLabel("Use region as a feature")).toBeChecked()
+  await setupSteps.getByRole("button", { name: /Dataset/ }).click()
+  await expect(page.locator("#experiment-dataset")).toHaveValue(datasetId)
+  await expect(page.locator("#experiment-version")).toHaveValue(versionId)
+
+  // Reopen the run from the Experiments list. The review action must come from
+  // the persisted job configuration, not the original navigation state.
+  await page.getByRole("link", { name: "Experiments", exact: true }).click()
+  await page.getByRole("link", { name: /Decision Tree Classifier/ }).click()
+  await expect(
+    page.getByRole("link", { name: "Review experiment setup" })
+  ).toBeVisible()
+  await page.getByRole("link", { name: "Review experiment setup" }).click()
+  await expect(page).toHaveURL(/\/experiments\/new$/)
+  const persistedSteps = page.getByRole("navigation", {
+    name: "Experiment setup steps",
+  })
+  await persistedSteps
+    .getByRole("button", { name: /Features & cleaning/ })
+    .click()
+  await expect(page.getByLabel("Use amount as a feature")).toBeChecked()
+  await expect(page.getByLabel("Use region as a feature")).toBeChecked()
+  await persistedSteps.getByRole("button", { name: /Splits & checks/ }).click()
+  await expect(page.getByLabel("Training percentage")).toHaveValue(70)
+  await expect(page.getByLabel("Random seed")).toHaveValue(42)
+
   await page.getByRole("link", { name: "Datasets" }).click()
   await expect(
     page.getByRole("heading", { name: "Datasets", level: 2 })
