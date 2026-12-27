@@ -1,16 +1,13 @@
 # Security
 
-This is a development-stage security baseline, not a production security certification. Phase 2
-implements browser authentication and account settings. Phase 3 CP1/CP2/CP3 implement dataset
-persistence, a bounded owner-scoped raw-upload API, defensive ingestion, Parquet snapshots and
-worker recovery. CP4 adds the dataset library and bounded Parquet preview. CP5 adds the dataset
-deletion-impact, confirmed cascade, retryable file purge and orphan reconciliation paths. CP6 now
-has real-service evidence for browser upload/preview/confirmed deletion and worker-consumed storage
-purges; the owner approved it and it was pushed as `ee4efe4`. Its isolated test resources were
-removed and verified. CP5 hosted CI was corrected by workflow-only follow-up `feb6bdd`, and run #16
-passed all three jobs; CP6 hosted run #17 was queued at the time of this update. Model artifacts and
-inference controls arrive in their assigned phases. The exact status is
-tracked in [PROGRESS.md](../PROGRESS.md).
+This is a development-stage security baseline, not a production security certification. The
+implemented foundation includes browser authentication, owner-scoped dataset lifecycle and
+defensive ingestion, plus Phase 5's durable training workers, bounded execution and retries,
+skops-only model artifact verification, and owner-scoped monitoring/cancellation. Phase 5 was
+formally closed on 2026-12-27; GitHub Actions run #68 passed Backend quality, Frontend quality and
+Compose integration. Production deployment, inference controls and operational hardening remain
+future work. The exact implementation status and verification evidence are tracked in
+[PROGRESS.md](../PROGRESS.md).
 
 ## Current controls
 
@@ -121,17 +118,14 @@ with a fresh impact and leaves the dataset and files untouched. A confirmed casc
 and Parquet storage key to the FK-less deletion journal in the same transaction as the row cascade.
 The ingest worker purges journal entries in bounded batches with idempotent removal and capped
 exponential retries. Startup and daily reconciliation remove old unreferenced files after a
-24-hour grace period. CP6 adds real-service evidence that a browser can upload and inspect a dataset,
-confirm deletion and have the ingest worker complete every raw/Parquet deletion-journal entry. Its
-21 PostgreSQL/Redis/worker integration tests and one live Chromium lifecycle test pass. CP5 and CP6
-are owner-approved and pushed; hosted CP5 CI run #16 passed all three jobs after the workflow-only
-`.env` setup fix. CP6 hosted run #17 was queued at the time of this update.
+24-hour grace period. The Phase 3 dataset workflow and Phase 5 training/artifact lifecycle are
+owner-approved and pushed. Phase 5's real-service integration suite and live Chromium flow passed;
+the final hosted GitHub Actions run #68 also passed all three jobs.
 
-The accepted artifact format is skops, not pickle/joblib. The planned loader must verify the
-artifact hash and library versions, use a fixed code-owned trust allowlist, validate the pipeline
-structure against its manifest and refuse unsupported types without falling back to an unsafe
-serializer. The skops artifact module and full catalog/preprocessing compatibility gate are
-future Phase 5 work.
+The accepted artifact format is skops, not pickle/joblib. Phase 5 implements the skops-only artifact
+module, fixed code-owned trust allowlist, manifest and hash/version checks, pipeline-structure
+validation, and prediction round-trip compatibility gate. Production operations must still protect
+artifact storage, pin compatible runtime dependencies and exercise backup/restore procedures.
 
 The present Ruff rule catches direct imports of `pickle`, `cloudpickle`, `joblib`, `dill`,
 `marshal` and `shelve`. It does not prove safety for indirect or API-based loading paths such as
@@ -170,7 +164,8 @@ Before exposing the service to untrusted users, complete and review at least the
   log; define both before public launch.
 - Review production storage isolation, encryption-at-rest, malware scanning, retention, backups and
   restore procedures before handling untrusted production uploads.
-- Complete the skops trust/compatibility gate and verify artifacts before loading them.
+- Preserve the completed skops trust/compatibility gate in deployment: keep the supported library
+  versions pinned and verify artifact loading against the production image before release.
 - Implement API-key storage, show-once delivery, revocation, rate limits and inference resource
   guardrails before enabling deployments.
 - Configure production secret storage/rotation, database access restrictions, TLS where
