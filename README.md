@@ -19,39 +19,39 @@
 
 McCarthy AI is being built to bring the tabular machine-learning workflow into one place: manage data, prepare experiments, train and evaluate models, keep versioned artifacts, and expose selected models through an inference API. The project is self-hosted by design, with a modular Python backend, a separate machine-learning package, and a typed web interface.
 
-> **Development status:** the foundation, account experience, dataset lifecycle, exploration, experiment preparation, durable training workers, monitoring API, and verified artifact publication are implemented. Phase 5 CP1–CP5 are owner-approved and pushed. CP6's authenticated experiment-to-training workflow, live monitoring and results are implemented and real-service verified locally; owner review is pending.
+> **Development status:** Phases 1–5 are complete. Phase 5's 14-estimator catalog, durable training workers, monitoring, evaluation, and verified artifact publication are implemented; all six Phase 5 checkpoints are owner-approved and pushed. The final Phase 5 GitHub Actions run passed all three jobs. Phase 6 (experiment history and model registry) is next. The project remains in active development and is not yet a production-ready hosted service.
 
 ---
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                                        |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                          |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                                |
-| Machine-learning workflows | 14-estimator catalog, train/evaluate pipeline, durable workers, live monitoring/results, and safe artifact publication implemented locally; CP6 awaits owner review |
-| Deployment and inference   | Planned roadmap milestone                                                                                                                                           |
+| Area                       | Current state                                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                       |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                         |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                               |
+| Machine-learning workflows | 14-estimator catalog, train/evaluate pipeline, durable workers, live monitoring/results, and safe artifact publication implemented and CI-verified |
+| Deployment and inference   | Planned roadmap milestone                                                                                                                          |
 
 ## Development timeline
 
 The project is being delivered in reviewable phases. This timeline highlights the major milestones and current progression; checkpoint-level implementation evidence is tracked separately.
 
-| Phase | Milestone                                | Status          |
-| ----- | ---------------------------------------- | --------------- |
-| 01    | Project foundation                       | **Complete**    |
-| 02    | Accounts and sessions                    | **Complete**    |
-| 03    | Dataset ingestion and lifecycle          | **Complete**    |
-| 04    | Exploration and experiment preparation   | **Complete**    |
-| 05    | Training, monitoring, and safe artifacts | **In progress** |
-| 06    | Experiments and model registry           | On roadmap      |
-| 07    | Deployments and inference API            | On roadmap      |
-| 08    | Deferred framework decision              | On roadmap      |
-| 09    | End-to-end MVP acceptance and hardening  | On roadmap      |
+| Phase | Milestone                                | Status       |
+| ----- | ---------------------------------------- | ------------ |
+| 01    | Project foundation                       | **Complete** |
+| 02    | Accounts and sessions                    | **Complete** |
+| 03    | Dataset ingestion and lifecycle          | **Complete** |
+| 04    | Exploration and experiment preparation   | **Complete** |
+| 05    | Training, monitoring, and safe artifacts | **Complete** |
+| 06    | Experiments and model registry           | **Next**     |
+| 07    | Deployments and inference API            | On roadmap   |
+| 08    | Deferred framework decision              | On roadmap   |
+| 09    | End-to-end MVP acceptance and hardening  | On roadmap   |
 
 Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
 
-Phase 4 is complete, including the real-service preprocessing preview and live browser workflow. Phase 5 CP1–CP5 are owner-approved and pushed. CP6 now connects the experiment wizard to the estimator catalog and training queue, adds live run monitoring and evaluation results, and passes the real-service Phase 5 integration gate. CP6 implementation is complete locally and awaits owner review. Checkpoint scope is maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+Phases 1–4 are complete. Phase 5 was formally closed on 2026-12-27: all six checkpoints are owner-approved and pushed, and GitHub Actions run #68 passed Backend quality, Frontend quality and Compose integration. The completed workflow connects the experiment wizard to the estimator catalog and training queue, adds live run monitoring and evaluation results, and verifies artifact publication and deletion against real services. Phase 6 is the next planned phase. Checkpoint scope and exit evidence are maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
 
 ## What is implemented
 
