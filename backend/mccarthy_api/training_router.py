@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
-from mccarthy_api.datasets.models import TrainingJob, TrainingJobLog
+from mccarthy_api.datasets.models import Dataset, DatasetVersion, TrainingJob, TrainingJobLog
 from mccarthy_ml.algorithms import get_algorithm_catalog
 
 router = APIRouter(prefix="/training-jobs", tags=["training"])
@@ -35,8 +35,38 @@ TrainingStage = Literal[
 ]
 
 
+class TrainingJobFeatureSetupResponse(BaseModel):
+    """One selected feature's persisted preprocessing settings."""
+
+    column: str
+    missing_strategy: Literal["mean", "median", "most_frequent", "constant", "drop_rows"]
+    fill_value: str
+    encoding: Literal["one_hot", "ordinal"]
+    ordinal_categories: list[str]
+
+
+class TrainingJobExperimentSetupResponse(BaseModel):
+    """Safe, owner-visible snapshot used to reopen the experiment wizard."""
+
+    dataset_id: UUID
+    dataset_name: str
+    dataset_version_id: UUID
+    task_type: Literal["classification", "regression"]
+    target_column: str
+    features: list[TrainingJobFeatureSetupResponse]
+    remove_duplicates: bool
+    train_percent: float
+    validation_percent: float
+    test_percent: float
+    random_seed: int
+    stratify: bool
+    matrix_format: Literal["auto", "dense", "sparse"]
+    algorithm_id: str
+    algorithm_parameters: dict[str, AlgorithmValue]
+
+
 class TrainingJobDetailResponse(BaseModel):
-    """Owner-visible training state; internal configuration and filesystem keys stay private."""
+    """Owner-visible training state; filesystem keys stay private."""
 
     id: UUID
     status: TrainingStatus
@@ -52,6 +82,7 @@ class TrainingJobDetailResponse(BaseModel):
     cancel_requested: bool
     error_code: str | None
     result: dict[str, object] | None
+    experiment_setup: TrainingJobExperimentSetupResponse | None
     artifact_available: bool
     artifact_size_bytes: int | None
     elapsed_seconds: float
@@ -137,10 +168,49 @@ class TrainingJobListResponse(BaseModel):
     offset: int
 
 
-def _detail(job: TrainingJob) -> TrainingJobDetailResponse:
+def _dataset_info(db: Session, job: TrainingJob, owner_id: UUID) -> tuple[UUID, str] | None:
+    """Resolve the owning dataset for the version associated with this run."""
+    row = db.execute(
+        select(DatasetVersion.dataset_id, Dataset.name)
+        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .where(
+            DatasetVersion.id == job.dataset_version_id,
+            Dataset.owner_id == owner_id,
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return row[0], row[1]
+
+
+def _detail(
+    job: TrainingJob,
+    dataset_info: tuple[UUID, str] | None = None,
+) -> TrainingJobDetailResponse:
     now = datetime.now(UTC)
     end = job.completed_at or now
     elapsed = max(0.0, (end - job.started_at).total_seconds()) if job.started_at else 0.0
+    experiment_setup = None
+    if dataset_info is not None:
+        dataset_id, dataset_name = dataset_info
+        config = job.experiment_config
+        experiment_setup = TrainingJobExperimentSetupResponse(
+            dataset_id=dataset_id,
+            dataset_name=dataset_name,
+            dataset_version_id=job.dataset_version_id,
+            task_type=job.task_type,
+            target_column=str(config["target_column"]),
+            features=config["features"],
+            remove_duplicates=bool(config["remove_duplicates"]),
+            train_percent=float(cast(int | float, config["train_percent"])),
+            validation_percent=float(cast(int | float, config["validation_percent"])),
+            test_percent=float(cast(int | float, config["test_percent"])),
+            random_seed=int(cast(int, config["random_seed"])),
+            stratify=bool(config["stratify"]),
+            matrix_format=str(config["matrix_format"]),
+            algorithm_id=job.algorithm_id,
+            algorithm_parameters=job.algorithm_parameters,
+        )
     return TrainingJobDetailResponse(
         id=job.id,
         status=job.status,
@@ -156,6 +226,7 @@ def _detail(job: TrainingJob) -> TrainingJobDetailResponse:
         cancel_requested=job.cancel_requested,
         error_code=job.error_code,
         result=job.result,
+        experiment_setup=experiment_setup,
         artifact_available=job.artifact_storage_key is not None,
         artifact_size_bytes=job.artifact_size_bytes,
         elapsed_seconds=elapsed,
@@ -267,7 +338,7 @@ def get_training_job(
     if job is None:
         raise HTTPException(status_code=404)
     response.headers["Cache-Control"] = "no-store"
-    return _detail(job)
+    return _detail(job, _dataset_info(db, job, user.id))
 
 
 @router.get("/{job_id}/logs", response_model=TrainingJobLogsResponse)
@@ -339,4 +410,4 @@ def cancel_training_job(
     db.commit()
     db.refresh(job)
     response.headers["Cache-Control"] = "no-store"
-    return _detail(job)
+    return _detail(job, _dataset_info(db, job, user.id))
