@@ -272,6 +272,43 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert detail.json()["status"] == "succeeded"
         assert detail.json()["artifact_available"] is True
         assert "artifact_storage_key" not in detail.json()
+        assert detail.json()["experiment_setup"] == {
+            "dataset_id": str(dataset_id),
+            "dataset_name": "Training worker integration cohort",
+            "dataset_version_id": str(version_id),
+            "task_type": "classification",
+            "target_column": "target",
+            "features": [
+                {
+                    "column": "amount",
+                    "missing_strategy": "mean",
+                    "fill_value": "0",
+                    "encoding": "one_hot",
+                    "ordinal_categories": [],
+                },
+                {
+                    "column": "region",
+                    "missing_strategy": "most_frequent",
+                    "fill_value": "0",
+                    "encoding": "one_hot",
+                    "ordinal_categories": [],
+                },
+            ],
+            "remove_duplicates": False,
+            "train_percent": 70.0,
+            "validation_percent": 0.0,
+            "test_percent": 30.0,
+            "random_seed": 42,
+            "stratify": True,
+            "matrix_format": "auto",
+            "algorithm_id": "logistic_regression",
+            "algorithm_parameters": {
+                "C": 1.0,
+                "solver": "lbfgs",
+                "max_iter": 1000,
+                "class_weight": None,
+            },
+        }
         owner_jobs = client.get("/training-jobs", params={"limit": 1, "offset": 0})
         assert owner_jobs.status_code == 200, owner_jobs.text
         assert owner_jobs.json()["total"] == 1
