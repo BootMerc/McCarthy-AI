@@ -1,4 +1,11 @@
-import { ArrowLeft, ArrowRight, Cpu, ShieldCheck } from "lucide-react"
+import { useState } from "react"
+import {
+  ArrowLeft,
+  ArrowRight,
+  CircleHelp,
+  Cpu,
+  ShieldCheck,
+} from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,6 +20,11 @@ import type {
   TrainingAlgorithm,
   TrainingAlgorithmParameter,
 } from "@/features/training/training-api"
+import {
+  ALGORITHM_GUIDES,
+  PARAMETER_GUIDANCE,
+  getChoiceGuidance,
+} from "@/features/training/experiment-algorithm-help"
 
 type AlgorithmValue = string | number | boolean | null
 export type AlgorithmParameterValue = AlgorithmValue | ""
@@ -36,6 +48,10 @@ function parameterValue(
   return Object.prototype.hasOwnProperty.call(values, parameter.name)
     ? values[parameter.name]
     : parameter.default
+}
+
+function formatParameterValue(value: string | number | boolean | null) {
+  return value === null ? "None" : String(value)
 }
 
 function isParameterValid(
@@ -98,6 +114,7 @@ export function ExperimentAlgorithmStep({
   onSubmit: () => void
   onBack: () => void
 }) {
+  const [expandedHelp, setExpandedHelp] = useState<string | null>(null)
   const available = algorithms.filter((algorithm) => algorithm.available)
   const selectedAlgorithm =
     algorithms.find((algorithm) => algorithm.id === selectedAlgorithmId) ??
@@ -131,32 +148,124 @@ export function ExperimentAlgorithmStep({
     !sparseError &&
     !submitting
 
+  function parameterHelpKey(parameter: TrainingAlgorithmParameter) {
+    return `parameter-${selectedAlgorithm?.id ?? "none"}-${parameter.name}`
+  }
+
+  function renderParameterHelpButton(parameter: TrainingAlgorithmParameter) {
+    if (!selectedAlgorithm) return null
+    const key = parameterHelpKey(parameter)
+    const expanded = expandedHelp === key
+
+    return (
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        aria-label={`Help for ${parameter.name}`}
+        aria-expanded={expanded}
+        aria-controls={`${key}-panel`}
+        onClick={() =>
+          setExpandedHelp((current) => (current === key ? null : key))
+        }
+      >
+        <CircleHelp aria-hidden="true" /> Help
+      </Button>
+    )
+  }
+
+  function renderParameterHelpPanel(parameter: TrainingAlgorithmParameter) {
+    const key = parameterHelpKey(parameter)
+    if (expandedHelp !== key) return null
+    const guidance =
+      parameter.name === "max_depth" && !parameter.nullable
+        ? "This estimator requires a finite depth limit. Smaller values constrain the model and can reduce overfitting; increase depth when validation results show that the model is missing useful patterns."
+        : (PARAMETER_GUIDANCE[parameter.name] ??
+          "Start with the catalog default, then compare alternatives on held-out data.")
+
+    return (
+      <div
+        id={`${key}-panel`}
+        className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs leading-5"
+      >
+        <p>
+          <span className="font-semibold">What it controls: </span>
+          {parameter.description}
+        </p>
+        <p>
+          <span className="font-semibold">When to use: </span>
+          {guidance}
+        </p>
+        <p>
+          <span className="font-semibold">Catalog default: </span>
+          {formatParameterValue(parameter.default)}
+        </p>
+        {parameter.kind === "choice" ? (
+          <div className="space-y-1">
+            <p className="font-semibold">Available values</p>
+            <ul className="space-y-1">
+              {parameter.choices.map((choice, index) => (
+                <li key={`${parameter.name}-help-${index}`}>
+                  <span className="font-medium">
+                    {formatParameterValue(choice)}:
+                  </span>{" "}
+                  {getChoiceGuidance(
+                    parameter,
+                    choice,
+                    selectedAlgorithm?.id
+                  ) ?? "A supported option for this estimator."}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : parameter.kind === "boolean" ? (
+          <p>
+            <span className="font-semibold">Values: </span>
+            True enables this behavior; False disables it.
+          </p>
+        ) : (
+          <p>
+            <span className="font-semibold">Allowed range: </span>
+            {parameter.minimum === null
+              ? "No minimum"
+              : formatParameterValue(parameter.minimum)}
+            {" to "}
+            {parameter.maximum === null
+              ? "No maximum"
+              : formatParameterValue(parameter.maximum)}
+            {parameter.nullable ? ". Leave blank to use None." : "."}
+          </p>
+        )}
+      </div>
+    )
+  }
+
   function renderParameter(parameter: TrainingAlgorithmParameter) {
     const value = parameterValue(parameter, parameters)
     const id = `training-parameter-${parameter.name}`
 
     if (parameter.kind === "boolean") {
       return (
-        <label
-          key={parameter.name}
-          className="flex items-start gap-3 rounded-lg border p-3"
-        >
-          <input
-            id={id}
-            type="checkbox"
-            checked={value === true}
-            onChange={(event) =>
-              onParameterChange(parameter.name, event.target.checked)
-            }
-            className="mt-1 size-4 accent-primary"
-          />
-          <span className="min-w-0 space-y-1">
-            <span className="block text-sm font-medium">{parameter.name}</span>
-            <span className="block text-xs leading-5 text-muted-foreground">
-              {parameter.description}
-            </span>
-          </span>
-        </label>
+        <div key={parameter.name} className="space-y-2 rounded-lg border p-3">
+          <div className="flex items-center gap-3">
+            <input
+              id={id}
+              type="checkbox"
+              checked={value === true}
+              onChange={(event) =>
+                onParameterChange(parameter.name, event.target.checked)
+              }
+              className="size-4 accent-primary"
+            />
+            <label htmlFor={id} className="text-sm font-medium">
+              {parameter.name}
+            </label>
+            <div className="ml-auto">
+              {renderParameterHelpButton(parameter)}
+            </div>
+          </div>
+          {renderParameterHelpPanel(parameter)}
+        </div>
       )
     }
 
@@ -164,9 +273,12 @@ export function ExperimentAlgorithmStep({
       const selectedValue = value === null ? "__null__" : String(value)
       return (
         <div key={parameter.name} className="space-y-2">
-          <label htmlFor={id} className="text-sm font-medium">
-            {parameter.name}
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={id} className="text-sm font-medium">
+              {parameter.name}
+            </label>
+            {renderParameterHelpButton(parameter)}
+          </div>
           <select
             id={id}
             value={selectedValue}
@@ -190,18 +302,19 @@ export function ExperimentAlgorithmStep({
               </option>
             ))}
           </select>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {parameter.description}
-          </p>
+          {renderParameterHelpPanel(parameter)}
         </div>
       )
     }
 
     return (
       <div key={parameter.name} className="space-y-2">
-        <label htmlFor={id} className="text-sm font-medium">
-          {parameter.name}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={id} className="text-sm font-medium">
+            {parameter.name}
+          </label>
+          {renderParameterHelpButton(parameter)}
+        </div>
         <input
           id={id}
           type="number"
@@ -221,12 +334,7 @@ export function ExperimentAlgorithmStep({
           }
           className="h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
         />
-        <p className="text-xs leading-5 text-muted-foreground">
-          {parameter.description}
-          {parameter.minimum !== null || parameter.maximum !== null
-            ? ` Range: ${parameter.minimum ?? "−∞"} to ${parameter.maximum ?? "∞"}.`
-            : ""}
-        </p>
+        {renderParameterHelpPanel(parameter)}
       </div>
     )
   }
@@ -286,6 +394,55 @@ export function ExperimentAlgorithmStep({
                   </option>
                 ))}
               </select>
+              {selectedAlgorithm && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    aria-expanded={expandedHelp === "estimator"}
+                    aria-controls="training-estimator-help"
+                    onClick={() =>
+                      setExpandedHelp((current) =>
+                        current === "estimator" ? null : "estimator"
+                      )
+                    }
+                  >
+                    <CircleHelp aria-hidden="true" /> Estimator guide
+                  </Button>
+                </div>
+              )}
+              {selectedAlgorithm && expandedHelp === "estimator" && (
+                <div
+                  id="training-estimator-help"
+                  className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs leading-5"
+                >
+                  {(() => {
+                    const guide = ALGORITHM_GUIDES[selectedAlgorithm.id]
+                    return guide ? (
+                      <>
+                        <p>{guide.summary}</p>
+                        <p>
+                          <span className="font-semibold">
+                            Best used when:{" "}
+                          </span>
+                          {guide.useWhen}
+                        </p>
+                        <p>
+                          <span className="font-semibold">Trade-off: </span>
+                          {guide.tradeOff}
+                        </p>
+                      </>
+                    ) : (
+                      <p>
+                        {selectedAlgorithm.display_name} is a{" "}
+                        {selectedAlgorithm.task_type} estimator. Compare it with
+                        other available estimators on the same held-out split.
+                      </p>
+                    )
+                  })()}
+                </div>
+              )}
               {selectedAlgorithm && !selectedAlgorithm.available && (
                 <p className="text-xs text-muted-foreground">
                   {selectedAlgorithm.unavailable_reason}
