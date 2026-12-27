@@ -20,9 +20,15 @@ from mccarthy_api.training_router import (
 
 
 class _Database:
-    def __init__(self, scalar_result: object | None, log_rows: list[object] | None = None) -> None:
+    def __init__(
+        self,
+        scalar_result: object | None,
+        log_rows: list[object] | None = None,
+        dataset_info: tuple[object, str] | None = None,
+    ) -> None:
         self.scalar_result = scalar_result
         self.log_rows = log_rows or []
+        self.dataset_info = dataset_info or (uuid4(), "Retail outcomes")
         self.added: list[object] = []
         self.commits = 0
         self.refreshes = 0
@@ -32,6 +38,9 @@ class _Database:
 
     def scalars(self, _statement: object) -> list[object]:
         return self.log_rows
+
+    def execute(self, _statement: object) -> object:
+        return SimpleNamespace(one_or_none=lambda: self.dataset_info)
 
     def add(self, value: object) -> None:
         self.added.append(value)
@@ -48,6 +57,7 @@ def _job(status: str = "running") -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid4(),
         owner_id=uuid4(),
+        dataset_version_id=uuid4(),
         status=status,
         stage={
             "running": "fitting",
@@ -67,6 +77,26 @@ def _job(status: str = "running") -> SimpleNamespace:
         cancel_requested=False,
         error_code=None,
         result={"algorithm_id": "logistic_regression", "partitions": {}},
+        experiment_config={
+            "target_column": "converted",
+            "features": [
+                {
+                    "column": "region",
+                    "missing_strategy": "most_frequent",
+                    "fill_value": "0",
+                    "encoding": "one_hot",
+                    "ordinal_categories": [],
+                }
+            ],
+            "remove_duplicates": False,
+            "train_percent": 70,
+            "validation_percent": 0,
+            "test_percent": 30,
+            "random_seed": 42,
+            "stratify": True,
+            "matrix_format": "auto",
+        },
+        algorithm_parameters={"C": 1.0},
         artifact_storage_key="artifacts/private/model.skops" if status == "succeeded" else None,
         artifact_size_bytes=2048 if status == "succeeded" else None,
         elapsed_seconds=None,
@@ -79,7 +109,8 @@ def _job(status: str = "running") -> SimpleNamespace:
 
 def test_training_job_detail_is_owner_scoped_and_hides_storage_keys() -> None:
     job = _job("succeeded")
-    db = _Database(job)
+    dataset_id = uuid4()
+    db = _Database(job, dataset_info=(dataset_id, "Retail outcomes"))
     response = Response()
 
     result = get_training_job(
@@ -92,6 +123,13 @@ def test_training_job_detail_is_owner_scoped_and_hides_storage_keys() -> None:
     assert result.status == "succeeded"
     assert result.artifact_available is True
     assert result.artifact_size_bytes == 2048
+    assert result.experiment_setup is not None
+    assert result.experiment_setup.dataset_id == dataset_id
+    assert result.experiment_setup.dataset_name == "Retail outcomes"
+    assert result.experiment_setup.dataset_version_id == job.dataset_version_id
+    assert result.experiment_setup.target_column == "converted"
+    assert result.experiment_setup.features[0].column == "region"
+    assert result.experiment_setup.algorithm_parameters == {"C": 1.0}
     assert result.elapsed_seconds == pytest.approx(30, abs=2)
     assert not hasattr(result, "artifact_storage_key")
     assert response.headers["Cache-Control"] == "no-store"
