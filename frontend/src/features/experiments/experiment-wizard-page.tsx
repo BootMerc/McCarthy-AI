@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,7 +11,7 @@ import {
   Target,
 } from "lucide-react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -31,6 +31,7 @@ import {
   listDatasets,
   type DatasetSummary,
   type DatasetVersion,
+  type ExperimentPreview,
   type ExperimentPreviewRequest,
 } from "@/features/datasets/datasets-api"
 import { ExperimentColumnsStep } from "@/features/experiments/experiment-columns-step"
@@ -38,6 +39,10 @@ import { ExperimentSplitsStep } from "@/features/experiments/experiment-splits-s
 import { ExperimentPreviewStep } from "@/features/experiments/experiment-preview-step"
 import { ExperimentAlgorithmStep } from "@/features/training/experiment-algorithm-step"
 import type { AlgorithmParameterValue } from "@/features/training/experiment-algorithm-step"
+import type {
+  ExperimentSetupSnapshot,
+  ExperimentWizardLocationState,
+} from "@/features/experiments/experiment-setup-state"
 import {
   createTrainingJob,
   getTrainingAlgorithmCatalog,
@@ -60,6 +65,8 @@ import {
 const DATASET_PAGE_SIZE = 25
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6 | 7
 type TaskType = "classification" | "regression"
+type DatasetOptionSummary = Pick<DatasetSummary, "id" | "name"> &
+  Partial<Pick<DatasetSummary, "version_count">>
 
 const steps = [
   { number: 1, title: "Dataset", description: "Choose a ready version" },
@@ -81,6 +88,29 @@ function versionLabel(version: DatasetVersion) {
       ? "row count unavailable"
       : `${formatCount(version.row_count)} rows`
   return `Version ${version.version_number} · ${version.original_filename} · ${rows}`
+}
+
+function restoreFeatureConfigurations(
+  version: DatasetVersion,
+  features: ExperimentSetupSnapshot["features"]
+): FeatureConfigurationMap {
+  const configurations = createDefaultFeatureConfigurations(
+    getProfileColumns(version),
+    version.row_count
+  )
+  for (const configuration of Object.values(configurations))
+    configuration.included = false
+  for (const feature of features) {
+    if (!configurations[feature.column]) continue
+    configurations[feature.column] = {
+      included: true,
+      missingStrategy: feature.missing_strategy,
+      fillValue: feature.fill_value,
+      encoding: feature.encoding,
+      ordinalCategories: feature.ordinal_categories,
+    }
+  }
+  return configurations
 }
 
 function StepMarker({
@@ -138,27 +168,70 @@ function FieldLabel({
 }
 
 export function ExperimentWizardPage() {
+  const location = useLocation()
   const navigate = useNavigate()
-  const [step, setStep] = useState<WizardStep>(1)
-  const [datasetOffset, setDatasetOffset] = useState(0)
-  const [selectedDatasetId, setSelectedDatasetId] = useState("")
-  const [selectedDatasetSummary, setSelectedDatasetSummary] =
-    useState<DatasetSummary | null>(null)
-  const [selectedVersionId, setSelectedVersionId] = useState("")
-  const [taskType, setTaskType] = useState<TaskType | "">("")
-  const [targetColumn, setTargetColumn] = useState("")
-  const [featureConfigurations, setFeatureConfigurations] =
-    useState<FeatureConfigurationMap>({})
-  const [removeDuplicates, setRemoveDuplicates] = useState(false)
-  const [splitConfiguration, setSplitConfiguration] =
-    useState<SplitConfiguration>(DEFAULT_SPLIT_CONFIGURATION)
-  const [matrixFormat, setMatrixFormat] = useState<"auto" | "dense" | "sparse">(
-    "auto"
+  const restoredLocationState =
+    location.state as ExperimentWizardLocationState | null
+  const restoredDraft = restoredLocationState?.experimentDraft
+  const restoredSetup = restoredLocationState?.experimentSetup
+  const [step, setStep] = useState<WizardStep>(
+    restoredDraft ? 7 : restoredSetup ? 6 : 1
   )
-  const [selectedAlgorithmId, setSelectedAlgorithmId] = useState("")
+  const [datasetOffset, setDatasetOffset] = useState(0)
+  const [selectedDatasetId, setSelectedDatasetId] = useState(
+    restoredDraft?.datasetId ?? restoredSetup?.dataset_id ?? ""
+  )
+  const [selectedDatasetSummary, setSelectedDatasetSummary] =
+    useState<DatasetOptionSummary | null>(
+      restoredDraft?.datasetSummary ??
+        (restoredSetup
+          ? { id: restoredSetup.dataset_id, name: restoredSetup.dataset_name }
+          : null)
+    )
+  const [selectedVersionId, setSelectedVersionId] = useState(
+    restoredDraft?.versionId ?? restoredSetup?.dataset_version_id ?? ""
+  )
+  const [taskType, setTaskType] = useState<TaskType | "">(
+    restoredDraft?.taskType ?? restoredSetup?.task_type ?? ""
+  )
+  const [targetColumn, setTargetColumn] = useState(
+    restoredDraft?.targetColumn ?? restoredSetup?.target_column ?? ""
+  )
+  const [featureConfigurations, setFeatureConfigurations] =
+    useState<FeatureConfigurationMap>(
+      restoredDraft?.featureConfigurations ?? {}
+    )
+  const [removeDuplicates, setRemoveDuplicates] = useState(
+    restoredDraft?.removeDuplicates ?? restoredSetup?.remove_duplicates ?? false
+  )
+  const [splitConfiguration, setSplitConfiguration] =
+    useState<SplitConfiguration>(
+      restoredDraft?.splitConfiguration ??
+        (restoredSetup
+          ? {
+              trainPercent: restoredSetup.train_percent,
+              validationPercent: restoredSetup.validation_percent,
+              testPercent: restoredSetup.test_percent,
+              randomSeed: restoredSetup.random_seed,
+              stratify: restoredSetup.stratify,
+            }
+          : DEFAULT_SPLIT_CONFIGURATION)
+    )
+  const [matrixFormat, setMatrixFormat] = useState<"auto" | "dense" | "sparse">(
+    restoredDraft?.matrixFormat ?? restoredSetup?.matrix_format ?? "auto"
+  )
+  const [selectedAlgorithmId, setSelectedAlgorithmId] = useState(
+    restoredDraft?.algorithmId ?? restoredSetup?.algorithm_id ?? ""
+  )
   const [algorithmParameters, setAlgorithmParameters] = useState<
     Record<string, AlgorithmParameterValue>
-  >({})
+  >(
+    restoredDraft?.algorithmParameters ??
+      restoredSetup?.algorithm_parameters ??
+      {}
+  )
+  const [restoredPreview, setRestoredPreview] =
+    useState<ExperimentPreview | null>(restoredDraft?.preview ?? null)
 
   const datasetsQuery = useQuery({
     queryKey: ["datasets", "list", datasetOffset],
@@ -186,6 +259,21 @@ export function ExperimentWizardPage() {
   const profileColumns = selectedVersion
     ? getProfileColumns(selectedVersion)
     : []
+  const restoredSetupApplied = useRef(false)
+  useEffect(() => {
+    if (
+      !restoredSetup ||
+      restoredDraft ||
+      restoredSetupApplied.current ||
+      !selectedVersion
+    ) {
+      return
+    }
+    setFeatureConfigurations(
+      restoreFeatureConfigurations(selectedVersion, restoredSetup.features)
+    )
+    restoredSetupApplied.current = true
+  }, [restoredDraft, restoredSetup, selectedVersion])
   const targetColumns =
     taskType === "regression"
       ? profileColumns.filter((column) => isNumericFeature(column.type))
@@ -282,9 +370,31 @@ export function ExperimentWizardPage() {
       )
     },
   })
+  const preview = previewMutation.data ?? restoredPreview
+  const restoredSetupPreviewStarted = useRef(false)
+  useEffect(() => {
+    if (
+      !restoredSetup ||
+      restoredDraft ||
+      restoredSetupPreviewStarted.current ||
+      !selectedVersion ||
+      !restoredSetupApplied.current ||
+      Object.keys(featureConfigurations).length === 0
+    ) {
+      return
+    }
+    restoredSetupPreviewStarted.current = true
+    previewMutation.mutate()
+  }, [
+    featureConfigurations,
+    previewMutation,
+    restoredDraft,
+    restoredSetup,
+    selectedVersion,
+  ])
   const trainingMutation = useMutation({
     mutationFn: () => {
-      if (!selectedAlgorithm || !previewMutation.data) {
+      if (!selectedAlgorithm || !preview) {
         throw new Error(
           "Build a preprocessing preview and choose an algorithm first."
         )
@@ -311,12 +421,35 @@ export function ExperimentWizardPage() {
         algorithm_parameters: parameters,
       })
     },
-    onSuccess: (job) => navigate(`/training-jobs/${job.id}`),
+    onSuccess: (job) =>
+      navigate(`/training-jobs/${job.id}`, {
+        state: {
+          experimentDraft: {
+            datasetId: selectedDatasetId,
+            datasetSummary: selectedDatasetSummary,
+            versionId: selectedVersionId,
+            taskType: taskType as TaskType,
+            targetColumn,
+            featureConfigurations,
+            removeDuplicates,
+            splitConfiguration,
+            matrixFormat,
+            algorithmId: selectedAlgorithm?.id ?? "",
+            algorithmParameters,
+            preview: preview as ExperimentPreview,
+          },
+        } satisfies ExperimentWizardLocationState,
+      }),
   })
 
-  function handleDatasetChange(datasetId: string) {
+  function resetExperimentPreview() {
+    setRestoredPreview(null)
     previewMutation.reset()
     trainingMutation.reset()
+  }
+
+  function handleDatasetChange(datasetId: string) {
+    resetExperimentPreview()
     const summary = datasetOptions.find((dataset) => dataset.id === datasetId)
     setSelectedDatasetId(datasetId)
     setSelectedDatasetSummary(summary ?? null)
@@ -327,8 +460,7 @@ export function ExperimentWizardPage() {
   }
 
   function handleVersionChange(versionId: string) {
-    previewMutation.reset()
-    trainingMutation.reset()
+    resetExperimentPreview()
     setSelectedVersionId(versionId)
     setTaskType("")
     setTargetColumn("")
@@ -346,8 +478,7 @@ export function ExperimentWizardPage() {
   }
 
   function handleTaskChange(nextTask: TaskType) {
-    previewMutation.reset()
-    trainingMutation.reset()
+    resetExperimentPreview()
     setTaskType(nextTask)
     setSelectedAlgorithmId("")
     setAlgorithmParameters({})
@@ -375,7 +506,7 @@ export function ExperimentWizardPage() {
       setStep(4)
     if (nextStep === 5 && canReview) setStep(5)
     if (nextStep === 6 && canReview) setStep(6)
-    if (nextStep === 7 && canReview && previewMutation.data) setStep(7)
+    if (nextStep === 7 && canReview && preview) setStep(7)
   }
 
   return (
@@ -422,7 +553,7 @@ export function ExperimentWizardPage() {
                 (!canChooseFeatures || featureErrors.length > 0)) ||
               (item.number === 5 && !canReview) ||
               (item.number === 6 && !canReview) ||
-              (item.number === 7 && (!canReview || !previewMutation.data))
+              (item.number === 7 && (!canReview || !preview))
             }
             onClick={() => goToStep(item.number)}
           />
@@ -485,8 +616,10 @@ export function ExperimentWizardPage() {
                     <option value="">Choose one of your datasets</option>
                     {datasetOptions.map((dataset) => (
                       <option key={dataset.id} value={dataset.id}>
-                        {dataset.name} · {dataset.version_count} version
-                        {dataset.version_count === 1 ? "" : "s"}
+                        {dataset.name}
+                        {dataset.version_count === undefined
+                          ? ""
+                          : ` · ${dataset.version_count} version${dataset.version_count === 1 ? "" : "s"}`}
                       </option>
                     ))}
                   </select>
@@ -695,8 +828,7 @@ export function ExperimentWizardPage() {
                 id="experiment-target"
                 value={targetColumn}
                 onChange={(event) => {
-                  previewMutation.reset()
-                  trainingMutation.reset()
+                  resetExperimentPreview()
                   setTargetColumn(event.target.value)
                 }}
                 disabled={!taskType || targetColumns.length === 0}
@@ -757,8 +889,7 @@ export function ExperimentWizardPage() {
             targetColumn={targetColumn}
             configurations={featureConfigurations}
             onChange={(column, patch) => {
-              previewMutation.reset()
-              trainingMutation.reset()
+              resetExperimentPreview()
               setFeatureConfigurations((current) => ({
                 ...current,
                 [column]: { ...current[column], ...patch },
@@ -766,8 +897,7 @@ export function ExperimentWizardPage() {
             }}
             removeDuplicates={removeDuplicates}
             onRemoveDuplicatesChange={(value) => {
-              previewMutation.reset()
-              trainingMutation.reset()
+              resetExperimentPreview()
               setRemoveDuplicates(value)
             }}
           />
@@ -804,8 +934,7 @@ export function ExperimentWizardPage() {
           <ExperimentSplitsStep
             configuration={splitConfiguration}
             onChange={(patch) => {
-              previewMutation.reset()
-              trainingMutation.reset()
+              resetExperimentPreview()
               setSplitConfiguration((current) => ({ ...current, ...patch }))
             }}
             taskType={taskType}
@@ -1029,10 +1158,9 @@ export function ExperimentWizardPage() {
             matrixFormat={matrixFormat}
             onMatrixFormatChange={(value) => {
               setMatrixFormat(value)
-              previewMutation.reset()
-              trainingMutation.reset()
+              resetExperimentPreview()
             }}
-            preview={previewMutation.data}
+            preview={preview ?? undefined}
             loading={previewMutation.isPending}
             error={
               previewMutation.error
@@ -1042,7 +1170,7 @@ export function ExperimentWizardPage() {
             onGenerate={() => previewMutation.mutate()}
             onBack={() => setStep(5)}
           />
-          {previewMutation.data && (
+          {preview && (
             <div className="flex justify-end">
               <Button type="button" onClick={() => setStep(7)}>
                 Choose algorithm <ArrowRight aria-hidden="true" />
@@ -1086,12 +1214,12 @@ export function ExperimentWizardPage() {
             algorithms={taskAlgorithms}
             selectedAlgorithmId={selectedAlgorithm?.id ?? ""}
             parameters={algorithmParameters}
-            matrixFormat={previewMutation.data?.matrix_format ?? "dense"}
+            matrixFormat={preview?.matrix_format ?? "dense"}
             memoryEstimateBytes={Number(
-              previewMutation.data?.memory_estimate.selected_bytes ?? 0
+              preview?.memory_estimate.selected_bytes ?? 0
             )}
             memoryBudgetBytes={Number(
-              previewMutation.data?.memory_estimate.budget_bytes ?? 0
+              preview?.memory_estimate.budget_bytes ?? 0
             )}
             submitting={trainingMutation.isPending}
             error={
