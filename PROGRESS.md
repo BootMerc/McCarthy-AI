@@ -1,11 +1,11 @@
 # PROGRESS
 
-- Current phase: Phase 5, training, monitoring and safe artifacts.
-- Current checkpoint: P5-CP6, frontend workflow and Phase 5 integration exit. P5-CP1 through P5-CP5
-  are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six checkpoints are
-  committed and pushed. See
-  `docs/phase-4-experiment-plan.md` for the accepted exit evidence and
-  `docs/phase-5-training-plan.md` for the current checkpoint contract.
+- Current phase: Phase 6, experiments, model registry and deletion (planning only; no implementation
+  checkpoint has started or been approved).
+- Current checkpoint: Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
+  P5-CP6 are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six
+  checkpoints are committed and pushed. See `docs/phase-4-experiment-plan.md` and
+  `docs/phase-5-training-plan.md` for their accepted exit evidence.
 - P4-CP1 (dataset exploration) was owner-approved and pushed to `main` as `8d18c5f`
   (`feat(datasets): add dataset exploration views`).
 - P4-CP1 implementation: added visual summary metrics, inferred column-type composition,
@@ -1471,10 +1471,9 @@ checkpoint. Worker-loss recovery relies on the persisted heartbeat lease and bou
 **Owner approval:** approved and pushed. Training implementation commit `450c579`; checkpoint and
 roadmap documentation commit `e17376a`.
 
-## Phase 5 - P5-CP6 frontend workflow and Phase 5 integration exit (2026-12-26)
+## Phase 5 - P5-CP6 frontend workflow and Phase 5 integration exit (2026-12-26; closed 2026-12-27)
 
-**Status:** implementation and full local/real-service verification complete; awaiting owner review.
-CP6 remains uncommitted and unpushed.
+**Status:** owner-approved, individually committed and pushed; Phase 5 is formally closed.
 
 ### Delivered so far
 
@@ -1514,8 +1513,14 @@ CP6 remains uncommitted and unpushed.
   confirmed dataset/artifact deletion and account security. Its test timeout is 240 seconds.
 - Production bundle: main JavaScript 575.69 kB (168.48 kB gzip); evaluation charts are a lazy-loaded
   433.12 kB chunk (121.69 kB gzip), requested only when persisted curves exist. The existing
-  non-blocking Vite main-chunk warning remains. Hosted GitHub Actions were not run.
+  non-blocking Vite main-chunk warning remains.
+- Hosted GitHub Actions push run #68 passed all three jobs: Backend quality, Frontend quality and
+  Compose integration. The run was triggered by the final CP6 push at `b5bc132`.
+- All 21 CP6 files were individually committed and pushed to `main`; each CP6 commit contains exactly
+  one file. The final CP6 commit is `b5bc132` (`feat(training): render lazy-loaded evaluation charts`).
 - The isolated stack's exact-name cleanup removed and verified all containers, volumes, network,
   image and temporary override. The normal development stack was not touched.
 
-**Owner approval:** pending. CP6 remains uncommitted and unpushed.
+**Owner approval:** P5-CP6 was approved on 2026-12-27 after review of the implementation and
+verification evidence. Phase 5 is complete and formally closed. Phase 6 is next; its checkpoint plan
+must be reviewed and approved before implementation begins.
