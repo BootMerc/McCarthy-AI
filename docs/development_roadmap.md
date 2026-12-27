@@ -125,17 +125,18 @@ gate passes positive and negative cases. See
 [ADR-0006](adr/0006-live-updates-by-polling.md).
 
 The checkpoint sequence and acceptance gates are defined in the
-[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 through P5-CP5 are owner-approved and
-pushed. The machine-learning package provides the framework-independent 14-estimator catalog, a
-train/evaluate pipeline that reuses Phase 4 preparation and fits only on training rows, and a
-version-pinned artifact save/load boundary. P5-CP4 added the owner-scoped training-job migration and
-submission/admission API. P5-CP5 added the durable Celery dispatcher, isolated worker execution,
-heartbeat/retry/recovery lifecycle, skops artifact publication, and owner-scoped monitoring and
-cancellation API; its real PostgreSQL/Redis integration and worker-backed artifact-deletion tests
-passed before owner approval and push. P5-CP6 now connects the authenticated browser flow to the
-backend estimator catalog and submission API, with live run monitoring, evaluation results and a
-completed end-to-end Phase 5 exit gate. CP6 implementation and local/real-service verification are
-complete; owner review is pending.
+[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 through P5-CP6 are owner-approved,
+committed and pushed. Phase 5 was formally closed on 2026-12-27 after review of the complete
+implementation and verification evidence. The machine-learning package provides the
+framework-independent 14-estimator catalog, a train/evaluate pipeline that reuses Phase 4 preparation
+and fits only on training rows, and a version-pinned artifact save/load boundary. P5-CP4 added the
+owner-scoped training-job migration and submission/admission API. P5-CP5 added the durable Celery
+dispatcher, isolated worker execution, heartbeat/retry/recovery lifecycle, skops artifact publication,
+and owner-scoped monitoring and cancellation API. P5-CP6 connected the authenticated browser flow to
+the backend estimator catalog and submission API, with live run monitoring, evaluation results and
+the complete real-service integration gate. GitHub Actions push run #68 passed Backend quality,
+Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — is next;
+its checkpoint plan must be reviewed and approved before implementation begins.
 
 ## Phase 6 — Experiments, model registry and deletion
 
