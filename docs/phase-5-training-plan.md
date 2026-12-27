@@ -1,8 +1,8 @@
 # Phase 5 — Training, monitoring and safe artifacts
 
-**Status:** P5-CP1 through P5-CP5 are owner-approved and pushed. P5-CP6 implementation and its
-local/real-service verification are complete; owner review is pending. Phase 4 was owner-approved
-and closed on 2026-12-24.
+**Status:** Phase 5 is complete and was formally closed by the owner on 2026-12-27. P5-CP1 through
+P5-CP6 are owner-approved and pushed. The final CP6 GitHub Actions run (#68) passed all three jobs.
+Phase 4 was owner-approved and closed on 2026-12-24.
 
 **Governing decisions:** [ADR-0003](adr/0003-ingest-and-training-workers.md),
 [ADR-0004](adr/0004-artifact-format-skops.md),
@@ -30,14 +30,14 @@ the inference API (Phase 7), or speculative PyTorch/Hugging Face infrastructure 
 
 ## 2. Checkpoint sequence
 
-| Checkpoint | Scope                                             | Exit gate                                                                                                                                                                                                            | Status                                           |
-| ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`)            |
-| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Owner-approved and pushed (`43f6108`)            |
-| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Owner-approved and pushed (`8acf563`)            |
-| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped jobs, validated submission, memory and per-user/global queue admission, transactional dispatch intent, deletion protection and real-service API tests pass                                   | Owner-approved and pushed (`2376317`)            |
-| P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions, artifacts and cursor logs pass real-service tests                                                | Owner-approved and pushed (`450c579`, `e17376a`) |
-| P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Implemented and verified locally; review pending |
+| Checkpoint | Scope                                             | Exit gate                                                                                                                                                                                                            | Status                                                           |
+| ---------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| P5-CP1     | Algorithm catalog and estimator construction      | 14 task-specific estimators are described by one typed catalog; option validation, task matching, dense/sparse restrictions, optional dependency handling, deterministic construction and estimator smoke tests pass | Owner-approved and pushed (`c53646a`)                            |
+| P5-CP2     | Framework-independent train/evaluate pipeline     | Phase 4 preparation is reused without leakage; the estimator is fitted only on training rows; validation/test metrics and supported curves are deterministic and tested for classification and regression            | Owner-approved and pushed (`43f6108`)                            |
+| P5-CP3     | Safe model artifact module and compatibility gate | skops-only save/load, fixed allowlist, manifest, hashes, library-version checks, structural validation and prediction round trips pass the catalog/preprocessing compatibility matrix                                | Owner-approved and pushed (`8acf563`)                            |
+| P5-CP4     | Durable training jobs and admission API           | Migration, owner-scoped jobs, validated submission, memory and per-user/global queue admission, transactional dispatch intent, deletion protection and real-service API tests pass                                   | Owner-approved and pushed (`2376317`)                            |
+| P5-CP5     | Training worker lifecycle and monitoring API      | Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, cancellation boundaries, stage transitions, artifacts and cursor logs pass real-service tests                                                | Owner-approved and pushed (`450c579`, `e17376a`)                 |
+| P5-CP6     | Frontend workflow and Phase 5 integration exit    | Authenticated experiment-to-training browser flow, live monitoring/polling, artifact lifecycle and negative/ownership/resource cases pass the complete integration gate                                              | Owner-approved and pushed (21 one-file commits; final `b5bc132`) |
 
 Checkpoints are implemented in order. Each checkpoint stops for owner review before the next begins;
 approval of this plan does not pre-approve later checkpoint implementation. No commit or push is
@@ -413,10 +413,13 @@ worker checkpoint. Stale workers cannot update a job after a newer delivery owns
   the passing run completed in 27.6 seconds.
 - The production build's main bundle is 575.69 kB (168.48 kB gzip); the 433.12 kB chart module is
   dynamically loaded only when result curves exist. Vite retains the non-blocking main-chunk advisory.
-- Hosted GitHub Actions were not run. CP6 remains uncommitted and unpushed pending owner review.
+- Hosted GitHub Actions push run #68 passed Backend quality, Frontend quality and Compose integration.
+- All 21 CP6 files were individually committed and pushed to `main`; each commit contains exactly one
+  file. The final CP6 commit is `b5bc132`.
 
-**Owner approval:** pending. CP6 remains uncommitted and unpushed; no subsequent checkpoint is
-authorized until implementation, complete verification and owner review are finished.
+**Owner approval:** P5-CP6 was approved on 2026-12-27. All six Phase 5 checkpoints are complete,
+verified, committed and pushed. Phase 5 is formally closed. Phase 6 is the next planned phase and
+requires its own checkpoint plan and explicit approval before implementation.
 
 ## 10. Change control
 
