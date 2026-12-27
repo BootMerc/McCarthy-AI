@@ -1004,7 +1004,7 @@ export interface components {
         };
         /**
          * TrainingJobDetailResponse
-         * @description Owner-visible training state; internal configuration and filesystem keys stay private.
+         * @description Owner-visible training state; filesystem keys stay private.
          */
         TrainingJobDetailResponse: {
             /**
@@ -1052,6 +1052,7 @@ export interface components {
             result: {
                 [key: string]: unknown;
             } | null;
+            experiment_setup: components["schemas"]["TrainingJobExperimentSetupResponse"] | null;
             /** Artifact Available */
             artifact_available: boolean;
             /** Artifact Size Bytes */
@@ -1069,6 +1070,78 @@ export interface components {
             heartbeat_at: string | null;
             /** Completed At */
             completed_at: string | null;
+        };
+        /**
+         * TrainingJobExperimentSetupResponse
+         * @description Safe, owner-visible snapshot used to reopen the experiment wizard.
+         */
+        TrainingJobExperimentSetupResponse: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Dataset Version Id
+             * Format: uuid
+             */
+            dataset_version_id: string;
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Target Column */
+            target_column: string;
+            /** Features */
+            features: components["schemas"]["TrainingJobFeatureSetupResponse"][];
+            /** Remove Duplicates */
+            remove_duplicates: boolean;
+            /** Train Percent */
+            train_percent: number;
+            /** Validation Percent */
+            validation_percent: number;
+            /** Test Percent */
+            test_percent: number;
+            /** Random Seed */
+            random_seed: number;
+            /** Stratify */
+            stratify: boolean;
+            /**
+             * Matrix Format
+             * @enum {string}
+             */
+            matrix_format: "auto" | "dense" | "sparse";
+            /** Algorithm Id */
+            algorithm_id: string;
+            /** Algorithm Parameters */
+            algorithm_parameters: {
+                [key: string]: string | number | boolean | null;
+            };
+        };
+        /**
+         * TrainingJobFeatureSetupResponse
+         * @description One selected feature's persisted preprocessing settings.
+         */
+        TrainingJobFeatureSetupResponse: {
+            /** Column */
+            column: string;
+            /**
+             * Missing Strategy
+             * @enum {string}
+             */
+            missing_strategy: "mean" | "median" | "most_frequent" | "constant" | "drop_rows";
+            /** Fill Value */
+            fill_value: string;
+            /**
+             * Encoding
+             * @enum {string}
+             */
+            encoding: "one_hot" | "ordinal";
+            /** Ordinal Categories */
+            ordinal_categories: string[];
         };
         /**
          * TrainingJobListItem
