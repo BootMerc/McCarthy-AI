@@ -11,7 +11,7 @@ import {
   XCircle,
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, useParams } from "react-router"
+import { Link, useLocation, useParams } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,6 +30,7 @@ import {
   type TrainingJobDetail,
   type TrainingJobLog,
 } from "@/features/training/training-api"
+import type { ExperimentWizardLocationState } from "@/features/experiments/experiment-setup-state"
 
 type JsonRecord = Record<string, unknown>
 type ChartPoint = Record<string, number>
@@ -356,6 +357,10 @@ function JobLogList({ items }: { items: TrainingJobLog[] }) {
 
 export function TrainingJobPage() {
   const { jobId = "" } = useParams()
+  const location = useLocation()
+  const experimentDraft = (
+    location.state as ExperimentWizardLocationState | null
+  )?.experimentDraft
   const queryClient = useQueryClient()
   const jobQuery = useQuery({
     queryKey: ["training-jobs", jobId],
@@ -393,6 +398,11 @@ export function TrainingJobPage() {
     job?.status === "failed" ||
     job?.status === "cancelled"
   const result = asRecord(job?.result)
+  const setupReviewState: ExperimentWizardLocationState | null = experimentDraft
+    ? { experimentDraft }
+    : job?.experiment_setup
+      ? { experimentSetup: job.experiment_setup }
+      : null
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -591,6 +601,15 @@ export function TrainingJobPage() {
                 <ArrowLeft aria-hidden="true" /> Back to Experiments
               </Link>
             </Button>
+            {job.status === "succeeded" &&
+              job.artifact_available &&
+              setupReviewState && (
+                <Button asChild variant="outline">
+                  <Link to="/experiments/new" state={setupReviewState}>
+                    Review experiment setup
+                  </Link>
+                </Button>
+              )}
             <Button asChild variant="outline">
               <Link to="/experiments/new">Start another experiment</Link>
             </Button>
