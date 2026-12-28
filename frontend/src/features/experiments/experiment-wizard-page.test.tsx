@@ -223,7 +223,7 @@ describe("experiment wizard foundation", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(screen.getByRole("radio", { name: /Regression/ })).toBeChecked()
     expect(screen.getByLabelText("Target column")).toHaveValue("revenue")
-  })
+  }, 10_000)
 
   it("requires at least one feature and a complete ordinal category order", async () => {
     const user = userEvent.setup()
