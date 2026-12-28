@@ -14,6 +14,8 @@ export type TrainingJobDetail =
 export type TrainingJobList = components["schemas"]["TrainingJobListResponse"]
 export type TrainingJobLog = components["schemas"]["TrainingJobLogItem"]
 export type TrainingJobLogs = components["schemas"]["TrainingJobLogsResponse"]
+export type ExperimentComparison =
+  components["schemas"]["ExperimentComparisonResponse"]
 
 type ErrorPayload = {
   error?: {
@@ -48,6 +50,33 @@ export async function listTrainingJobs(limit = 25, offset = 0) {
     params: { query: { limit, offset } },
   })
   return unwrap(result.data, result.response)
+}
+
+export async function compareTrainingJobs(
+  jobIds: string[]
+): Promise<ExperimentComparison> {
+  const result = await apiClient.POST("/training-jobs/compare", {
+    body: { job_ids: jobIds },
+  })
+  return unwrap(result.data, result.response)
+}
+
+export function comparisonErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "comparison_context_mismatch") {
+      return `${error.message} Select runs from the same dataset version with the same target and split settings.`
+    }
+    if (error.code === "comparison_runs_incomplete") {
+      return "Only successfully completed runs can be compared. Remove any run that has not completed successfully."
+    }
+    if (error.code === "comparison_result_unavailable") {
+      return "At least one selected run is missing complete evaluation metrics. Choose runs with saved test results."
+    }
+    return error.message
+  }
+  return error instanceof Error
+    ? error.message
+    : "The selected runs could not be compared. Please try again."
 }
 
 export async function createTrainingJob(
