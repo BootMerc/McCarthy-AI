@@ -1522,5 +1522,64 @@ roadmap documentation commit `e17376a`.
   image and temporary override. The normal development stack was not touched.
 
 **Owner approval:** P5-CP6 was approved on 2026-12-27 after review of the implementation and
-verification evidence. Phase 5 is complete and formally closed. Phase 6 is next; its checkpoint plan
-must be reviewed and approved before implementation begins.
+verification evidence. Phase 5 is complete and formally closed. The Phase 6 plan was approved on
+2026-12-28; P6-CP1 is now in progress, with later checkpoints gated by owner review.
+
+## Phase 6 — P6-CP1 experiment comparison contract and API (2026-12-28)
+
+**Status:** implemented and verified locally and against isolated PostgreSQL/Redis/workers; owner
+checkpoint review pending. The Phase 6 plan was approved to start P6-CP1 on 2026-12-28. No P6-CP1
+changes have been committed or pushed; later checkpoints are not authorized yet.
+
+### Delivered locally
+
+- Added authenticated `POST /training-jobs/compare`, accepting two to four distinct run IDs. The
+  query scopes both `TrainingJob.owner_id` and the joined `Dataset.owner_id` to the authenticated
+  user. Unknown and foreign IDs both return `404`.
+- Only successful runs are eligible. Comparisons require the same immutable dataset version, task,
+  target, train/validation/test percentages, random seed, stratification setting, duplicate-removal
+  setting and exact set of pre-split `drop_rows` columns. Estimator, parameters, selected features,
+  imputers, encoders and matrix format may differ and are returned as per-run experiment context.
+- Added task-specific metric allowlists: classification (accuracy, macro precision/recall/F1 and
+  available ROC-AUC variants) and regression (MAE, MSE, RMSE and available R²). Non-finite, unknown
+  and task-inappropriate metrics are omitted; missing metrics are not represented as zero.
+- The response identifies test as the primary partition and returns bounded partition row counts
+  and metrics only. Curves, confusion matrices, sample-level data, filesystem paths and storage keys
+  are not included. Responses use `Cache-Control: private, no-store`.
+- Added comparison request/response schemas, stable errors for duplicates, incomplete runs,
+  incompatible evaluation context and invalid results, and OpenAPI min/max selection bounds.
+- Regenerated `frontend/src/lib/api/schema.d.ts`. No migration, new dependency, UI or browser flow
+  was added in CP1.
+- Added unit tests for two- and four-run comparisons, classification/regression metric filtering,
+  finite values, response privacy, owner scoping, foreign/missing IDs, unsuccessful runs, all
+  evaluation-context mismatch dimensions and missing test metrics. Extended the integration
+  training-worker scenario to cover a real trained result, a second persisted run, authenticated
+  comparison, anonymous rejection and cross-owner rejection.
+
+### Verification evidence observed
+
+- `scripts/verify.ps1 -SkipE2E` passed after the final code change: Python unit suite `521 passed,
+25 deselected`; Ruff format/check; strict mypy with no issues in 37 source files; frontend
+  Prettier, ESLint, TypeScript, generated OpenAPI consistency, `53` Vitest tests, production build,
+  Docker Compose configuration validation and `git diff --check`.
+- Focused comparison router and app/OpenAPI tests: `33 passed`. The full isolated service-backed
+  integration suite passed: `25 passed in 48.55s`, including a real trained artifact result compared
+  with a second persisted run, plus authenticated comparison, anonymous rejection and cross-owner
+  rejection. PostgreSQL/Redis, API and both workers were healthy; Alembic migration completed.
+- The production build retains the existing non-blocking Vite chunk advisory (main JS 595.88 kB,
+  175.54 kB gzip; lazy evaluation-chart chunk 433.79 kB, 121.95 kB gzip).
+- The stack-smoke script's ancillary live Chromium test timed out after 240 seconds at
+  `frontend/e2e/auth-live.spec.ts:99` when "Set up your first experiment" was blocked by the expanded
+  sidebar navigation receiving pointer events. `AppShell` expands the fixed sidebar to `w-64` on
+  hover, but the main content remains offset by only `lg:pl-[4.5rem]`; the expanded sidebar therefore
+  overlays main content. This is a separate frontend layout defect, not a comparison-API failure,
+  and is recorded for correction during CP2 browser work. No frontend implementation changes were
+  made in CP1.
+- The uniquely named smoke-test project `mccarthy-stack-smoke-20261228-062054-808185c2` remains
+  running. Its containers, disposable volumes, network, image and exact Compose override are kept
+  because the script's exact project-name cleanup confirmation was not supplied. The normal Compose
+  project and its data were not touched. Hosted GitHub Actions were not run.
+- No dependency or lockfile changes were made. Existing untracked `HANDOFF.md` was left untouched.
+
+**Owner review:** P6-CP1 implementation is ready for review. The remaining evidence gap is its
+real-service PostgreSQL/Redis/worker integration run, which requires Docker Desktop to be available.
