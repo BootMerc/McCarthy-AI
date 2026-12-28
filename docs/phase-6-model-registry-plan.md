@@ -1,0 +1,451 @@
+# Phase 6 — Experiments, model registry and deletion
+
+**Status:** Owner-approved on 2026-12-28 to begin P6-CP1. P6-CP1 has been implemented locally and
+its 25-test PostgreSQL/Redis/worker integration suite passed on 2026-12-28. It is pending owner
+checkpoint review; the broader live Chromium smoke flow timed out on an existing sidebar/content
+overlap before reaching the comparison feature. No later checkpoint is authorized yet.
+
+**Governing decisions:** [ADR-0004](adr/0004-artifact-format-skops.md) (safe model artifacts),
+[ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) (preprocessing contract),
+[ADR-0007](adr/0007-scope-readings.md) (no Projects grouping layer),
+[ADR-0008](adr/0008-deletion-by-confirmed-cascade.md) (confirmed cascades and file cleanup),
+[ADR-0009](adr/0009-resource-limits-and-global-protection.md) (resource limits),
+[ADR-0011](adr/0011-development-and-verification-protocol.md) (checkpoint and verification
+protocol), and [ADR-0014](adr/0014-mvp-scope.md) (MVP boundaries).
+
+## 1. Goal and boundary
+
+Phase 6 completes the model-development lifecycle after training: users can inspect and compare
+completed experiment runs, register a successful run as a reusable model, retain immutable model
+versions, download a portable and verifiable model bundle, and delete experiments/models/versions
+through the existing confirmed-cascade process. Database records and private storage must remain
+consistent when deletion is retried or a worker is interrupted.
+
+Phase 6 does not add deployments, API keys, online inference, batch prediction, hyperparameter
+search, cross-validation, model import, teams/sharing, PyTorch, or Hugging Face. Deployments and the
+inference API remain Phase 7; the framework decision remains Phase 8. No new grouping layer called
+Projects is introduced.
+
+Checkpoints are implemented in order. Approval of this plan authorizes only P6-CP1. After each
+checkpoint, work stops for owner review; a checkpoint is not committed or pushed until its evidence
+has been reviewed and the owner approves it. Files are committed individually, with one push after
+each single-file commit, following the established repository workflow.
+
+## 2. Repository baseline checked before planning
+
+The following is implemented on `main` as of 2026-12-28:
+
+- `TrainingJob` is already the durable owner-scoped record for one submitted training run. It stores
+  the immutable dataset-version reference, task and algorithm, effective algorithm parameters,
+  experiment/preprocessing configuration, resource estimate, lifecycle state, evaluation result,
+  artifact key/size and timestamps.
+- `GET /training-jobs` provides a bounded, newest-first owner-scoped run history. The detail endpoint
+  exposes the saved setup, metrics, artifact availability and lifecycle state. The Experiments UI
+  already lists runs and links to their detail pages; the wizard setup can be reopened from a saved
+  run.
+- The worker saves the fitted preprocessing pipeline and estimator together through the skops-only
+  artifact boundary. A sidecar manifest includes a SHA-256 digest, file size, schema/format,
+  algorithm/task, matrix format, transformed features and dependency versions. The worker verifies
+  the artifact before publishing its reference on the training-job row.
+- Dataset deletion already previews an owner-visible impact, signs a short-lived impact token,
+  recomputes the impact under database locks, rejects stale confirmations, blocks active work, and
+  writes artifact/source keys to `storage_deletions` in the same transaction as row deletion. The
+  ingest worker purges journal entries with retries; orphan reconciliation protects files still
+  referenced by database rows.
+- `StorageDeletion` already accepts `model_version` and `training_job` source types. The current
+  storage reconciler scans `.staging`, `raw`, `parquet` and `artifacts`, and protects dataset
+  raw/Parquet files plus training-job artifacts; it must also scan a future `models` namespace and
+  protect `ModelVersion` artifact/manifest keys. Dataset deletion currently includes training
+  artifacts but no separately registered model versions.
+- There is no `Model` or `ModelVersion` persistence/API/UI yet, no run-comparison endpoint or UI, and
+  no model bundle export. Deployments and inference cache are not implemented.
+
+These existing run and artifact records should be extended, not duplicated. The plan below describes
+the proposed product semantics and the missing capabilities.
+
+## 3. Proposed product and data contracts
+
+These are the recommended contracts for owner review. Any change to the accepted security or data
+contracts must be recorded in an ADR before the affected implementation checkpoint.
+
+### 3.1 Experiment identity and comparison
+
+- One `TrainingJob` represents one immutable experiment run. Its existing UUID is the experiment-run
+  identifier used by history, comparison, registration provenance and deletion. The UI may call it
+  an **experiment**, but the backend does not create a second `Experiment` table that duplicates the
+  job's configuration, result and lifecycle fields.
+- This preserves the Phase 4 decision not to introduce a Projects/grouping layer. A future grouping
+  concept would require a separate, explicit product decision and migration.
+- Comparisons accept between two and four distinct completed (`succeeded`) runs owned by the current
+  user. Failed, queued, running and cancelled runs cannot be included in metric comparisons.
+- For an apples-to-apples comparison, all selected runs must use the same immutable dataset version,
+  task type, target column, train/validation/test percentages, random seed, stratification setting,
+  duplicate-removal setting and the same set of pre-split `drop_rows` operations. Estimator choice,
+  estimator parameters, selected features and train-fitted transformations may differ; those are
+  experimental variables and must be shown in the comparison context.
+- Metrics are compared by named partition and metric. The test partition is the primary comparison;
+  train and validation metrics remain visible as context and are not silently substituted when a
+  test metric is unavailable. Classification and regression use their own metric sets. Missing
+  metrics remain absent, not zero. Curves are not averaged or overlaid as if their underlying samples
+  were identical.
+- Comparison responses disclose enough run metadata to interpret differences: run ID/time, dataset
+  version, task/target, algorithm and effective parameters, selected features/preprocessing, split
+  settings, matrix format and evaluation metrics. They do not expose storage keys, filesystem paths,
+  secrets or raw dataset rows.
+- The comparison API is owner-scoped, bounded, private/no-store and rejects incompatible selections
+  with a stable error code and a useful remedy. An unknown or foreign run must not reveal whether it
+  exists.
+
+### 3.2 Model and immutable model versions
+
+- `Model` is an owner-owned logical registry entry with a display name, optional description and
+  timestamps. Names are unique per owner without case sensitivity. A model may temporarily have no
+  versions; this is required for the deletion-impact behavior in ADR-0008.
+- `ModelVersion` is an immutable, monotonically numbered version within one model. Its identity,
+  source run, algorithm/task, effective parameters, evaluation snapshot, dataset/run provenance,
+  artifact digest/size, safe manifest metadata and dependency versions are captured at registration.
+  A new registration creates a new version; an existing version is never overwritten or edited.
+- A successful run may be registered only by its owner and only when its artifact and sidecar
+  manifest still exist and pass the existing skops integrity/compatibility checks. A run may be
+  registered at most once in the same model. Creating a model from a run creates its first version;
+  adding a later successful run creates the next version on an existing model.
+- The recommended lifecycle is an independently owned artifact copy for each registered version,
+  stored under a version-specific private key such as
+  `models/{owner_id}/{model_id}/{version_id}/model.skops` with an adjacent manifest. This decouples
+  the registry file from the training-job artifact and makes version deletion unambiguous. The
+  additional bytes count against the owner's existing storage quota; registration must fail before
+  publication when the quota or free-space reserve would be exceeded.
+- Registration must lock the owner before quota accounting and the model row before allocating a
+  version number. Copy to a private staging file, verify the copied digest/size, atomically publish
+  the final key, and commit the version row. If the database transaction fails, remove the
+  unpublished copy; if cleanup fails, leave a recoverable journal/reconciliation path rather than
+  silently leaking a file.
+- The database must enforce owner consistency between the model, source run and version (composite
+  owner-aware foreign keys or an equivalent database constraint), not rely solely on UI checks.
+  Unique constraints protect per-model version numbers and duplicate registration of one source run
+  within the same model. API reads and writes always include the authenticated owner predicate.
+- Model metadata (name/description) may be edited. Model-version metadata and artifact references
+  are immutable. The registry never loads artifacts with pickle/joblib or a trust list derived from
+  the downloaded file; it reuses the fixed skops trust boundary from ADR-0004.
+
+### 3.3 Downloadable bundle
+
+- A version download is a ZIP assembled on demand; the ZIP itself is not a separately persisted
+  artifact. This avoids a second lifecycle and avoids storing multiple copies of the same bundle.
+- The bundle contains exactly the required functional files:
+    - `model.skops` — the verified fitted preprocessing/estimator pipeline.
+    - `manifest.json` — the registry-version manifest, including schema, task/algorithm, provenance,
+      artifact size/SHA-256 and dependency versions.
+    - `requirements.txt` — exact compatible dependency pins derived from the verified artifact
+      manifest, including optional dependencies only when required by that model.
+    - `predict.py` — a small executable example that accepts raw feature values and uses the same
+      fixed safe-loading policy; it must not use pickle/joblib or trust types from an unverified file.
+- The bundle endpoint is owner-scoped, returns `application/zip` with a safe filename and
+  `Cache-Control: private, no-store`, verifies the stored bytes before packaging, and uses bounded
+  temporary storage rather than loading an unbounded archive into API memory. ZIP member names are
+  fixed constants; no user-controlled path is written into the archive.
+- Tests inspect the generated ZIP entries, extracted hashes, manifest fields and pinned versions.
+  The example script must be executable in a clean environment built from the included requirements
+  and must produce a prediction for a small example input.
+
+### 3.4 Deletion, provenance and storage consistency
+
+- Experiment deletion targets one experiment run (`TrainingJob`). Model versions registered from
+  that run are dependent resources and are included in the impact. A model whose only version is
+  removed remains as an empty registry entry, and the impact explicitly shows that outcome.
+- Model deletion includes all of its versions. Model-version deletion affects only that version.
+  Dataset deletion includes all runs and model versions derived from every version of that dataset;
+  it also lists any model entries left with no versions. The impact names every affected resource
+  and summarizes artifact and manifest file counts/bytes by kind.
+- Queued/running ingestion or training work remains a blocker where it can still publish a file or
+  mutate a dependent record. The user must finish or cancel that work before confirming deletion.
+  Phase 7 deployments will add their own active-deployment blockers; Phase 6 must not invent a
+  deployment lifecycle.
+- Each deletion follows ADR-0008: owner-bound short-lived token over a canonical impact fingerprint,
+  owner/resource/job row locks in a documented consistent order, impact recomputation before
+  delete, `409` with fresh impact for stale confirmation, blocker rejection, and one database
+  transaction that removes rows and journals every existing storage key for idempotent purge.
+- Every registered model-version artifact and manifest is a `model_artifact` storage-deletion entry
+  with `source_type='model_version'`. Dataset and experiment cascades also journal their
+  training-job artifacts/manifests and registered-version artifacts/manifests without duplicate
+  storage keys. The reconciler must protect files referenced by either `TrainingJob` or
+  `ModelVersion` and remove old unreferenced model files after the existing grace period.
+- The owner's quota calculation includes dataset raw/Parquet bytes, training-job artifacts and
+  registered-version copies. Quota checks and registration serialize on the owner row, matching the
+  existing training-artifact admission pattern. Pending deletion files remain journaled and are
+  retried; their rows stop counting toward the quota once the owning resource is deleted, consistent
+  with the existing dataset/training deletion policy.
+- There is no inference artifact cache in Phase 6. The delete service should expose one
+  model-version invalidation seam and call it before file references are removed; Phase 7 supplies
+  and tests the real cache eviction implementation when that cache exists.
+
+## 4. Checkpoint sequence
+
+| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Initial status                                                        |
+| ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Implemented locally; review pending; real-service integration not run |
+| P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Not started                                                           |
+| P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Not started                                                           |
+| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Not started                                                           |
+| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Not started                                                           |
+| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                                                           |
+
+### P6-CP1 — Experiment comparison contract and API
+
+**Scope**
+
+- Add a bounded comparison request/response schema and owner-scoped comparison endpoint for two to
+  four training-job IDs. Keep the existing training-job list/detail/cancel contracts intact.
+- Implement eligibility and evaluation-compatibility validation in a focused service/helper, not
+  duplicated router conditionals. Normalize supported classification and regression metrics from
+  the persisted result shape; missing/unsupported metrics remain absent.
+- Return the shared evaluation context, run metadata/configuration differences and per-partition
+  metrics without returning internal storage keys or dataset rows. Mark all responses private and
+  no-store.
+- Keep the endpoint read-only. No database migration, model table, registration behavior or new
+  frontend workflow is part of CP1.
+
+**Implemented locally (2026-12-28)**
+
+- Added authenticated `POST /training-jobs/compare` for two to four run IDs. One owner-scoped query
+  joins the saved run to its dataset version and dataset, and checks both `TrainingJob.owner_id` and
+  `Dataset.owner_id`; a missing or foreign ID returns the same `404` response.
+- Only `succeeded` runs are eligible. The endpoint requires the same immutable dataset version,
+  task, target, split percentages, seed, stratification, duplicate-removal setting and exact set of
+  pre-split `drop_rows` columns. It allows estimator, parameter, feature-selection, imputation,
+  encoding and matrix-format differences and returns those per-run details for interpretation.
+- Added task-specific allowlists for classification and regression metrics. Values must be finite
+  numbers; absent metrics remain absent. The test partition is explicitly primary. The endpoint
+  excludes curves, confusion-matrix sample context, raw data, filesystem paths and storage keys,
+  and responds with `Cache-Control: private, no-store`.
+- Added unit coverage for two- and four-run success, duplicate/foreign/incomplete selections,
+  evaluation-context mismatches, classification/regression metric filtering, missing test metrics,
+  response privacy and OpenAPI request bounds. Added a PostgreSQL/Redis integration scenario using
+  one real worker result plus a persisted comparison fixture, including authentication and
+  cross-owner checks.
+- No migration or dependency changes were required. The generated frontend OpenAPI schema was
+  refreshed; no comparison UI or browser changes are part of this checkpoint.
+
+**Observed verification for the local implementation**
+
+- The focused training-router and app/OpenAPI tests passed (`33 passed`); focused Ruff and mypy
+  checks passed.
+- `scripts/verify.ps1 -SkipE2E` passed after the final ownership check: Python unit suite `521 passed,
+25 deselected`; Ruff format/lint; strict mypy (37 source files); frontend Prettier, ESLint,
+  TypeScript, generated OpenAPI consistency, `53` Vitest tests, production build, Compose config and
+  diff whitespace checks. The Vite main-chunk size advisory remains non-blocking.
+- The isolated Compose stack started successfully, Alembic migration completed, and all five
+  services (PostgreSQL, Redis, API, ingest worker and training worker) became healthy. The full
+  service-backed integration suite passed: `25 passed in 48.55s`, including the new live-training
+  plus comparison API scenario, authentication, anonymous rejection and cross-owner rejection.
+- The additional live Chromium smoke flow did not pass: it timed out after 240 seconds at
+  `frontend/e2e/auth-live.spec.ts:99` while clicking "Set up your first experiment". Playwright
+  reported that `#main-navigation` inside the expanded sidebar intercepted pointer events. The
+  current `AppShell` expands the fixed sidebar to `w-64` on hover but keeps the content offset at
+  `lg:pl-[4.5rem]`, so the expanded sidebar overlaps the left portion of the main content. This is
+  an adjacent frontend layout defect, outside the CP1 comparison API; no frontend code was changed
+  in CP1. It should be corrected and retested as part of the comparison-UI/browser work in CP2.
+- Hosted GitHub Actions were not run. The isolated smoke-test containers, disposable volumes,
+  network, image and temporary Compose override are still present because the script's exact-name
+  cleanup confirmation was not supplied. The normal Compose project was not touched.
+- The implementation and tests are local only; no P6-CP1 changes have been committed or pushed.
+
+**Acceptance**
+
+- Two-run and four-run valid comparisons return deterministic, finite values for both task types.
+- Duplicate IDs, too few/many IDs, foreign/missing IDs, non-successful runs, mixed task/dataset/
+  target/split contracts and different pre-split row-selection settings are rejected with stable
+  errors. A foreign ID cannot be distinguished from a missing ID by the caller.
+- Optional metrics/curves do not cause null dereferences or fabricated zero values. The test
+  partition is clearly designated as primary.
+- Unit tests cover all contract predicates and metric shapes. API tests cover authentication,
+  owner isolation, cache headers, response bounds and OpenAPI schema generation.
+- Backend lint, strict mypy and the full Python suite pass. Generated frontend API types are updated
+  only if the new public endpoint changes OpenAPI.
+
+### P6-CP2 — Experiment history and comparison UI
+
+**Scope**
+
+- Extend the existing Experiments run list with selection controls for completed runs and a bounded
+  comparison action. Do not build a separate project/grouping UI.
+- Add a comparison view that shows primary test metrics side by side, optional train/validation
+  metrics separately, and the configuration differences needed to interpret the result (algorithm,
+  parameters, features/preprocessing and matrix format).
+- Make classification and regression comparison layouts task-specific. Do not compare unlike
+  metric scales in a shared unlabelled chart. Keep selection bounded and reject or explain
+  incompatible runs before navigation.
+- Preserve existing run detail, setup reopening, live polling, cancellation and evaluation charts.
+
+**Acceptance**
+
+- Frontend tests cover selection limits, incompatible selection feedback, both task types, missing
+  metrics, comparison loading/failure/empty states and accessible keyboard operation.
+- Browser tests cover selecting runs from history and opening a comparison with the expected
+  metrics/configuration. Existing experiment-to-training/detail flows remain green.
+- TypeScript, ESLint, Prettier, full Vitest suite, production build and ordinary Playwright suite pass.
+
+### P6-CP3 — Model registry persistence, registration and metadata API
+
+**Scope**
+
+- Add the next Alembic migration after `0006_training_lifecycle` for owner-scoped `models` and
+  immutable `model_versions`. Include owner-aware relational constraints, case-insensitive
+  per-owner model-name uniqueness, unique per-model version numbers, source-run uniqueness within a
+  model, indexes for owner listing and version history, and explicit cascade behavior.
+- Add typed schemas/services and authenticated owner-scoped APIs to create a model from a successful
+  training run, append a version to an existing model, list models, inspect model/version metadata,
+  and rename/update model description. Do not add bundle download yet.
+- Verify source artifacts with the current skops loader and manifest validation before registration.
+  Publish an independent artifact/manifest copy using private staging and atomic rename. On database
+  failure, clean up the unpublished copy safely.
+- Serialize storage-quota accounting on the owner row and version-number allocation on the model
+  row. Enforce immutability of version metadata and ownership in the database/service boundary.
+- Update storage accounting and artifact reconciliation to include registered model-version copies.
+
+**Acceptance**
+
+- A successful owner's run can create a model and version; a later run can append the next version.
+  Failed/running/queued/cancelled runs, foreign runs, missing/tampered files, invalid manifests and
+  quota/free-space exhaustion are rejected without leaving database rows or unreferenced published
+  files.
+- Concurrent registrations cannot allocate the same version number. Re-registering the same run
+  into the same model is rejected deterministically.
+- Cross-owner access returns not found; database constraints prevent mismatched owner IDs. Version
+  metadata cannot be edited through the API.
+- Real PostgreSQL tests cover constraints, migration ancestry, owner isolation, transaction
+  rollback, concurrent allocation and quota locking. Unit tests cover staging, digest and cleanup.
+- Full backend unit, lint, format and mypy checks pass; Alembic upgrade/downgrade SQL generation is
+  checked without touching the normal development database.
+
+### P6-CP4 — Bundle export and model registry UI
+
+**Scope**
+
+- Add the owner-scoped version-bundle endpoint using bounded temporary storage. Recheck the
+  artifact digest and manifest immediately before packaging; pin dependencies from the verified
+  manifest and include the fixed safe-load policy in the example script.
+- Add the Models registry navigation/page, model detail/version history, registration from a
+  successful experiment run, append-version flow and bundle download action.
+- Display immutable version facts: version number, creation time, source run, algorithm/task,
+  evaluation summary, artifact size and compatibility/dependency metadata. Clearly distinguish
+  mutable model description/name from immutable version details.
+- Keep filesystem paths and storage keys private. Use safe download filenames and no-store headers.
+
+**Acceptance**
+
+- Archive tests assert the exact required members, fixed member paths, artifact and manifest hashes,
+  requirements pins and absence of unrelated files/secrets. The example prediction script executes
+  against a clean environment and a small example input.
+- Tampered artifacts/manifests and unavailable optional dependencies fail safely; no unsafe
+  serializer fallback is permitted.
+- API tests cover authentication, owner isolation, cache/content-disposition headers, archive size
+  bounds and corrupted-file behavior. Browser tests cover model creation, version history, appending
+  a version and downloading the bundle.
+- Full frontend/backend static and unit checks, production build and ordinary Playwright suite pass.
+
+### P6-CP5 — Confirmed deletion and storage lifecycle
+
+**Scope**
+
+- Add impact and confirmed-delete APIs for experiment runs, models and model versions. Reuse the
+  signed impact-token pattern and response conventions from the dataset deletion flow.
+- Include all dependent model versions and empty model records in the impact. Include artifact and
+  manifest file counts and bytes. Include queued/running training blockers where appropriate.
+- Extend dataset deletion impact and confirmation so dataset cascades include registered model
+  versions and model entries left empty. Maintain one canonical file-key set so a shared impact
+  cannot queue the same storage key twice.
+- Write storage-deletion journal entries in the same transaction as row deletion. Extend the worker,
+  orphan reconciler, quota calculations and tests for `ModelVersion` artifact/manifest keys.
+- Add the model-version invalidation seam required by ADR-0008; the actual inference cache remains
+  Phase 7 work.
+- Add user-facing confirmation dialogs that show every affected run, model, version, blocker and
+  file/byte total. A stale token must refresh the displayed impact; it must never silently delete
+  resources that were not shown to the user.
+
+**Acceptance**
+
+- Owner isolation, expired/foreign/stale tokens, changed impact, blocker behavior, duplicate file
+  keys, model-with-zero-versions behavior and concurrent registration/deletion are tested.
+- A confirmed delete removes rows and enqueues all file keys atomically. Purge retries are
+  idempotent; failed deletion remains visible in the journal; reconciliation protects referenced
+  model files and removes only old unreferenced files.
+- Dataset deletion still removes raw, Parquet, training artifact and registered-version files, and
+  reports all affected records. Deleting a run removes versions sourced from it; deleting one
+  version preserves its model and other versions; deleting a model removes all its versions.
+- Quota accounting immediately reflects deleted database references and remains serialized against
+  concurrent training/registration. The deletion invalidation seam is called before references are
+  removed.
+- Unit, real PostgreSQL/Redis worker integration, frontend and regression tests pass.
+
+### P6-CP6 — Integration and Phase 6 exit
+
+**Scope**
+
+- Exercise the complete Phase 6 path against an isolated disposable Compose project: create/login,
+  upload/process a dataset, prepare and train at least two compatible runs, compare them, register
+  versions, download and inspect a bundle, then exercise confirmed deletion at version/model/run/
+  dataset levels.
+- Include negative and concurrency cases: owner isolation, incompatible comparisons, failed-run
+  registration, tampered manifest/artifact, quota exhaustion, version allocation races, stale delete
+  token, active training blocker, worker purge retry and orphan preservation.
+- Run the standard repository verification and the service-backed browser test. Use a uniquely named
+  disposable stack and clean up only resources belonging to that exact project after verifying its
+  identity; never stop or remove the normal development stack or its data.
+- Reconcile this plan, roadmap, architecture docs and `PROGRESS.md` with the actual observed results.
+
+**Acceptance**
+
+- Full Python suite, Ruff format/lint, strict mypy, frontend Prettier/ESLint/TypeScript/OpenAPI
+  consistency/Vitest/build, ordinary Playwright suite, real PostgreSQL/Redis/worker integration and
+  live Chromium flow pass.
+- Migration upgrades from the previous head on a disposable database; schema constraints and
+  downgrade behavior are checked without deleting owner data.
+- The full comparison → registration → version → bundle → confirmed deletion workflow passes with
+  real files and real worker-backed purge. All owner-boundary and negative cases pass.
+- Hosted GitHub Actions completes all required jobs successfully for the final candidate. Hosted CI
+  is reported only after its actual result is observed.
+- The owner reviews the implementation and evidence and explicitly approves Phase 6 closure.
+
+## 5. Phase 6 exit criteria
+
+Phase 6 is complete only when:
+
+- Users can compare two to four completed compatible runs with the same evaluation context and
+  task-appropriate metrics, without mixing classification/regression or fabricating missing values.
+- Experiment history remains durable and owner-scoped, with no duplicate grouping entity.
+- Successful runs can be registered as models with immutable, independently stored versions and
+  verified provenance/manifest metadata.
+- Users can download a portable ZIP containing the artifact, manifest, exact requirements and a
+  working safe example prediction script.
+- Experiment, model and model-version deletion requires a current owner-visible impact and signed
+  confirmation; blockers prevent unsafe cascades.
+- Dataset, run, model and version cascades journal every artifact/manifest key; worker retries and
+  reconciliation eventually remove the files without deleting referenced storage.
+- Quota, ownership, concurrency, immutability, artifact integrity and cleanup invariants are covered
+  by unit and real-service tests.
+- Full browser integration, local verification, hosted CI and owner review pass. CI green or a
+  locally passing unit suite alone is not production readiness.
+
+## 6. Change control and approval
+
+The plan is constrained by the accepted ADRs and MVP scope. Do not add deployments/inference,
+hyperparameter search, cross-validation, new ML frameworks, sharing, S3 or other unapproved scope.
+Any change to artifact trust, owner isolation, resource limits, deletion semantics or the data model
+must receive an explicit decision and an updated ADR before implementation.
+
+**Owner-approved Phase 6 plan decisions (2026-12-28):**
+
+1. Confirm that one `TrainingJob` is one experiment run and that no parent experiment/project
+   grouping table is needed for this MVP.
+2. Confirm that registering a run makes an independent version-specific artifact/manifest copy and
+   charges those bytes to the existing owner storage quota.
+3. Confirm the strict comparison eligibility contract (same dataset version, task, target, split,
+   seed and pre-split row-selection operations), while allowing model/features/preprocessing
+   differences to be compared and displayed.
+4. Confirm that deleting an experiment run cascades its registered model versions, while the model
+   entry remains visible with zero versions; model and dataset deletions follow the cascades above.
+
+The plan is approved, and P6-CP1 is the only authorized implementation checkpoint. The checkpoint
+must pass its remaining service-backed integration check and receive owner review before it is
+committed or pushed. Any plan changes require review before later checkpoints begin.
