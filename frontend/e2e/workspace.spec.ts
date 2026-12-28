@@ -145,6 +145,10 @@ test("workspace shell and dataset upload flow load", async ({ page }) => {
   await expect(sidebar).toHaveCSS("width", "72px")
   await sidebar.hover({ position: { x: 24, y: 32 } })
   await expect(sidebar).toHaveCSS("width", "256px")
+  await expect(page.getByRole("main").locator("xpath=..")).toHaveCSS(
+    "padding-left",
+    "256px"
+  )
   await expect(
     page
       .getByRole("navigation", { name: "Main navigation" })
