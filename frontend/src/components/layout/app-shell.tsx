@@ -254,7 +254,7 @@ export function AppShell() {
       <div
         className={cn(
           "relative z-10 transition-[padding] duration-300 ease-in-out motion-reduce:transition-none",
-          "lg:pl-[4.5rem]"
+          isSidebarCollapsed ? "lg:pl-[4.5rem]" : "lg:pl-64"
         )}
       >
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b bg-background/90 px-5 backdrop-blur md:px-8">
