@@ -136,7 +136,8 @@ and owner-scoped monitoring and cancellation API. P5-CP6 connected the authentic
 the backend estimator catalog and submission API, with live run monitoring, evaluation results and
 the complete real-service integration gate. GitHub Actions push run #68 passed Backend quality,
 Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — is next;
-its detailed checkpoint plan was drafted and approved on 2026-12-28. P6-CP1 is in progress; later
+its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 is committed and pushed, and hosted
+CI run #96 passed all three jobs. P6-CP2 is implemented locally and awaiting owner review; later
 checkpoints remain gated by individual owner review.
 
 ## Phase 6 — Experiments, model registry and deletion
@@ -146,10 +147,12 @@ model bundles and the confirmed-cascade deletion experience for experiments, mod
 Ensure database state and storage cleanup remain consistent and auditable.
 
 The [Phase 6 model-registry plan](phase-6-model-registry-plan.md) was reviewed and approved on
-2026-12-28. P6-CP1 (experiment comparison API) is implemented locally and awaiting checkpoint
-review; its isolated PostgreSQL/Redis/worker integration suite passed (`25 passed`). The ancillary
-live browser smoke test exposed a pre-existing sidebar overlap that blocks a main-content click; it
-is documented for correction in CP2. No later Phase 6 checkpoint is authorized yet.
+2026-12-28. P6-CP1 (experiment comparison API) is owner-approved, individually committed and pushed;
+its PostgreSQL/Redis/worker integration suite passed (`25 passed`) and hosted CI run #96 passed all
+three jobs. P6-CP2 extends experiment history with bounded run selection and a task-specific
+comparison page. It also fixes the sidebar/content overlap found during CP1 browser verification.
+The CP2 frontend unit suite passed (`60 passed`) and the ordinary Playwright suite passed (`10
+passed, 1 skipped`). CP2 is local only and awaiting owner review; no later checkpoint is authorized.
 
 **Acceptance:** tests cover ownership boundaries, comparison data, immutable version metadata,
 bundle contents and hashes, deletion impact, blockers, stale confirmation, cache invalidation and
