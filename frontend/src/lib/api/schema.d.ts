@@ -396,6 +396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/training-jobs/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Training Jobs
+         * @description Compare two to four successful runs that share the same evaluation context.
+         */
+        post: operations["compare_training_jobs_training_jobs_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/training-jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -713,6 +733,118 @@ export interface components {
             created_at: string;
             /** Completed At */
             completed_at: string | null;
+        };
+        /**
+         * ExperimentComparisonContextResponse
+         * @description The evaluation conditions that must be identical across compared runs.
+         */
+        ExperimentComparisonContextResponse: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /**
+             * Dataset Version Id
+             * Format: uuid
+             */
+            dataset_version_id: string;
+            /**
+             * Task Type
+             * @enum {string}
+             */
+            task_type: "classification" | "regression";
+            /** Target Column */
+            target_column: string;
+            /** Train Percent */
+            train_percent: number;
+            /** Validation Percent */
+            validation_percent: number;
+            /** Test Percent */
+            test_percent: number;
+            /** Random Seed */
+            random_seed: number;
+            /** Stratify */
+            stratify: boolean;
+            /** Remove Duplicates */
+            remove_duplicates: boolean;
+            /** Drop Rows Columns */
+            drop_rows_columns: string[];
+        };
+        /**
+         * ExperimentComparisonPartitionResponse
+         * @description Finite, bounded metrics for one persisted evaluation partition.
+         */
+        ExperimentComparisonPartitionResponse: {
+            /** Rows */
+            rows: number;
+            /** Metrics */
+            metrics: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * ExperimentComparisonRequest
+         * @description A bounded selection of completed experiment runs owned by one user.
+         */
+        ExperimentComparisonRequest: {
+            /** Job Ids */
+            job_ids: string[];
+        };
+        /**
+         * ExperimentComparisonResponse
+         * @description Comparable completed runs with the test partition designated as primary.
+         */
+        ExperimentComparisonResponse: {
+            /**
+             * Primary Partition
+             * @default test
+             * @constant
+             */
+            primary_partition: "test";
+            context: components["schemas"]["ExperimentComparisonContextResponse"];
+            /** Runs */
+            runs: components["schemas"]["ExperimentComparisonRunResponse"][];
+        };
+        /**
+         * ExperimentComparisonRunResponse
+         * @description Safe per-run configuration and evaluation data; storage keys stay private.
+         */
+        ExperimentComparisonRunResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Completed At
+             * Format: date-time
+             */
+            completed_at: string;
+            /** Algorithm Id */
+            algorithm_id: string;
+            /** Algorithm Parameters */
+            algorithm_parameters: {
+                [key: string]: string | number | boolean | null;
+            };
+            /**
+             * Matrix Format
+             * @enum {string}
+             */
+            matrix_format: "dense" | "sparse";
+            /** Features */
+            features: components["schemas"]["TrainingJobFeatureSetupResponse"][];
+            /** Partitions */
+            partitions: {
+                [key: string]: components["schemas"]["ExperimentComparisonPartitionResponse"];
+            };
         };
         /**
          * ExperimentFeatureConfigurationRequest
@@ -2014,6 +2146,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrainingJobListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_training_jobs_training_jobs_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperimentComparisonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentComparisonResponse"];
                 };
             };
             /** @description Validation Error */
