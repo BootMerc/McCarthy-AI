@@ -1527,9 +1527,9 @@ verification evidence. Phase 5 is complete and formally closed. The Phase 6 plan
 
 ## Phase 6 — P6-CP1 experiment comparison contract and API (2026-12-28)
 
-**Status:** implemented and verified locally and against isolated PostgreSQL/Redis/workers; owner
-checkpoint review pending. The Phase 6 plan was approved to start P6-CP1 on 2026-12-28. No P6-CP1
-changes have been committed or pushed; later checkpoints are not authorized yet.
+**Status:** owner-approved, individually committed and pushed. The Phase 6 plan was approved to start
+P6-CP1 on 2026-12-28. All eight CP1 files were committed separately; final commit `3e2831f` is on
+`main`. Hosted GitHub Actions run #96 passed all three jobs.
 
 ### Delivered locally
 
@@ -1568,18 +1568,59 @@ changes have been committed or pushed; later checkpoints are not authorized yet.
   rejection. PostgreSQL/Redis, API and both workers were healthy; Alembic migration completed.
 - The production build retains the existing non-blocking Vite chunk advisory (main JS 595.88 kB,
   175.54 kB gzip; lazy evaluation-chart chunk 433.79 kB, 121.95 kB gzip).
-- The stack-smoke script's ancillary live Chromium test timed out after 240 seconds at
-  `frontend/e2e/auth-live.spec.ts:99` when "Set up your first experiment" was blocked by the expanded
-  sidebar navigation receiving pointer events. `AppShell` expands the fixed sidebar to `w-64` on
-  hover, but the main content remains offset by only `lg:pl-[4.5rem]`; the expanded sidebar therefore
-  overlays main content. This is a separate frontend layout defect, not a comparison-API failure,
-  and is recorded for correction during CP2 browser work. No frontend implementation changes were
-  made in CP1.
-- The uniquely named smoke-test project `mccarthy-stack-smoke-20261228-062054-808185c2` remains
-  running. Its containers, disposable volumes, network, image and exact Compose override are kept
-  because the script's exact project-name cleanup confirmation was not supplied. The normal Compose
-  project and its data were not touched. Hosted GitHub Actions were not run.
+- The stack-smoke script's ancillary live Chromium test initially timed out after 240 seconds at
+  `frontend/e2e/auth-live.spec.ts:99` when the expanded sidebar intercepted a main-content click.
+  The defect was corrected in CP2 by synchronizing the main content offset with the expanded
+  sidebar width, and the ordinary Playwright workspace test now asserts the 256px offset.
+- The isolated smoke-test project `mccarthy-stack-smoke-20261228-062054-808185c2` and its disposable
+  containers, volumes, network, image and temporary Compose override were removed on explicit owner
+  instruction and verified absent. The normal Compose project and its data were not touched.
+- Hosted GitHub Actions push run #96 passed Backend quality, Frontend quality (including ordinary
+  browser smoke) and Compose integration.
 - No dependency or lockfile changes were made. Existing untracked `HANDOFF.md` was left untouched.
 
-**Owner review:** P6-CP1 implementation is ready for review. The remaining evidence gap is its
-real-service PostgreSQL/Redis/worker integration run, which requires Docker Desktop to be available.
+**Owner approval:** P6-CP1 was approved, committed and pushed as eight separate one-file commits.
+The 25-test real-service PostgreSQL/Redis/worker integration suite passed, and hosted CI run #96
+passed Backend quality, Frontend quality and Compose integration.
+
+## Phase 6 — P6-CP2 experiment history and comparison UI (2026-12-28)
+
+**Status:** implemented locally and verified; awaiting owner review. No CP2 files have been
+committed or pushed. P6-CP1 remains approved, committed and pushed.
+
+### Delivered locally
+
+- Extended Experiments history with accessible selectors for completed runs. The UI allows two to
+  four distinct successful runs, disables active/failed/cancelled jobs and blocks additional
+  selections after the four-run limit. Keyboard selection/unselection is supported.
+- Added a typed React Query integration for `POST /training-jobs/compare`. Server compatibility
+  checks remain authoritative; API errors are shown on the history page without navigating away.
+- Added the URL-addressable `/experiments/compare` route. It validates two to four distinct UUIDs,
+  then displays shared dataset/task/target/split context, test metrics as the primary comparison,
+  optional training and validation metrics separately, and estimator/configuration differences
+  including parameters, feature preprocessing, encoding and matrix format.
+- Classification and regression metric tables are task-specific. Missing values remain absent and
+  render as unavailable rather than zero. A comparison with no train/validation partitions has an
+  explicit empty state.
+- Fixed the expanded sidebar's overlapping content by matching the main content offset to the
+  sidebar's expanded width. Preserved existing training-run detail links, wizard setup reopening,
+  polling, cancellation and evaluation charts.
+- No backend contract, database migration, dependency or lockfile changes were required.
+
+### Verification evidence
+
+- Full frontend Vitest suite: `60 passed` across 11 files, covering classification/regression,
+  missing metrics, loading/failure/empty states, selection limits, incompatible selection feedback
+  and keyboard operation.
+- TypeScript, ESLint, Prettier, generated OpenAPI type consistency and production build passed. The
+  Vite non-blocking chunk-size advisory remains (main JavaScript 611.49 kB, 178.80 kB gzip; lazy
+  evaluation-chart chunk 433.79 kB, 121.95 kB gzip).
+- Ordinary Playwright suite: `10 passed, 1 skipped`. The new browser test selects runs from the
+  history, posts both IDs and verifies the comparison context/metrics/configuration. The workspace
+  test verifies the sidebar's expanded content offset. The skipped test is the opt-in real-service
+  `@live` flow.
+- `scripts/verify.ps1 -SkipE2E` passed after the existing multi-step wizard test's timeout was
+  increased from five to ten seconds; it intermittently exceeded five seconds under parallel test
+  worker load. The gate passed Python unit tests (`521 passed, 25 deselected`), Ruff, strict mypy
+  (37 source files), frontend tests, OpenAPI consistency, production build and Compose validation.
+- Existing untracked `HANDOFF.md` was not modified or staged. CP2 changes remain local pending review.
