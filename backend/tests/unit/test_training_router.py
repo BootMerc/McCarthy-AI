@@ -11,7 +11,9 @@ from fastapi import HTTPException
 from starlette.responses import Response
 
 from mccarthy_api.training_router import (
+    ExperimentComparisonRequest,
     cancel_training_job,
+    compare_training_jobs,
     get_training_job,
     get_training_job_logs,
     list_training_algorithms,
@@ -105,6 +107,289 @@ def _job(status: str = "running") -> SimpleNamespace:
         heartbeat_at=now if status == "running" else None,
         completed_at=now if status in {"succeeded", "failed", "cancelled"} else None,
     )
+
+
+class _ComparisonDatabase:
+    def __init__(self, rows: list[tuple[object, object, str]]) -> None:
+        self.rows = rows
+        self.statement: object | None = None
+
+    def execute(self, statement: object) -> object:
+        self.statement = statement
+        return SimpleNamespace(all=lambda: self.rows)
+
+
+def _comparison_job(
+    *,
+    algorithm_id: str = "logistic_regression",
+    task_type: str = "classification",
+) -> SimpleNamespace:
+    job = _job("succeeded")
+    job.algorithm_id = algorithm_id
+    job.task_type = task_type
+    job.algorithm_parameters = {"C": 1.0} if task_type == "classification" else {"alpha": 1.0}
+    job.result = {
+        "algorithm_id": algorithm_id,
+        "task_type": task_type,
+        "partitions": {
+            "train": {
+                "rows": 20,
+                "metrics": {
+                    "accuracy": 0.95,
+                    "rmse": 99.0,
+                    "future_metric": 0.5,
+                },
+                "curves": {"large": [{"secret_sample_value": 1.0}]},
+            },
+            "test": {
+                "rows": 8,
+                "metrics": {
+                    "accuracy": 0.875,
+                    "precision_macro": 0.8,
+                    "recall_macro": 0.75,
+                    "f1_macro": 0.77,
+                    "roc_auc": 0.91,
+                    "mae": 123.0,
+                    "invalid_non_finite": float("nan"),
+                },
+                "curves": {"must_not_return": [{"x": 1.0}]},
+            },
+        },
+    }
+    return job
+
+
+def _comparison_fixture(
+    jobs: list[SimpleNamespace],
+) -> tuple[_ComparisonDatabase, SimpleNamespace, object]:
+    owner_id = uuid4()
+    dataset_id = uuid4()
+    version_id = uuid4()
+    rows: list[tuple[object, object, str]] = []
+    for job in jobs:
+        job.owner_id = owner_id
+        job.dataset_version_id = version_id
+        rows.append((job, dataset_id, "Retail outcomes"))
+    return _ComparisonDatabase(rows), SimpleNamespace(id=owner_id), dataset_id
+
+
+def test_experiment_comparison_returns_only_finite_task_metrics_and_safe_context() -> None:
+    first = _comparison_job()
+    second = _comparison_job(algorithm_id="random_forest_classifier")
+    second.algorithm_parameters = {"n_estimators": 200, "max_depth": 8}
+    second.experiment_config["features"] = [
+        {
+            "column": "region",
+            "missing_strategy": "most_frequent",
+            "fill_value": "0",
+            "encoding": "ordinal",
+            "ordinal_categories": ["north", "south"],
+        },
+        {
+            "column": "age",
+            "missing_strategy": "median",
+            "fill_value": "0",
+            "encoding": "ordinal",
+            "ordinal_categories": [],
+        },
+    ]
+    db, user, dataset_id = _comparison_fixture([first, second])
+    response = Response()
+
+    result = compare_training_jobs(
+        payload=ExperimentComparisonRequest(job_ids=[first.id, second.id]),
+        response=response,
+        db=db,  # type: ignore[arg-type]
+        user=user,  # type: ignore[arg-type]
+    )
+
+    assert result.primary_partition == "test"
+    assert result.context.dataset_id == dataset_id
+    assert result.context.dataset_name == "Retail outcomes"
+    assert result.context.dataset_version_id == first.dataset_version_id
+    assert result.context.target_column == "converted"
+    assert result.context.random_seed == 42
+    assert [run.id for run in result.runs] == [first.id, second.id]
+    assert result.runs[0].algorithm_id == "logistic_regression"
+    assert result.runs[1].algorithm_parameters == {"n_estimators": 200, "max_depth": 8}
+    assert [feature.column for feature in result.runs[1].features] == ["region", "age"]
+    assert set(result.runs[0].partitions["test"].metrics) == {
+        "accuracy",
+        "precision_macro",
+        "recall_macro",
+        "f1_macro",
+        "roc_auc",
+    }
+    assert result.runs[0].partitions["test"].rows == 8
+    assert "curves" not in result.runs[0].model_dump(mode="json")
+    assert "artifact_storage_key" not in result.runs[0].model_dump(mode="json")
+    assert "training_jobs.owner_id" in str(db.statement)
+    assert "datasets.owner_id" in str(db.statement)
+    assert response.headers["Cache-Control"] == "private, no-store"
+
+
+def test_experiment_comparison_accepts_the_maximum_four_runs() -> None:
+    jobs = [
+        _comparison_job(algorithm_id=algorithm)
+        for algorithm in (
+            "logistic_regression",
+            "random_forest_classifier",
+            "decision_tree_classifier",
+            "gradient_boosting_classifier",
+        )
+    ]
+    db, user, _ = _comparison_fixture(jobs)
+
+    result = compare_training_jobs(
+        payload=ExperimentComparisonRequest(job_ids=[job.id for job in jobs]),
+        response=Response(),
+        db=db,  # type: ignore[arg-type]
+        user=user,  # type: ignore[arg-type]
+    )
+
+    assert len(result.runs) == 4
+    assert [run.algorithm_id for run in result.runs] == [job.algorithm_id for job in jobs]
+
+
+def test_experiment_comparison_rejects_duplicate_run_ids() -> None:
+    job = _comparison_job()
+    db, user, _ = _comparison_fixture([job])
+
+    with pytest.raises(HTTPException) as caught:
+        compare_training_jobs(
+            payload=ExperimentComparisonRequest.model_construct(job_ids=[job.id, job.id]),
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=user,  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 422
+    assert caught.value.detail["code"] == "comparison_duplicate_runs"
+    assert db.statement is None
+
+
+def test_experiment_comparison_hides_missing_and_foreign_runs() -> None:
+    first = _comparison_job()
+    second = _comparison_job(algorithm_id="random_forest_classifier")
+    db, user, _ = _comparison_fixture([first])
+
+    with pytest.raises(HTTPException) as caught:
+        compare_training_jobs(
+            payload=ExperimentComparisonRequest(job_ids=[first.id, second.id]),
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=user,  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 404
+
+
+def test_experiment_comparison_rejects_runs_that_are_not_successful() -> None:
+    first = _comparison_job()
+    second = _job("failed")
+    db, user, _ = _comparison_fixture([first, second])
+
+    with pytest.raises(HTTPException) as caught:
+        compare_training_jobs(
+            payload=ExperimentComparisonRequest(job_ids=[first.id, second.id]),
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=user,  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 409
+    assert caught.value.detail["code"] == "comparison_runs_incomplete"
+
+
+@pytest.mark.parametrize(
+    ("mismatch", "error_field"),
+    [
+        ("dataset_version", "dataset version"),
+        ("task_type", "task type"),
+        ("target_column", "target column"),
+        ("train_percent", "training split"),
+        ("validation_percent", "validation split"),
+        ("test_percent", "test split"),
+        ("random_seed", "random seed"),
+        ("stratify", "stratification setting"),
+        ("remove_duplicates", "duplicate-removal setting"),
+        ("drop_rows", "pre-split drop-rows columns"),
+    ],
+)
+def test_experiment_comparison_rejects_different_evaluation_context(
+    mismatch: str, error_field: str
+) -> None:
+    first = _comparison_job()
+    second = _comparison_job(algorithm_id="random_forest_classifier")
+    if mismatch == "dataset_version":
+        second.dataset_version_id = uuid4()
+    elif mismatch == "task_type":
+        second.task_type = "regression"
+    elif mismatch == "drop_rows":
+        first.experiment_config["features"][0]["missing_strategy"] = "drop_rows"
+    else:
+        second.experiment_config[mismatch] = {
+            "target_column": "other_target",
+            "train_percent": 60,
+            "validation_percent": 10,
+            "test_percent": 25,
+            "random_seed": 43,
+            "stratify": False,
+            "remove_duplicates": True,
+        }[mismatch]
+    db, user, _ = _comparison_fixture([first, second])
+    if mismatch == "dataset_version":
+        # Keep the deliberately different immutable version after fixture setup.
+        second.dataset_version_id = uuid4()
+
+    with pytest.raises(HTTPException) as caught:
+        compare_training_jobs(
+            payload=ExperimentComparisonRequest(job_ids=[first.id, second.id]),
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=user,  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 422
+    assert caught.value.detail["code"] == "comparison_context_mismatch"
+    assert error_field in caught.value.detail["message"]
+
+
+def test_experiment_comparison_uses_regression_metrics_without_fabricating_missing_values() -> None:
+    first = _comparison_job(task_type="regression")
+    second = _comparison_job(algorithm_id="ridge_regression", task_type="regression")
+    for job in (first, second):
+        job.result["partitions"]["test"]["metrics"] = {"mae": 4.5, "rmse": 6.0, "accuracy": 0.9}
+    db, user, _ = _comparison_fixture([first, second])
+
+    result = compare_training_jobs(
+        payload=ExperimentComparisonRequest(job_ids=[first.id, second.id]),
+        response=Response(),
+        db=db,  # type: ignore[arg-type]
+        user=user,  # type: ignore[arg-type]
+    )
+
+    assert result.context.task_type == "regression"
+    assert result.runs[0].partitions["test"].metrics == {"mae": 4.5, "rmse": 6.0}
+
+
+def test_experiment_comparison_requires_primary_test_metrics() -> None:
+    first = _comparison_job()
+    second = _comparison_job(algorithm_id="random_forest_classifier")
+    for job in (first, second):
+        job.result["partitions"].pop("test")
+    db, user, _ = _comparison_fixture([first, second])
+
+    with pytest.raises(HTTPException) as caught:
+        compare_training_jobs(
+            payload=ExperimentComparisonRequest(job_ids=[first.id, second.id]),
+            response=Response(),
+            db=db,  # type: ignore[arg-type]
+            user=user,  # type: ignore[arg-type]
+        )
+
+    assert caught.value.status_code == 409
+    assert caught.value.detail["code"] == "comparison_result_unavailable"
 
 
 def test_training_job_detail_is_owner_scoped_and_hides_storage_keys() -> None:
