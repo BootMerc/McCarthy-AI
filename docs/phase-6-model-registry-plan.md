@@ -1,9 +1,8 @@
 # Phase 6 — Experiments, model registry and deletion
 
-**Status:** Owner-approved on 2026-12-28 to begin P6-CP1. P6-CP1 has been implemented locally and
-its 25-test PostgreSQL/Redis/worker integration suite passed on 2026-12-28. It is pending owner
-checkpoint review; the broader live Chromium smoke flow timed out on an existing sidebar/content
-overlap before reaching the comparison feature. No later checkpoint is authorized yet.
+**Status:** P6-CP1 is owner-approved, individually committed and pushed; hosted CI run #96 passed all
+three jobs. P6-CP2 has been implemented locally and its frontend/unit/browser checks pass; it is
+awaiting owner checkpoint review. Later checkpoints remain gated by individual owner approval.
 
 **Governing decisions:** [ADR-0004](adr/0004-artifact-format-skops.md) (safe model artifacts),
 [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) (preprocessing contract),
@@ -181,14 +180,14 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 
 ## 4. Checkpoint sequence
 
-| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Initial status                                                        |
-| ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Implemented locally; review pending; real-service integration not run |
-| P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Not started                                                           |
-| P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Not started                                                           |
-| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Not started                                                           |
-| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Not started                                                           |
-| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                                                           |
+| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Initial status                            |
+| ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Approved, committed, pushed; CI passed    |
+| P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Implemented locally; owner review pending |
+| P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Not started                               |
+| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Not started                               |
+| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Not started                               |
+| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                               |
 
 ### P6-CP1 — Experiment comparison contract and API
 
@@ -238,17 +237,16 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
   services (PostgreSQL, Redis, API, ingest worker and training worker) became healthy. The full
   service-backed integration suite passed: `25 passed in 48.55s`, including the new live-training
   plus comparison API scenario, authentication, anonymous rejection and cross-owner rejection.
-- The additional live Chromium smoke flow did not pass: it timed out after 240 seconds at
-  `frontend/e2e/auth-live.spec.ts:99` while clicking "Set up your first experiment". Playwright
-  reported that `#main-navigation` inside the expanded sidebar intercepted pointer events. The
-  current `AppShell` expands the fixed sidebar to `w-64` on hover but keeps the content offset at
-  `lg:pl-[4.5rem]`, so the expanded sidebar overlaps the left portion of the main content. This is
-  an adjacent frontend layout defect, outside the CP1 comparison API; no frontend code was changed
-  in CP1. It should be corrected and retested as part of the comparison-UI/browser work in CP2.
-- Hosted GitHub Actions were not run. The isolated smoke-test containers, disposable volumes,
-  network, image and temporary Compose override are still present because the script's exact-name
-  cleanup confirmation was not supplied. The normal Compose project was not touched.
-- The implementation and tests are local only; no P6-CP1 changes have been committed or pushed.
+- The ancillary live Chromium smoke flow initially timed out after 240 seconds at
+  `frontend/e2e/auth-live.spec.ts:99` because the expanded fixed sidebar intercepted a main-content
+  click. P6-CP2 corrected the content offset and added a browser regression assertion; the ordinary
+  browser workspace flow now passes with the expanded sidebar.
+- Hosted GitHub Actions push run #96 passed Backend quality, Frontend quality (including the ordinary
+  Playwright suite) and Compose integration. The isolated test stack was subsequently removed after
+  explicit owner instruction; its containers, disposable volumes, network, image and temporary
+  override were verified absent. The normal Compose project was not touched.
+- All eight CP1 files were individually committed and pushed to `main`; the final commit is
+  `3e2831f` (`docs(progress): record P6-CP1 verification`).
 
 **Acceptance**
 
@@ -284,6 +282,43 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 - Browser tests cover selecting runs from history and opening a comparison with the expected
   metrics/configuration. Existing experiment-to-training/detail flows remain green.
 - TypeScript, ESLint, Prettier, full Vitest suite, production build and ordinary Playwright suite pass.
+
+**Implemented locally (2026-12-28)**
+
+- Extended the existing Experiments history with accessible run-selection checkboxes. Only
+  successful runs can be selected, selection is bounded to four distinct runs, and keyboard users
+  can select/unselect runs. The compare action remains disabled until at least two runs are selected.
+- Added a typed React Query client call to `POST /training-jobs/compare`. The API remains the
+  authority for compatibility; a rejected selection is explained in the history view rather than
+  navigating to a broken comparison.
+- Added `/experiments/compare?runs=...` with strict URL selection validation, shared evaluation
+  context, primary test-set metric tables, optional train/validation tables, explicit missing-value
+  rendering, and per-run algorithm/parameter/feature/preprocessing/matrix-format details. Metric
+  ordering is task-specific for classification and regression. Runs without train/validation
+  partitions receive an explicit empty-state explanation.
+- Fixed the expanded-sidebar overlap by keeping the workspace content offset synchronized with the
+  sidebar width. The existing sidebar browser flow now asserts the expanded layout's 256px offset.
+- Preserved the existing run-detail links, wizard navigation, job polling, cancellation and
+  evaluation-chart behavior. No backend contract, database migration or dependency changed.
+- Added component coverage for selection bounds, keyboard selection, incompatible feedback,
+  classification/regression metrics, absent metrics, loading, API failure, malformed links and empty
+  train/validation partitions. Added a browser comparison flow and an empty-history test. Increased
+  the existing multi-step wizard test timeout from five to ten seconds because its full interaction
+  sequence intermittently exceeded the default under parallel Vitest worker load.
+
+**Observed verification for the local implementation**
+
+- Full frontend Vitest suite: `60 passed` across 11 files. TypeScript, ESLint, Prettier and generated
+  OpenAPI type consistency passed. Production build passed; the existing Vite main-chunk advisory
+  remains (main JS 611.49 kB, 178.80 kB gzip; lazy chart chunk 433.79 kB, 121.95 kB gzip).
+- Ordinary Playwright suite: `10 passed, 1 skipped` (the skipped test is the intentionally opt-in
+  real-service `@live` flow). The new comparison browser test verifies selecting two runs from
+  history, posting their IDs and rendering the expected metrics/configuration. The workspace browser
+  test verifies the expanded sidebar content offset.
+- The repository-wide `scripts/verify.ps1 -SkipE2E` gate passed all backend, frontend, OpenAPI,
+  production-build and Compose-configuration checks after the wizard test timeout adjustment.
+- CP2 remains local only pending owner review. No CP2 files have been committed or pushed. Existing
+  untracked `HANDOFF.md` remains untouched.
 
 ### P6-CP3 — Model registry persistence, registration and metadata API
 
