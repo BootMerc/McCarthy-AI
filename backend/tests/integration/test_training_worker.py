@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import time
 from datetime import UTC, datetime, timedelta
@@ -249,6 +250,42 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert job.artifact_storage_key is not None
         assert job.artifact_size_bytes is not None and job.artifact_size_bytes > 0
 
+        # Add a second completed run for the same immutable evaluation context. This is a
+        # persisted API fixture, not a worker run; CP1 tests the comparison contract after one
+        # genuine training execution has already produced the canonical result shape.
+        comparison_job_id = uuid4()
+        comparison_result = copy.deepcopy(job.result)
+        assert comparison_result is not None
+        comparison_result["algorithm_id"] = "random_forest_classifier"
+        comparison_result["partitions"]["test"]["metrics"]["accuracy"] = max(
+            0.0,
+            float(comparison_result["partitions"]["test"]["metrics"]["accuracy"]) - 0.02,
+        )
+        with factory() as db:
+            db.add(
+                TrainingJob(
+                    id=comparison_job_id,
+                    owner_id=owner_id,
+                    dataset_version_id=version_id,
+                    status="succeeded",
+                    stage="completed",
+                    task_type=job.task_type,
+                    algorithm_id="random_forest_classifier",
+                    algorithm_parameters={"n_estimators": 100, "max_depth": 8},
+                    experiment_config=copy.deepcopy(job.experiment_config),
+                    matrix_format=job.matrix_format,
+                    memory_estimate_bytes=job.memory_estimate_bytes,
+                    memory_budget_bytes=job.memory_budget_bytes,
+                    train_rows=job.train_rows,
+                    generated_feature_count=job.generated_feature_count,
+                    attempt_count=1,
+                    started_at=job.started_at,
+                    completed_at=datetime.now(UTC),
+                    result=comparison_result,
+                )
+            )
+            db.commit()
+
         with factory() as db:
             logs = list(
                 db.scalars(
@@ -309,11 +346,53 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
                 "class_weight": None,
             },
         }
-        owner_jobs = client.get("/training-jobs", params={"limit": 1, "offset": 0})
+
+        compare_response = client.post(
+            "/training-jobs/compare",
+            headers={"X-CSRF-Token": client.get("/auth/csrf").json()["csrf_token"]},
+            json={"job_ids": [str(job_id), str(comparison_job_id)]},
+        )
+        assert compare_response.status_code == 200, compare_response.text
+        assert compare_response.headers["cache-control"] == "private, no-store"
+        comparison = compare_response.json()
+        assert comparison["primary_partition"] == "test"
+        assert comparison["context"]["dataset_version_id"] == str(version_id)
+        assert comparison["context"]["target_column"] == "target"
+        assert len(comparison["runs"]) == 2
+        assert [item["algorithm_id"] for item in comparison["runs"]] == [
+            "logistic_regression",
+            "random_forest_classifier",
+        ]
+        assert "accuracy" in comparison["runs"][0]["partitions"]["test"]["metrics"]
+        assert "curves" not in comparison["runs"][0]["partitions"]["test"]
+        assert "artifact_storage_key" not in comparison["runs"][0]
+
+        foreign_comparison = other_client.post(
+            "/training-jobs/compare",
+            headers={"X-CSRF-Token": other_client.get("/auth/csrf").json()["csrf_token"]},
+            json={"job_ids": [str(job_id), str(comparison_job_id)]},
+        )
+        assert foreign_comparison.status_code == 404
+
+        anonymous_client = httpx.Client(base_url=api_url, timeout=30)
+        try:
+            anonymous_csrf = anonymous_client.get("/auth/csrf").json()["csrf_token"]
+            anonymous_comparison = anonymous_client.post(
+                "/training-jobs/compare",
+                headers={"X-CSRF-Token": anonymous_csrf},
+                json={"job_ids": [str(job_id), str(comparison_job_id)]},
+            )
+            assert anonymous_comparison.status_code == 401
+        finally:
+            anonymous_client.close()
+
+        owner_jobs = client.get("/training-jobs", params={"limit": 2, "offset": 0})
         assert owner_jobs.status_code == 200, owner_jobs.text
-        assert owner_jobs.json()["total"] == 1
-        assert owner_jobs.json()["items"][0]["id"] == str(job_id)
-        assert owner_jobs.json()["items"][0]["artifact_available"] is True
+        assert owner_jobs.json()["total"] == 2
+        assert {item["id"] for item in owner_jobs.json()["items"]} == {
+            str(job_id),
+            str(comparison_job_id),
+        }
         other_jobs = other_client.get("/training-jobs")
         assert other_jobs.status_code == 200, other_jobs.text
         assert other_jobs.json()["items"] == []
@@ -457,7 +536,7 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert impact_response.status_code == 200, impact_response.text
         impact = impact_response.json()
         assert impact["blockers"] == []
-        assert impact["training_jobs"]["succeeded"] == 1
+        assert impact["training_jobs"]["succeeded"] == 2
         assert impact["training_jobs"]["failed"] == 1
         assert impact["training_jobs"]["cancelled"] == 2
         artifact_impact = next(
