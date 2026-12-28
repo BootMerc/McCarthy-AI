@@ -93,6 +93,23 @@ def test_training_monitoring_and_cancellation_api_are_present_in_openapi() -> No
     assert "post" in schema["paths"]["/training-jobs/{job_id}/cancel"]
 
 
+def test_experiment_comparison_api_is_present_and_bounded_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+
+    operation = schema["paths"]["/training-jobs/compare"]["post"]
+    assert operation["responses"]["200"]["description"]
+    request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
+    request_model_name = request_schema["$ref"].rsplit("/", 1)[-1]
+    job_ids = schema["components"]["schemas"][request_model_name]["properties"]["job_ids"]
+    assert job_ids["minItems"] == 2
+    assert job_ids["maxItems"] == 4
+
+    response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    response_model_name = response_schema["$ref"].rsplit("/", 1)[-1]
+    response_model = schema["components"]["schemas"][response_model_name]
+    assert response_model["properties"]["primary_partition"]["default"] == "test"
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)
