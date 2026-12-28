@@ -1,6 +1,14 @@
-import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, Clock3, FlaskConical, Plus, RefreshCw } from "lucide-react"
-import { Link } from "react-router"
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  ArrowRight,
+  Clock3,
+  FlaskConical,
+  GitCompare,
+  Plus,
+  RefreshCw,
+} from "lucide-react"
+import { Link, useNavigate } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,6 +20,8 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import {
+  compareTrainingJobs,
+  comparisonErrorMessage,
   listTrainingJobs,
   type TrainingJobList,
 } from "@/features/training/training-api"
@@ -40,6 +50,9 @@ function statusVariant(status: TrainingJobList["items"][number]["status"]) {
 }
 
 export function ExperimentsPage() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [selectedJobIds, setSelectedJobIds] = useState<string[]>([])
   const jobsQuery = useQuery({
     queryKey: ["training-jobs", "list"],
     queryFn: () => listTrainingJobs(25, 0),
@@ -51,6 +64,28 @@ export function ExperimentsPage() {
         : false,
   })
   const jobs = jobsQuery.data?.items ?? []
+  const compareMutation = useMutation({
+    mutationFn: compareTrainingJobs,
+    onSuccess: (comparison, jobIds) => {
+      queryClient.setQueryData(
+        ["training-jobs", "comparison", jobIds],
+        comparison
+      )
+      const query = new URLSearchParams({ runs: jobIds.join(",") })
+      navigate(`/experiments/compare?${query.toString()}`)
+    },
+  })
+
+  function toggleSelectedJob(jobId: string, checked: boolean) {
+    setSelectedJobIds((current) => {
+      if (checked) {
+        if (current.length >= 4 || current.includes(jobId)) return current
+        return [...current, jobId]
+      }
+      return current.filter((selectedId) => selectedId !== jobId)
+    })
+    compareMutation.reset()
+  }
 
   return (
     <div className="space-y-7">
@@ -91,6 +126,38 @@ export function ExperimentsPage() {
             />
             Refresh
           </Button>
+        </div>
+
+        <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-sm font-medium">Compare completed runs</p>
+            <p className="text-xs text-muted-foreground">
+              Select 2–4 successful runs. They must share the same dataset
+              version, target and evaluation split.
+            </p>
+            <p
+              className="text-xs text-muted-foreground tabular-nums"
+              aria-live="polite"
+            >
+              {selectedJobIds.length} of 4 selected
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={() => compareMutation.mutate(selectedJobIds)}
+            disabled={selectedJobIds.length < 2 || compareMutation.isPending}
+            className="shrink-0"
+          >
+            <GitCompare aria-hidden="true" />
+            {compareMutation.isPending
+              ? "Preparing comparison…"
+              : "Compare selected"}
+          </Button>
+          {compareMutation.isError && (
+            <p role="alert" className="basis-full text-sm text-destructive">
+              {comparisonErrorMessage(compareMutation.error)}
+            </p>
+          )}
         </div>
 
         {jobsQuery.isPending ? (
@@ -142,36 +209,62 @@ export function ExperimentsPage() {
         ) : (
           <div className="space-y-3">
             {jobs.map((job) => (
-              <Link
+              <div
                 key={job.id}
-                to={`/training-jobs/${job.id}`}
-                className="group flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/20 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-start gap-3">
-                  <div className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <FlaskConical className="size-4" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="truncate text-sm font-semibold">
-                      {algorithmLabel(job.algorithm_id)}
-                    </p>
-                    <p className="text-xs text-muted-foreground capitalize">
-                      {job.task_type} · {job.matrix_format} matrix ·{" "}
-                      {formatDate(job.created_at)}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {job.artifact_available && (
-                        <Badge variant="outline">Artifact saved</Badge>
-                      )}
-                      {job.artifact_size_bytes !== null && (
-                        <span className="text-xs text-muted-foreground">
-                          {(job.artifact_size_bytes / 1024).toFixed(1)} KB
+                  <label className="flex shrink-0 items-center gap-2 pt-2 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={selectedJobIds.includes(job.id)}
+                      disabled={
+                        job.status !== "succeeded" ||
+                        (!selectedJobIds.includes(job.id) &&
+                          selectedJobIds.length >= 4)
+                      }
+                      onChange={(event) =>
+                        toggleSelectedJob(job.id, event.currentTarget.checked)
+                      }
+                      aria-label={`Select ${algorithmLabel(job.algorithm_id)} run created ${formatDate(job.created_at)} for comparison`}
+                      className="size-4 rounded border-input accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+                    />
+                  </label>
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <FlaskConical className="size-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Link
+                        to={`/training-jobs/${job.id}`}
+                        className="group inline-flex max-w-full items-center gap-2 rounded-sm text-sm font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        <span className="truncate">
+                          {algorithmLabel(job.algorithm_id)}
                         </span>
-                      )}
+                        <ArrowRight
+                          className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                      <p className="text-xs text-muted-foreground capitalize">
+                        {job.task_type} · {job.matrix_format} matrix ·{" "}
+                        {formatDate(job.created_at)}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {job.artifact_available && (
+                          <Badge variant="outline">Artifact saved</Badge>
+                        )}
+                        {job.artifact_size_bytes !== null && (
+                          <span className="text-xs text-muted-foreground">
+                            {(job.artifact_size_bytes / 1024).toFixed(1)} KB
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-3 sm:shrink-0">
+                <div className="flex items-center gap-3 pl-7 sm:shrink-0 sm:pl-0">
                   <Badge
                     variant={statusVariant(job.status)}
                     className="capitalize"
@@ -182,12 +275,8 @@ export function ExperimentsPage() {
                     className="size-4 text-muted-foreground"
                     aria-hidden="true"
                   />
-                  <ArrowRight
-                    className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
                 </div>
-              </Link>
+              </div>
             ))}
             {jobsQuery.data && jobsQuery.data.total > jobs.length && (
               <p className="text-center text-xs text-muted-foreground">
