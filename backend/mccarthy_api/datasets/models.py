@@ -239,6 +239,7 @@ class TrainingJob(Base):
             name="fk_training_jobs_dataset_version_id",
             ondelete="CASCADE",
         ),
+        UniqueConstraint("id", "owner_id", name="uq_training_jobs_id_owner"),
         Index("ix_training_jobs_owner_queue", "owner_id", "status", "created_at"),
         Index(
             "ix_training_jobs_dispatch",
