@@ -136,11 +136,13 @@ and owner-scoped monitoring and cancellation API. P5-CP6 connected the authentic
 the backend estimator catalog and submission API, with live run monitoring, evaluation results and
 the complete real-service integration gate. GitHub Actions push run #68 passed Backend quality,
 Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — is next;
-its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 and P6-CP2 are committed and pushed.
-P6-CP3 (registry persistence, registration and metadata API) has passed its local quality gates,
-real PostgreSQL/Redis/worker integration (`26 passed`) and live Chromium verification (`1 passed`); its
-implementation and evidence are ready for commit/push. CP4 and later checkpoints remain gated by
-individual owner review.
+its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 through P6-CP3 are owner-approved,
+committed and pushed. The final CP3 follow-up passed hosted GitHub Actions run #111 across Backend
+quality, Frontend quality and Compose integration. P6-CP4 (bundle export and Models registry UI) is
+implemented and locally verified; the full repository gates, ordinary browser suite, real
+PostgreSQL/Redis/worker integration (`26 passed`) and live Chromium (`1 passed`) passed. CP4 is
+awaiting owner review and has not been committed or pushed. P6-CP5 and P6-CP6 remain gated by separate
+owner approval.
 
 ## Phase 6 — Experiments, model registry and deletion
 
@@ -149,12 +151,15 @@ model bundles and the confirmed-cascade deletion experience for experiments, mod
 Ensure database state and storage cleanup remain consistent and auditable.
 
 The [Phase 6 model-registry plan](phase-6-model-registry-plan.md) was reviewed and approved on
-2026-12-28. P6-CP1 (experiment comparison API) is owner-approved, individually committed and pushed;
-its PostgreSQL/Redis/worker integration suite passed (`25 passed`) and hosted CI run #96 passed all
-three jobs. P6-CP2 extends experiment history with bounded run selection and a task-specific
-comparison page. It also fixes the sidebar/content overlap found during CP1 browser verification.
-The CP2 frontend unit suite passed (`60 passed`) and the ordinary Playwright suite passed (`10
-passed, 1 skipped`). CP2 is local only and awaiting owner review; no later checkpoint is authorized.
+2026-12-28. P6-CP1, P6-CP2 and P6-CP3 are owner-approved, committed and pushed. P6-CP1 delivered the
+owner-scoped experiment comparison API; hosted CI run #96 passed all jobs. P6-CP2 delivered run
+selection and the task-specific comparison UI. P6-CP3 delivered persistent model registration and
+immutable version metadata; its final follow-up passed hosted CI run #111 across all three jobs.
+P6-CP4 adds verified ZIP bundle downloads and the Models registry list/detail/version workflows,
+including registration from Experiments history. Its local unit/static/production-build checks,
+ordinary Playwright, real PostgreSQL/Redis/worker integration (`26 passed`) and live Chromium
+(`1 passed`) have passed. CP4 is implemented locally and awaiting owner review; it is not committed
+or pushed, and CP5 has not started. Each remaining checkpoint still requires separate owner approval.
 
 **Acceptance:** tests cover ownership boundaries, comparison data, immutable version metadata,
 bundle contents and hashes, deletion impact, blockers, stale confirmation, cache invalidation and
