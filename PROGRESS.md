@@ -1623,4 +1623,62 @@ committed or pushed. P6-CP1 remains approved, committed and pushed.
   increased from five to ten seconds; it intermittently exceeded five seconds under parallel test
   worker load. The gate passed Python unit tests (`521 passed, 25 deselected`), Ruff, strict mypy
   (37 source files), frontend tests, OpenAPI consistency, production build and Compose validation.
-- Existing untracked `HANDOFF.md` was not modified or staged. CP2 changes remain local pending review.
+- Existing untracked `HANDOFF.md` was not modified or staged. CP2 was subsequently committed and
+  pushed before CP3 began.
+
+## Phase 6 — P6-CP3 model registry persistence, registration and metadata API (2026-12-29)
+
+**Status:** implemented and verified locally; ready for checkpoint commit/push. P6-CP1 and P6-CP2
+remain committed and pushed. CP4 has not been started.
+
+### Delivered
+
+- Added migration `0007_model_registry` after `0006_training_lifecycle`. It creates owner-scoped
+  `models` and immutable `model_versions`, case-insensitive model-name uniqueness per owner,
+  per-model version-number and source-run uniqueness, owner-aware composite foreign keys, listing and
+  history indexes, and a PostgreSQL trigger that rejects updates to version metadata.
+- Added typed registry persistence and service boundaries plus authenticated APIs to create a model
+  from a successful training run, append a version, list models, inspect model/version metadata and
+  update a model's name or description. Ownership is enforced in queries and relational constraints.
+  Private storage keys and filesystem paths are omitted from API responses; bundle download remains
+  CP4 scope.
+- Registration revalidates the source skops artifact and adjacent manifest, records a bounded
+  provenance/configuration/evaluation snapshot, and copies the artifact/manifest into a private
+  version-specific storage namespace. Publication uses private staging, integrity checks and atomic
+  rename. Database failures trigger safe cleanup or a deletion-journal entry; uncertain commit
+  outcomes preserve files until database state is known.
+- Added owner-row locking to shared storage-quota accounting and model-row locking to sequential
+  version allocation. Dataset upload, ingestion, training and model registration use the same owner
+  storage accounting, including both artifact and manifest bytes for registered versions.
+- Extended orphan reconciliation to scan the model namespace and protect every referenced
+  model-version artifact and manifest. Dataset-deletion cascades for registered versions remain in
+  CP5 scope, as specified by the plan.
+- Added registry model, storage, service, router and shared-accounting unit tests, and a real
+  PostgreSQL integration scenario covering successful registration, append/version concurrency,
+  duplicate source-run/name rejection, failed/foreign run rejection, owner isolation, version
+  immutability and quota accounting.
+- Hardened `scripts/stack-smoke.ps1` so integration tests execute inside the isolated Compose network
+  with the same Linux named storage volume and database credentials as the API. Added the standard
+  `httpx` package to the root development test group and updated `uv.lock`. Fixed live browser checks
+  for accessible numeric parameter fields, persisted dataset/version IDs and string form values.
+  Training completion now invalidates the cached Experiments run list so completed jobs appear when
+  the user returns to experiment history.
+
+### Verification evidence
+
+- Full backend suite: `539 passed, 26 deselected`. Ruff passed; strict mypy reported no issues in 46
+  source files. `git diff --check` passed.
+- Frontend: TypeScript passed; ESLint passed; Prettier check passed; Vitest passed (`60 passed` across
+  11 files); production build passed with the existing non-blocking Vite chunk-size advisory.
+- Isolated PostgreSQL/Redis/worker integration suite: `26 passed`. The Alembic migration to
+  `0007_model_registry` completed successfully; PostgreSQL exercised registry constraints,
+  registration, owner isolation, immutable version behavior, concurrency and storage quota.
+- Live Chromium against the same isolated API and workers: `1 passed`. The flow covers registration,
+  login, dataset ingestion, experiment preparation, successful training, artifact verification,
+  reopening persisted experiment setup, dataset deletion and account security.
+- Offline Alembic upgrade SQL generation completed through `0007_model_registry` and included the
+  model-version immutability trigger. The exact isolated Compose project's containers, volumes,
+  network, images and temporary override were removed and verified absent; the normal development
+  Compose project was not touched.
+- Hosted GitHub Actions have not yet been run for CP3. Existing untracked `HANDOFF.md` remains
+  untouched and unstaged.
