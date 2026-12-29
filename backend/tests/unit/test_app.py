@@ -110,6 +110,30 @@ def test_experiment_comparison_api_is_present_and_bounded_in_openapi() -> None:
     assert response_model["properties"]["primary_partition"]["default"] == "test"
 
 
+def test_model_registry_api_is_present_and_version_paths_are_not_exposed() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+    expected = {
+        ("post", "/models"),
+        ("get", "/models"),
+        ("get", "/models/{model_id}"),
+        ("patch", "/models/{model_id}"),
+        ("post", "/models/{model_id}/versions"),
+        ("get", "/models/{model_id}/versions"),
+        ("get", "/models/{model_id}/versions/{version_id}"),
+    }
+    actual = {
+        (method, path)
+        for path, operations in schema["paths"].items()
+        for method in operations
+        if method in {"get", "post", "patch"}
+    }
+
+    assert expected <= actual
+    version_schema = schema["components"]["schemas"]["ModelVersionResponse"]
+    assert "artifact_sha256" in version_schema["properties"]
+    assert "artifact_storage_key" not in version_schema["properties"]
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)
