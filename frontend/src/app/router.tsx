@@ -17,6 +17,7 @@ import { ExperimentWizardPage } from "@/features/experiments/experiment-wizard-p
 import { ExperimentComparisonPage } from "@/features/experiments/experiment-comparison-page"
 import { ExperimentsPage } from "@/features/experiments/experiments-page"
 import { TrainingJobPage } from "@/features/training/training-job-page"
+import { ModelDetailPage, ModelsPage } from "@/features/models/models-page"
 import { SectionPage } from "@/features/shared/section-page"
 
 function RouteErrorPage() {
@@ -76,15 +77,8 @@ const router = createBrowserRouter([
             path: "experiments",
             element: <ExperimentsPage />,
           },
-          {
-            path: "models",
-            element: (
-              <SectionPage
-                title="Models"
-                description="Review registered model versions and their evaluation results."
-              />
-            ),
-          },
+          { path: "models", element: <ModelsPage /> },
+          { path: "models/:modelId", element: <ModelDetailPage /> },
           {
             path: "deployments",
             element: (
