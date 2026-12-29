@@ -142,22 +142,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: latest-known
-          require-checksums: true
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-
-      - name: Install locked workspace dependencies
-        run: uv sync --locked --all-packages
-
       - name: Create local-only CI environment
         run: cp .env.example .env
 
@@ -167,10 +151,8 @@ jobs:
       - name: Start isolated Compose stack
         run: docker compose up --detach --build --wait --wait-timeout 240
 
-      - name: Run PostgreSQL, Redis, migration and worker integration tests
-        env:
-          API_PROXY_TARGET: http://127.0.0.1:8000
-        run: uv run pytest -q -o "addopts=-ra --strict-markers --strict-config --import-mode=importlib" -m integration backend/tests/integration
+      - name: Run integration tests with shared private storage
+        run: docker compose --profile tests run --build --rm integration-tests
 
       - name: Show service logs on failure
         if: failure()
