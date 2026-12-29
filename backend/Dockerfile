@@ -13,6 +13,14 @@ COPY . .
 
 RUN uv sync --locked --no-dev --no-editable --package mccarthy-backend
 
+FROM builder AS integration-test
+
+RUN uv sync --locked --no-editable --group dev
+
+ENV PATH="/opt/venv/bin:${PATH}" \
+    UV_CACHE_DIR=/tmp/uv-cache \
+    PYTHONDONTWRITEBYTECODE=1
+
 FROM python:3.12-slim-trixie AS runtime
 
 ENV PATH="/opt/venv/bin:${PATH}" \
