@@ -6,9 +6,11 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
@@ -19,6 +21,7 @@ from mccarthy_api.datasets.storage import (
     StorageSpaceLow,
     StorageUnavailable,
 )
+from mccarthy_api.registry.bundles import ModelBundleError, create_model_bundle
 from mccarthy_api.registry.models import Model, ModelVersion
 from mccarthy_api.registry.service import RegistryError, register_model_version, update_model
 from mccarthy_ml.artifacts import ModelArtifactError
@@ -406,6 +409,74 @@ def get_model_version(
         raise HTTPException(status_code=404)
     response.headers["Cache-Control"] = "private, no-store"
     return _version_response(version)
+
+
+@router.get(
+    "/{model_id}/versions/{version_id}/bundle",
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+def download_model_version_bundle(
+    model_id: UUID,
+    version_id: UUID,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> FileResponse:
+    """Download a verified, owner-scoped model bundle without exposing storage paths."""
+    row = db.execute(
+        select(Model, ModelVersion)
+        .join(ModelVersion, ModelVersion.model_id == Model.id)
+        .where(
+            Model.id == model_id,
+            Model.owner_id == user.id,
+            ModelVersion.id == version_id,
+            ModelVersion.owner_id == user.id,
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404)
+    model, version = row
+
+    try:
+        bundle = create_model_bundle(_settings(request), model.name, version)
+    except ModelBundleError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={
+                "code": exc.code,
+                "message": exc.message,
+                "remedies": ["Check the model version and its stored artifact, then try again."],
+            },
+        ) from exc
+    except StorageSpaceLow as exc:
+        raise HTTPException(
+            status_code=507,
+            detail={
+                "code": "storage_space_low",
+                "message": "The storage volume cannot retain the configured free-space reserve.",
+                "remedies": ["Free storage space or increase the configured storage volume."],
+            },
+        ) from exc
+    except StorageUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "storage_unavailable",
+                "message": "Private model storage is temporarily unavailable.",
+                "remedies": ["Retry after private storage is available."],
+            },
+        ) from exc
+
+    return FileResponse(
+        path=bundle.path,
+        media_type="application/zip",
+        filename=bundle.filename,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        background=BackgroundTask(bundle.path.unlink, missing_ok=True),
+    )
 
 
 @router.patch("/{model_id}", response_model=ModelSummaryResponse)
