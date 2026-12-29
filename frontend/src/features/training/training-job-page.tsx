@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, type ReactNode } from "react"
 import {
   ArrowLeft,
   CheckCircle2,
@@ -397,6 +397,15 @@ export function TrainingJobPage() {
     job?.status === "succeeded" ||
     job?.status === "failed" ||
     job?.status === "cancelled"
+
+  useEffect(() => {
+    if (isTerminal) {
+      void queryClient.invalidateQueries({
+        queryKey: ["training-jobs", "list"],
+      })
+    }
+  }, [isTerminal, queryClient])
+
   const result = asRecord(job?.result)
   const setupReviewState: ExperimentWizardLocationState | null = experimentDraft
     ? { experimentDraft }
