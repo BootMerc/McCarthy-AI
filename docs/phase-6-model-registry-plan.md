@@ -1,8 +1,8 @@
 # Phase 6 — Experiments, model registry and deletion
 
-**Status:** P6-CP1 is owner-approved, individually committed and pushed; hosted CI run #96 passed all
-three jobs. P6-CP2 has been implemented locally and its frontend/unit/browser checks pass; it is
-awaiting owner checkpoint review. Later checkpoints remain gated by individual owner approval.
+**Status:** P6-CP1 through P6-CP3 are owner-approved, committed and pushed. Hosted CI run #111 passed
+all three jobs for the final CP3 follow-up. P6-CP4 is implemented and locally verified; it is awaiting
+owner checkpoint review. P6-CP5 and P6-CP6 remain gated by individual owner approval.
 
 **Governing decisions:** [ADR-0004](adr/0004-artifact-format-skops.md) (safe model artifacts),
 [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) (preprocessing contract),
@@ -180,14 +180,14 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 
 ## 4. Checkpoint sequence
 
-| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Initial status                            |
-| ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Approved, committed, pushed; CI passed    |
-| P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Implemented locally; owner review pending |
-| P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Not started                               |
-| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Not started                               |
-| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Not started                               |
-| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                               |
+| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Initial status                                  |
+| ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Approved, committed, pushed; CI passed          |
+| P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Owner-approved, committed and pushed            |
+| P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Owner-approved, committed and pushed; CI passed |
+| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Implemented locally; owner review pending       |
+| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Not started                                     |
+| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                                     |
 
 ### P6-CP1 — Experiment comparison contract and API
 
@@ -420,6 +420,44 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
   a version and downloading the bundle.
 - Full frontend/backend static and unit checks, production build and ordinary Playwright suite pass.
 
+**Implemented and verified locally (2026-12-29)**
+
+- Added the owner-scoped model-version bundle endpoint. It checks ownership for both model and
+  version, verifies the saved artifact and manifest again at download time, and responds with a safe
+  ZIP attachment using private/no-store and `nosniff` headers. Temporary exports are written under a
+  private download directory and removed after the response is streamed.
+- The archive contains exactly `model.skops`, `manifest.json`, `requirements.txt` and `predict.py`.
+  Dependency pins come from the verified model manifest, with pandas pinned to the current locked
+  runtime because the existing artifact manifest does not record pandas. The example verifies the
+  artifact digest and fixed skops trust policy, validates the saved pipeline and estimator, and
+  predicts from original raw feature columns; it does not use pickle/joblib.
+- Replaced the Models placeholder with registry list/detail/version-history pages. Users can register
+  a successful run, append a later successful run as another immutable version, edit model name and
+  description, inspect evaluation/compatibility metadata, and download a version bundle. Successful
+  artifact-bearing runs also expose a direct **Register model** link from Experiments history.
+- Regenerated the OpenAPI client schema for the binary endpoint. No migration or dependency/lockfile
+  change was required. Existing untracked `HANDOFF.md` was left untouched.
+
+**Observed verification**
+
+- Bundle unit tests: `3 passed`. The positive case checks exact members, hashes and dependency pins,
+  creates a fresh virtual environment, installs the exported requirements and executes `predict.py`
+  successfully. Tampered artifact and inconsistent manifest cases are rejected.
+- Full Python suite: `542 passed, 26 deselected`. Ruff format/lint and strict mypy passed.
+- Frontend Vitest: `62 passed`; TypeScript, ESLint, Prettier and generated OpenAPI consistency passed.
+  Production build passed with the existing non-blocking Vite large-main-chunk advisory. Ordinary
+  Playwright passed `11` tests with the opt-in `@live` test intentionally skipped.
+- `scripts/verify.ps1 -SkipE2E` passed the full repository verification.
+- Real PostgreSQL/Redis/worker integration: `26 passed in 62.83s`, including bundle content/header/
+  digest checks, response cleanup and foreign-owner rejection. Live Chromium against the same
+  isolated services: `1 passed in 29.2s`.
+- The exact disposable Compose project `mccarthy-stack-smoke-20261229-071733-281aaf09`, its
+  containers, volumes, network, images and temporary override were removed. The normal development
+  stack was not touched.
+- Hosted CI has not run for CP4 because the checkpoint has not been approved, committed or pushed.
+  Vite continues to report its non-blocking main JavaScript chunk-size advisory (638.38 kB); the
+  evaluation-chart bundle remains separately lazy-loaded.
+
 ### P6-CP5 — Confirmed deletion and storage lifecycle
 
 **Scope**
@@ -522,7 +560,10 @@ must receive an explicit decision and an updated ADR before implementation.
 4. Confirm that deleting an experiment run cascades its registered model versions, while the model
    entry remains visible with zero versions; model and dataset deletions follow the cascades above.
 
-The plan is approved. P6-CP1 and P6-CP2 are complete; P6-CP3 has now passed its local, real-service and
-live-browser verification gates and is ready for its commit/push review. CP4 and later checkpoints
-remain individually gated by owner review. Work stops after each checkpoint until the owner approves
-the next one. Any change to the accepted plan decisions requires review before implementation.
+The plan is approved. P6-CP1 through P6-CP3 are owner-approved, committed and pushed; hosted CI run
+#111 passed all three jobs for the final CP3 follow-up. P6-CP4 has passed local repository
+verification, mocked browser coverage, real PostgreSQL/Redis/worker integration and live Chromium
+verification. CP4 is awaiting owner review; hosted CI has not run for this uncommitted checkpoint.
+P6-CP5 and P6-CP6 remain individually gated by owner review. Work stops after each checkpoint until
+the owner approves the next one. Any change to the accepted plan decisions requires review before
+implementation.
