@@ -31,6 +31,8 @@ def test_reconciler_removes_old_orphans_and_stale_staging_only(tmp_path: Path, m
     old_referenced_key = "parquet/owner/dataset/active.parquet"
     referenced_artifact_key = "artifacts/owner/job/model.skops"
     orphan_artifact_key = "artifacts/owner/job/old-model.skops"
+    referenced_model_key = "models/owner/model/version/model.skops"
+    orphan_model_key = "models/owner/model/old-version/model.skops"
     recent_orphan_key = "raw/owner/dataset/recent.csv"
     stale_staging_path = settings.storage_root / ".staging" / "abandoned.part"
     recent_staging_path = settings.storage_root / ".staging" / "active.part"
@@ -42,6 +44,10 @@ def test_reconciler_removes_old_orphans_and_stale_staging_only(tmp_path: Path, m
         referenced_artifact_key + ".manifest.json",
         orphan_artifact_key,
         orphan_artifact_key + ".manifest.json",
+        referenced_model_key,
+        referenced_model_key + ".manifest.json",
+        orphan_model_key,
+        orphan_model_key + ".manifest.json",
     ):
         path = resolve_storage_path(settings, key)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,6 +66,10 @@ def test_reconciler_removes_old_orphans_and_stale_staging_only(tmp_path: Path, m
         referenced_artifact_key + ".manifest.json",
         orphan_artifact_key,
         orphan_artifact_key + ".manifest.json",
+        referenced_model_key,
+        referenced_model_key + ".manifest.json",
+        orphan_model_key,
+        orphan_model_key + ".manifest.json",
     ):
         path = resolve_storage_path(settings, key)
         path.touch()
@@ -80,6 +90,8 @@ def test_reconciler_removes_old_orphans_and_stale_staging_only(tmp_path: Path, m
             old_referenced_key,
             referenced_artifact_key,
             referenced_artifact_key + ".manifest.json",
+            referenced_model_key,
+            referenced_model_key + ".manifest.json",
         },
     )
     result = reconcile_unreferenced_files(
@@ -89,7 +101,7 @@ def test_reconciler_removes_old_orphans_and_stale_staging_only(tmp_path: Path, m
         remover=remove_storage_key,
     )
 
-    assert result == {"scanned": 7, "deleted": 4, "failed": 0}
+    assert result == {"scanned": 11, "deleted": 6, "failed": 0}
     assert not resolve_storage_path(settings, old_orphan_key).exists()
     assert resolve_storage_path(settings, old_referenced_key).exists()
     assert resolve_storage_path(settings, recent_orphan_key).exists()
@@ -99,6 +111,10 @@ def test_reconciler_removes_old_orphans_and_stale_staging_only(tmp_path: Path, m
     assert resolve_storage_path(settings, referenced_artifact_key + ".manifest.json").exists()
     assert not resolve_storage_path(settings, orphan_artifact_key).exists()
     assert not resolve_storage_path(settings, orphan_artifact_key + ".manifest.json").exists()
+    assert resolve_storage_path(settings, referenced_model_key).exists()
+    assert resolve_storage_path(settings, referenced_model_key + ".manifest.json").exists()
+    assert not resolve_storage_path(settings, orphan_model_key).exists()
+    assert not resolve_storage_path(settings, orphan_model_key + ".manifest.json").exists()
 
 
 def test_reconciler_caps_the_number_of_files_per_pass(tmp_path: Path, monkeypatch) -> None:
