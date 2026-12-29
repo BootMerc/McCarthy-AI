@@ -136,9 +136,11 @@ and owner-scoped monitoring and cancellation API. P5-CP6 connected the authentic
 the backend estimator catalog and submission API, with live run monitoring, evaluation results and
 the complete real-service integration gate. GitHub Actions push run #68 passed Backend quality,
 Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — is next;
-its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 is committed and pushed, and hosted
-CI run #96 passed all three jobs. P6-CP2 is implemented locally and awaiting owner review; later
-checkpoints remain gated by individual owner review.
+its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 and P6-CP2 are committed and pushed.
+P6-CP3 (registry persistence, registration and metadata API) has passed its local quality gates,
+real PostgreSQL/Redis/worker integration (`26 passed`) and live Chromium verification (`1 passed`); its
+implementation and evidence are ready for commit/push. CP4 and later checkpoints remain gated by
+individual owner review.
 
 ## Phase 6 — Experiments, model registry and deletion
 
