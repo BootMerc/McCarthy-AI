@@ -8,13 +8,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from celery.app.task import Task  # type: ignore[import-untyped]
-from sqlalchemy import Engine, func, or_, select, update
+from sqlalchemy import Engine, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from mccarthy_api.accounts.models import User
 from mccarthy_api.celery_app import celery_app, celery_task
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import Settings, get_settings
+from mccarthy_api.core.storage_accounting import owner_storage_usage_bytes
 from mccarthy_api.datasets.ingestion import (
     DatasetValidationError,
     LostIngestionLease,
@@ -172,16 +173,8 @@ def _complete_success(
         return False
     now = datetime.now(UTC)
     quota_bytes = settings.user_storage_quota_mb * 1024 * 1024
-    used_bytes = db.scalar(
-        select(
-            # Both the original upload and the derived Parquet snapshot consume storage quota.
-            func.coalesce(func.sum(DatasetVersion.raw_size_bytes), 0)
-            + func.coalesce(func.sum(DatasetVersion.parquet_size_bytes), 0)
-        )
-        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .where(Dataset.owner_id == claimed.owner_id)
-    )
-    if int(used_bytes or 0) + snapshot.size_bytes > quota_bytes:
+    used_bytes = owner_storage_usage_bytes(db, claimed.owner_id)
+    if used_bytes + snapshot.size_bytes > quota_bytes:
         version.status = "failed"
         version.error_code = "storage_quota_exceeded"
         version.completed_at = now
