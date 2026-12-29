@@ -145,6 +145,45 @@ services:
       retries: 3
       start_period: 20s
 
+  integration-tests:
+    image: mccarthy-backend-test:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: integration-test
+    profiles:
+      - tests
+    user: "10001:10001"
+    mem_limit: 768m
+    env_file:
+      - .env
+    environment:
+      APP_ENV: development
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-mccarthy}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-mccarthy}"
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_ROOT: /app/storage
+      API_PROXY_TARGET: http://api:8000
+    volumes:
+      - storage_data:/app/storage
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: "no"
+    command:
+      - pytest
+      - -q
+      - -p
+      - no:cacheprovider
+      - -o
+      - addopts=-ra --strict-markers --strict-config --import-mode=importlib
+      - -m
+      - integration
+      - backend/tests/integration
+
 volumes:
   postgres_data:
   redis_data:
