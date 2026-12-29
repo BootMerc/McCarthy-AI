@@ -30,6 +30,7 @@ from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
 from mccarthy_api.core.settings import Settings, parse_memory_mb
+from mccarthy_api.core.storage_accounting import owner_storage_usage_bytes
 from mccarthy_api.datasets.deletion_tokens import (
     impact_fingerprint,
     issue_impact_token,
@@ -511,15 +512,8 @@ def _lock_owner(db: Session, user_id: UUID) -> None:
 
 
 def _storage_used_bytes(db: Session, user_id: UUID) -> int:
-    used = db.scalar(
-        select(
-            func.coalesce(func.sum(DatasetVersion.raw_size_bytes), 0)
-            + func.coalesce(func.sum(DatasetVersion.parquet_size_bytes), 0)
-        )
-        .join(Dataset, DatasetVersion.dataset_id == Dataset.id)
-        .where(Dataset.owner_id == user_id)
-    )
-    return int(used or 0)
+    """Preserve the dataset router helper while delegating to shared quota accounting."""
+    return owner_storage_usage_bytes(db, user_id)
 
 
 def _lock_ingest_queue(db: Session, settings: Settings) -> None:
