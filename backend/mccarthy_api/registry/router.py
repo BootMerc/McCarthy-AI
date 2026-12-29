@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated, cast
 from uuid import UUID
 
@@ -10,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
+from starlette.types import Receive, Scope, Send
 
 from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
@@ -27,6 +28,16 @@ from mccarthy_api.registry.service import RegistryError, register_model_version,
 from mccarthy_ml.artifacts import ModelArtifactError
 
 router = APIRouter(prefix="/models", tags=["models"])
+
+
+class _TemporaryBundleFileResponse(FileResponse):
+    """Remove a generated archive when streaming finishes or is interrupted."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            Path(self.path).unlink(missing_ok=True)
 
 
 class ModelCreateRequest(BaseModel):
@@ -470,12 +481,11 @@ def download_model_version_bundle(
             },
         ) from exc
 
-    return FileResponse(
+    return _TemporaryBundleFileResponse(
         path=bundle.path,
         media_type="application/zip",
         filename=bundle.filename,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-        background=BackgroundTask(bundle.path.unlink, missing_ok=True),
     )
 
 
