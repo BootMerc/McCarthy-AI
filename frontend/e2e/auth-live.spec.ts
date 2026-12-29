@@ -100,9 +100,11 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   await page.locator("#experiment-dataset").selectOption({
     label: "Live cohort data · 1 version",
   })
+  const datasetId = await page.locator("#experiment-dataset").inputValue()
   await page.locator("#experiment-version").selectOption({
     label: "Version 1 · cohort-live.csv · 60 rows",
   })
+  const versionId = await page.locator("#experiment-version").inputValue()
   await page.getByRole("button", { name: "Continue" }).click()
 
   await page.getByRole("radio", { name: /Classification/ }).check()
@@ -155,7 +157,9 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   // the real worker through evaluation and private artifact publication.
   await page.getByRole("button", { name: "Choose algorithm" }).click()
   await page.getByLabel("Estimator").selectOption("decision_tree_classifier")
-  await expect(page.getByLabel("max_depth")).toHaveValue("")
+  await expect(page.getByRole("spinbutton", { name: "max_depth" })).toHaveValue(
+    ""
+  )
   await page.getByRole("button", { name: "Start training" }).click()
   await expect(page).toHaveURL(/\/training-jobs\/[0-9a-f-]{36}$/)
   await expect(
@@ -181,7 +185,9 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   await expect(page.getByLabel("Estimator")).toHaveValue(
     "decision_tree_classifier"
   )
-  await expect(page.getByLabel("max_depth")).toHaveValue("")
+  await expect(page.getByRole("spinbutton", { name: "max_depth" })).toHaveValue(
+    ""
+  )
   const setupSteps = page.getByRole("navigation", {
     name: "Experiment setup steps",
   })
@@ -210,8 +216,8 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   await expect(page.getByLabel("Use amount as a feature")).toBeChecked()
   await expect(page.getByLabel("Use region as a feature")).toBeChecked()
   await persistedSteps.getByRole("button", { name: /Splits & checks/ }).click()
-  await expect(page.getByLabel("Training percentage")).toHaveValue(70)
-  await expect(page.getByLabel("Random seed")).toHaveValue(42)
+  await expect(page.getByLabel("Training percentage")).toHaveValue("70")
+  await expect(page.getByLabel("Random seed")).toHaveValue("42")
 
   await page.getByRole("link", { name: "Datasets" }).click()
   await expect(
