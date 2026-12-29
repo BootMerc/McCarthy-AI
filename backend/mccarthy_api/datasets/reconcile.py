@@ -16,6 +16,7 @@ from mccarthy_api.core.database import create_database_engine, create_session_fa
 from mccarthy_api.core.settings import Settings, get_settings
 from mccarthy_api.datasets.models import DatasetVersion, TrainingJob
 from mccarthy_api.datasets.storage import StorageUnavailable, remove_storage_key, storage_root
+from mccarthy_api.registry.models import ModelVersion
 
 logger = logging.getLogger("mccarthy_api.storage_reconcile")
 DEFAULT_GRACE_PERIOD = timedelta(hours=24)
@@ -45,11 +46,19 @@ def _referenced_keys(factory: sessionmaker[Session], keys: list[str]) -> set[str
             )
         )
         artifact_keys = {key for key in artifacts if key is not None}
+        model_artifacts = db.scalars(
+            select(ModelVersion.artifact_storage_key).where(
+                ModelVersion.artifact_storage_key.in_(artifact_candidates)
+            )
+        )
+        model_artifact_keys = {key for key in model_artifacts if key is not None}
         return (
             set(raw)
             .union(key for key in parquet if key is not None)
             .union(artifact_keys)
             .union(f"{key}.manifest.json" for key in artifact_keys)
+            .union(model_artifact_keys)
+            .union(f"{key}.manifest.json" for key in model_artifact_keys)
         )
 
 
@@ -87,7 +96,7 @@ def reconcile_unreferenced_files(
     max_files: int = MAX_FILES_PER_RUN,
     remover: Callable[[Settings, str], None] = remove_storage_key,
 ) -> dict[str, int]:
-    """Delete old files absent from dataset-version and model-artifact references."""
+    """Delete old files absent from dataset, training-artifact and registry references."""
     if grace_period.total_seconds() < 0 or max_files < 1:
         raise ValueError("grace_period must be non-negative and max_files must be positive")
 
@@ -110,7 +119,7 @@ def reconcile_unreferenced_files(
         failed += errors
         candidates.clear()
 
-    for namespace in (".staging", "raw", "parquet", "artifacts"):
+    for namespace in (".staging", "raw", "parquet", "artifacts", "models"):
         namespace_root = root / namespace
         if namespace_root.is_symlink() or not namespace_root.is_dir():
             continue
