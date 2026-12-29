@@ -6,9 +6,11 @@ import contextlib
 import io
 import json
 import os
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
@@ -87,6 +89,23 @@ def _wait_for_ingestion(factory, version_id: UUID, timeout_seconds: int = 90) ->
     raise AssertionError(
         "Dataset ingestion did not finish before registry integration test timeout."
     )
+
+
+def _wait_for_bundle_cleanup(storage_root: Path, timeout_seconds: float = 5.0) -> None:
+    """Wait for API-side post-send cleanup after the client receives the final bytes."""
+    downloads_dir = storage_root / ".downloads"
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        remaining_archives = list(downloads_dir.glob("model-bundle-*.zip"))
+        if not remaining_archives:
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                "Model bundle archives remained after the API response cleanup deadline: "
+                f"{remaining_archives}"
+            )
+        # Uvicorn can make the final bytes readable before its ASGI task resumes to unlink.
+        time.sleep(0.01)
 
 
 def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> None:
@@ -300,7 +319,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             exported_manifest = json.loads(archive.read("manifest.json"))
             assert exported_manifest["sha256"] == created["version"]["artifact_sha256"]
             assert b"TRUSTED_TYPES = frozenset" in archive.read("predict.py")
-        assert not list(settings.storage_root.joinpath(".downloads").glob("*.zip"))
+        _wait_for_bundle_cleanup(settings.storage_root)
 
         with factory() as db:
             first_version = db.get(ModelVersion, first_version_id)
