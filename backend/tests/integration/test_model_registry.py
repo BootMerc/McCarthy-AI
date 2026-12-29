@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import io
+import json
 import os
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -281,6 +284,24 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert "artifact_storage_key" not in created["version"]
         assert "storage_root" not in str(created)
 
+        bundle_response = owner_client.get(f"/models/{model_id}/versions/{first_version_id}/bundle")
+        assert bundle_response.status_code == 200, bundle_response.text
+        assert bundle_response.headers["content-type"] == "application/zip"
+        assert bundle_response.headers["cache-control"] == "private, no-store"
+        assert bundle_response.headers["x-content-type-options"] == "nosniff"
+        assert "customer-conversion-model-v1.zip" in bundle_response.headers["content-disposition"]
+        with zipfile.ZipFile(io.BytesIO(bundle_response.content)) as archive:
+            assert archive.namelist() == [
+                "model.skops",
+                "manifest.json",
+                "requirements.txt",
+                "predict.py",
+            ]
+            exported_manifest = json.loads(archive.read("manifest.json"))
+            assert exported_manifest["sha256"] == created["version"]["artifact_sha256"]
+            assert b"TRUSTED_TYPES = frozenset" in archive.read("predict.py")
+        assert not list(settings.storage_root.joinpath(".downloads").glob("*.zip"))
+
         with factory() as db:
             first_version = db.get(ModelVersion, first_version_id)
             assert first_version is not None
@@ -384,6 +405,10 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             json={"name": "Foreign Source", "source_training_job_id": str(run_ids[0])},
         )
         assert foreign_source.status_code == 404
+        assert (
+            other_client.get(f"/models/{model_id}/versions/{first_version_id}/bundle").status_code
+            == 404
+        )
 
         limits_after = owner_client.get("/system/limits")
         assert limits_after.status_code == 200, limits_after.text
