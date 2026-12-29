@@ -83,7 +83,9 @@ export function AppShell() {
       ? "Dataset details"
       : location.pathname.startsWith("/experiments/")
         ? "New experiment"
-        : "Workspace")
+        : location.pathname.startsWith("/models/")
+          ? "Model details"
+          : "Workspace")
 
   async function handleSignOut() {
     setSignOutError(null)
