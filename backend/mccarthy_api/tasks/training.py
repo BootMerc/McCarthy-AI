@@ -20,6 +20,7 @@ from mccarthy_api.accounts.models import User
 from mccarthy_api.celery_app import celery_app, celery_task
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import Settings, get_settings
+from mccarthy_api.core.storage_accounting import owner_storage_usage_bytes
 from mccarthy_api.datasets.models import Dataset, DatasetVersion, TrainingJob, TrainingJobLog
 from mccarthy_api.datasets.storage import (
     MEBIBYTE,
@@ -489,22 +490,9 @@ def _complete_success(
         db.commit()
         return "cancelled"
 
-    used_dataset_bytes = db.scalar(
-        select(
-            func.coalesce(func.sum(DatasetVersion.raw_size_bytes), 0)
-            + func.coalesce(func.sum(DatasetVersion.parquet_size_bytes), 0)
-        )
-        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .where(Dataset.owner_id == claimed.owner_id)
-    )
-    used_artifact_bytes = db.scalar(
-        select(func.coalesce(func.sum(TrainingJob.artifact_size_bytes), 0)).where(
-            TrainingJob.owner_id == claimed.owner_id,
-            TrainingJob.artifact_storage_key.is_not(None),
-        )
-    )
+    used_bytes = owner_storage_usage_bytes(db, claimed.owner_id)
     quota_bytes = settings.user_storage_quota_mb * MEBIBYTE
-    if int(used_dataset_bytes or 0) + int(used_artifact_bytes or 0) + artifact_size > quota_bytes:
+    if used_bytes + artifact_size > quota_bytes:
         job.status = "failed"
         job.stage = "failed"
         job.completed_at = now
