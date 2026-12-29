@@ -515,6 +515,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx" },
     { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
@@ -529,6 +530,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx", specifier = ">=0.27" },
     { name = "httpx2", specifier = ">=0.1" },
     { name = "mypy", specifier = ">=1.19" },
     { name = "pytest", specifier = ">=9.0" },
