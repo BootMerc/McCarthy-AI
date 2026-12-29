@@ -476,6 +476,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Models
+         * @description List a bounded page of logical models owned by the authenticated user.
+         */
+        get: operations["list_models_models_get"];
+        put?: never;
+        /**
+         * Create Model
+         * @description Create a model and its first independently stored version from a successful run.
+         */
+        post: operations["create_model_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Model Versions
+         * @description List a model's immutable version history, newest version first.
+         */
+        get: operations["list_model_versions_models__model_id__versions_get"];
+        put?: never;
+        /**
+         * Create Model Version
+         * @description Append the next immutable version to a model owned by the authenticated user.
+         */
+        post: operations["create_model_version_models__model_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Model
+         * @description Return a model summary only when its owner matches the authenticated user.
+         */
+        get: operations["get_model_models__model_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Model
+         * @description Update the model name or description; registered version snapshots stay immutable.
+         */
+        patch: operations["patch_model_models__model_id__patch"];
+        trace?: never;
+    };
+    "/models/{model_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Model Version
+         * @description Inspect one immutable version without revealing another owner's registry data.
+         */
+        get: operations["get_model_version_models__model_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1037,6 +1129,159 @@ export interface components {
         MessageResponse: {
             /** Message */
             message: string;
+        };
+        /**
+         * ModelCreateRequest
+         * @description Create a logical model and register its first successful training run.
+         */
+        ModelCreateRequest: {
+            /** Name */
+            name: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Source Training Job Id
+             * Format: uuid
+             */
+            source_training_job_id: string;
+        };
+        /** ModelListResponse */
+        ModelListResponse: {
+            /** Items */
+            items: components["schemas"]["ModelSummaryResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** ModelRegistrationResponse */
+        ModelRegistrationResponse: {
+            model: components["schemas"]["ModelSummaryResponse"];
+            version: components["schemas"]["ModelVersionResponse"];
+        };
+        /**
+         * ModelSummaryResponse
+         * @description Owner-visible logical model metadata and version-count summary.
+         */
+        ModelSummaryResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Version Count */
+            version_count: number;
+            /** Latest Version Number */
+            latest_version_number: number | null;
+        };
+        /**
+         * ModelUpdateRequest
+         * @description Change model-level display metadata without modifying registered versions.
+         */
+        ModelUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+        };
+        /**
+         * ModelVersionCreateRequest
+         * @description Register another successful training run as the next model version.
+         */
+        ModelVersionCreateRequest: {
+            /**
+             * Source Training Job Id
+             * Format: uuid
+             */
+            source_training_job_id: string;
+        };
+        /** ModelVersionListResponse */
+        ModelVersionListResponse: {
+            /** Items */
+            items: components["schemas"]["ModelVersionResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * ModelVersionResponse
+         * @description Immutable version metadata; private storage keys and filesystem paths are omitted.
+         */
+        ModelVersionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Version Number */
+            version_number: number;
+            /**
+             * Source Training Job Id
+             * Format: uuid
+             */
+            source_training_job_id: string;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /**
+             * Dataset Version Id
+             * Format: uuid
+             */
+            dataset_version_id: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /** Dataset Version Number */
+            dataset_version_number: number;
+            /** Task Type */
+            task_type: string;
+            /** Algorithm Id */
+            algorithm_id: string;
+            /** Matrix Format */
+            matrix_format: string;
+            /** Algorithm Parameters */
+            algorithm_parameters: {
+                [key: string]: unknown;
+            };
+            /** Experiment Config */
+            experiment_config: {
+                [key: string]: unknown;
+            };
+            /** Evaluation Snapshot */
+            evaluation_snapshot: {
+                [key: string]: unknown;
+            };
+            /** Artifact Size Bytes */
+            artifact_size_bytes: number;
+            /** Artifact Sha256 */
+            artifact_sha256: string;
+            /** Manifest Size Bytes */
+            manifest_size_bytes: number;
+            /** Manifest Metadata */
+            manifest_metadata: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at: string;
         };
         /** PasswordChangeRequest */
         PasswordChangeRequest: {
@@ -2275,6 +2520,238 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrainingJobDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_models_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_model_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRegistrationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_model_versions_models__model_id__versions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_model_version_models__model_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelVersionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRegistrationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_models__model_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSummaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_model_models__model_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSummaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_version_models__model_id__versions__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionResponse"];
                 };
             };
             /** @description Validation Error */
