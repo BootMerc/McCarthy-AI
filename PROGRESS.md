@@ -1,8 +1,11 @@
 # PROGRESS
 
-- Current phase: Phase 6, experiments, model registry and deletion (planning only; no implementation
-  checkpoint has started or been approved).
-- Current checkpoint: Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
+- Current phase: Phase 6, experiments, model registry and deletion.
+- Current checkpoint: P6-CP4 (bundle export and model registry UI) is implemented and verified locally;
+  awaiting owner review. P6-CP1 through P6-CP3 are owner-approved, committed and pushed. Latest
+  hosted CI run #111 passed all three jobs for the CP3 follow-up changes. P6-CP5 and P6-CP6 have not
+  started and remain gated by separate owner approval.
+- Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
   P5-CP6 are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six
   checkpoints are committed and pushed. See `docs/phase-4-experiment-plan.md` and
   `docs/phase-5-training-plan.md` for their accepted exit evidence.
@@ -1680,5 +1683,67 @@ remain committed and pushed. CP4 has not been started.
   model-version immutability trigger. The exact isolated Compose project's containers, volumes,
   network, images and temporary override were removed and verified absent; the normal development
   Compose project was not touched.
-- Hosted GitHub Actions have not yet been run for CP3. Existing untracked `HANDOFF.md` remains
+- CP3 was owner-approved, committed and pushed. The final CP3 follow-up commit is `01319a8`
+  (`ci(stack): run integration tests with shared storage`); hosted GitHub Actions run #111 passed
+  Backend quality, Frontend quality and Compose integration. Existing untracked `HANDOFF.md` remains
   untouched and unstaged.
+
+## Phase 6 — P6-CP4 bundle export and model registry UI (2026-12-29)
+
+**Status:** implemented and verified locally; awaiting owner review. No CP4 files have been committed
+or pushed. P6-CP1 through P6-CP3 remain owner-approved, committed and pushed. Hosted CI run #111
+passed for the final CP3 follow-up at `01319a8`; CP4 hosted CI has not run because this checkpoint is
+still under review.
+
+### Delivered
+
+- Added owner-scoped `GET /models/{model_id}/versions/{version_id}/bundle`. Model and version are
+  resolved together under the authenticated owner predicate; unknown and foreign resources return
+  the same `404` response. The response is an attachment with `application/zip`, a safe generated
+  filename, `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
+- Added a verified ZIP builder. Before packaging it checks the saved artifact size, manifest size and
+  saved metadata, then uses the existing fixed skops loader to verify artifact integrity, trust and
+  compatibility. The ZIP contains exactly `model.skops`, `manifest.json`, `requirements.txt` and
+  `predict.py`. Requirements are exact pins from the verified manifest plus the pandas version in
+  the locked API/runtime environment. The example script uses only the fixed skops trust allowlist,
+  verifies the hash and pipeline contract, and accepts raw input columns. It does not use pickle or
+  joblib.
+- Exports are written to a private `.downloads` directory with restrictive permissions, checked
+  against the configured size/free-space boundary and removed by the response background task after
+  streaming. Failed package generation removes its temporary archive.
+- Replaced the Models placeholder with a registry list, model detail page and immutable version
+  history. Users can register a successful artifact-bearing training run, append another successful
+  run as a new version, edit only the logical model name/description, inspect saved evaluation and
+  compatibility metadata, and download a version bundle. Existing versions remain immutable.
+- Added a direct **Register model** action on successful runs in Experiments history, linking into the
+  Models registration flow with that run preselected. Loading, empty, request failure, ineligible-run
+  and registration/download states are handled in the UI.
+- Regenerated the typed OpenAPI client schema for the bundle endpoint. No database migration or
+  dependency/lockfile change was needed for CP4. The existing untracked `HANDOFF.md` was not changed.
+
+### Verification evidence
+
+- Focused bundle unit tests: `3 passed`. They inspect the exact archive members, verify the manifest
+  hash and dependency pins, install the exported requirements into a fresh virtual environment and
+  execute the included `predict.py`, and reject tampered artifacts and inconsistent manifest metadata.
+- Focused registry router/service/bundle tests: `13 passed`. Full Python unit suite:
+  `542 passed, 26 deselected`.
+- Full repository verification `scripts/verify.ps1 -SkipE2E` passed: Ruff format/lint, strict mypy
+  (44 source files), Python tests, frontend Prettier/ESLint/TypeScript, generated OpenAPI consistency,
+  Vitest (`62 passed` across 12 files), production build, Compose configuration and `git diff --check`.
+- Ordinary Playwright suite: `11 passed, 1 skipped` (the intentionally opt-in `@live` test). The
+  new mocked browser workflow covers model registration, version append and bundle download.
+- Isolated PostgreSQL/Redis/worker integration suite: `26 passed in 62.83s`. It exercises registry
+  creation and version behavior against real PostgreSQL, verifies the ZIP endpoint's content type,
+  private/no-store and nosniff headers, exact ZIP members and artifact digest, checks that temporary
+  ZIP files are removed after response streaming, and verifies foreign-owner access returns `404`.
+- Live Chromium against the same isolated API and workers: `1 passed in 29.2s`. The existing live
+  dataset/training/artifact lifecycle flow remained green.
+- The exact disposable Compose project `mccarthy-stack-smoke-20261229-071733-281aaf09` and its
+  containers, volumes, network, images and temporary override were removed. The normal development
+  stack and its volumes were not touched.
+- Production build retains the non-blocking Vite bundle-size advisory (main JavaScript 638.38 kB;
+  lazy evaluation-chart chunk 433.79 kB). No CP4 hosted CI result is claimed; it requires the
+  checkpoint to be approved, committed and pushed first.
+
+**Owner review:** pending. CP5 must not start until the owner reviews and approves CP4.
