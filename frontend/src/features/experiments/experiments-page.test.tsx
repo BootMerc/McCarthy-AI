@@ -77,6 +77,9 @@ describe("experiments landing page", () => {
     expect(
       await screen.findByRole("link", { name: /Logistic Regression/ })
     ).toHaveAttribute("href", "/training-jobs/" + jobId)
+    expect(
+      screen.getByRole("link", { name: /Register model/ })
+    ).toHaveAttribute("href", `/models?registerRun=${jobId}`)
     expect(screen.getByText("Artifact saved")).toBeInTheDocument()
     expect(screen.getByText("succeeded")).toBeInTheDocument()
   })
