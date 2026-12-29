@@ -18,7 +18,7 @@ pytestmark = pytest.mark.integration
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_CONFIG = REPOSITORY_ROOT / "backend" / "migrations" / "alembic.ini"
-TRAINING_LIFECYCLE_REVISION = "0006_training_lifecycle"
+MODEL_REGISTRY_REVISION = "0007_model_registry"
 
 
 def test_postgres_connectivity_and_dataset_migration() -> None:
@@ -35,7 +35,7 @@ def test_postgres_connectivity_and_dataset_migration() -> None:
 
         with engine.connect() as connection:
             current_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert current_revision == TRAINING_LIFECYCLE_REVISION
+        assert current_revision == MODEL_REGISTRY_REVISION
 
         with engine.connect() as connection:
             tables = set(connection.dialect.get_table_names(connection))
@@ -48,6 +48,8 @@ def test_postgres_connectivity_and_dataset_migration() -> None:
             "training_jobs",
             "training_job_logs",
             "storage_deletions",
+            "models",
+            "model_versions",
             "alembic_version",
         } <= tables
     finally:
@@ -58,7 +60,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
     """Exercise the migration lifecycle without changing the database's public schema."""
     settings = get_settings()
     engine = create_database_engine(settings)
-    schema_name = f"p3cp1_{uuid4().hex}"
+    schema_name = f"p6cp3_{uuid4().hex}"
     try:
         with engine.begin() as connection:
             connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
@@ -79,6 +81,8 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                     "training_jobs",
                     "training_job_logs",
                     "storage_deletions",
+                    "models",
+                    "model_versions",
                     "alembic_version",
                 } <= tables
 
@@ -92,6 +96,8 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                 assert "training_jobs" not in tables
                 assert "training_job_logs" not in tables
                 assert "storage_deletions" not in tables
+                assert "models" not in tables
+                assert "model_versions" not in tables
 
                 command.upgrade(config, "head")
                 command.check(config)
@@ -105,6 +111,8 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                     "training_jobs",
                     "training_job_logs",
                     "storage_deletions",
+                    "models",
+                    "model_versions",
                     "alembic_version",
                 } <= tables
             finally:
