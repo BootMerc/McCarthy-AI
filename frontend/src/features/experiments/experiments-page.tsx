@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowRight,
+  Boxes,
   Clock3,
   FlaskConical,
   GitCompare,
@@ -264,7 +265,16 @@ export function ExperimentsPage() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-3 pl-7 sm:shrink-0 sm:pl-0">
+                <div className="flex flex-wrap items-center gap-2 pl-7 sm:shrink-0 sm:pl-0">
+                  {job.status === "succeeded" && job.artifact_available && (
+                    <Button asChild type="button" size="sm" variant="outline">
+                      <Link
+                        to={`/models?registerRun=${encodeURIComponent(job.id)}`}
+                      >
+                        <Boxes aria-hidden="true" /> Register model
+                      </Link>
+                    </Button>
+                  )}
                   <Badge
                     variant={statusVariant(job.status)}
                     className="capitalize"
