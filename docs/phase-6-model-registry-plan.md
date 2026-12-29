@@ -353,6 +353,47 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 - Full backend unit, lint, format and mypy checks pass; Alembic upgrade/downgrade SQL generation is
   checked without touching the normal development database.
 
+**Implemented and verified (2026-12-29)**
+
+- Added migration `0007_model_registry` with owner-scoped `models` and immutable `model_versions`,
+  case-insensitive per-owner names, per-model version/source-run uniqueness, owner-aware composite
+  foreign keys, indexes, and a PostgreSQL trigger that rejects version metadata updates.
+- Added typed registration, append-version, list, detail, history and model-metadata update APIs.
+  All endpoints are authenticated and owner-scoped; responses keep storage keys and filesystem paths
+  private. Bundle download remains deferred to CP4.
+- Registration verifies the source skops artifact and manifest, snapshots the successful run's
+  provenance/configuration/evaluation, copies the artifact and manifest through private staging, and
+  publishes the independent copy only after integrity checks. Failed persistence safely cleans up or
+  journals unpublished files, including ambiguous commit outcomes.
+- Added owner-row-serialized storage quota accounting across datasets, ingestion, training and
+  registered copies. Version allocation is serialized on the model row. Artifact reconciliation now
+  protects registered model-version files and scans the model storage namespace.
+- Added unit coverage for registry models, router contracts, service behavior, staging/integrity/
+  cleanup and shared storage accounting, plus a real PostgreSQL integration scenario for owner
+  isolation, source-run eligibility, immutable versions, duplicate registration, concurrent version
+  allocation and quota accounting.
+- Improved the isolated stack-smoke harness so its integration runner shares the API's Linux named
+  storage volume and receives the same resolved PostgreSQL credentials. Added the missing standard
+  `httpx` development dependency to the locked test environment. The live browser flow now verifies
+  terminal training-run list refresh and asserts persisted dataset/version IDs and string-valued form
+  controls.
+
+**Observed verification**
+
+- Full Python suite: `539 passed, 26 deselected`. Ruff passed; strict mypy reported no issues in 46
+  source files. `git diff --check` passed.
+- Frontend TypeScript, ESLint, Prettier, Vitest (`60 passed` across 11 files) and production build
+  passed. The production build retains the existing non-blocking Vite chunk-size advisory.
+- Real PostgreSQL/Redis/worker integration suite: `26 passed`, including the CP3 model-registry
+  registration, owner-isolation, immutability, concurrency and quota scenario. Alembic migrated to
+  `0007_model_registry`; offline upgrade SQL generation completed through the new revision.
+- Live Chromium flow: `1 passed` against the same isolated API, PostgreSQL, Redis and workers. It
+  exercises account creation/login, ingestion, experiment preparation, training, artifact
+  verification, reopening persisted experiment setup, dataset deletion and account security.
+- The exact disposable Compose project's containers, volumes, network, images and temporary override
+  were removed and verified absent. The normal development Compose project was not touched.
+- Hosted GitHub Actions have not yet been run for CP3.
+
 ### P6-CP4 — Bundle export and model registry UI
 
 **Scope**
@@ -481,6 +522,7 @@ must receive an explicit decision and an updated ADR before implementation.
 4. Confirm that deleting an experiment run cascades its registered model versions, while the model
    entry remains visible with zero versions; model and dataset deletions follow the cascades above.
 
-The plan is approved, and P6-CP1 is the only authorized implementation checkpoint. The checkpoint
-must pass its remaining service-backed integration check and receive owner review before it is
-committed or pushed. Any plan changes require review before later checkpoints begin.
+The plan is approved. P6-CP1 and P6-CP2 are complete; P6-CP3 has now passed its local, real-service and
+live-browser verification gates and is ready for its commit/push review. CP4 and later checkpoints
+remain individually gated by owner review. Work stops after each checkpoint until the owner approves
+the next one. Any change to the accepted plan decisions requires review before implementation.
