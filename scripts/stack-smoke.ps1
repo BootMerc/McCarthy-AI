@@ -14,6 +14,7 @@ $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 8)
 $projectName = "mccarthy-stack-smoke-$timestamp-$suffix"
 $imageName = "mccarthy-backend:$projectName"
+$testImageName = "mccarthy-backend-test:$projectName"
 $overrideFile = Join-Path $env:TEMP "$projectName.override.yaml"
 $locationPushed = $false
 $script:ComposePrefix = @(
@@ -157,18 +158,51 @@ services:
     environment:
       API_MEM_LIMIT: "512m"
       INFERENCE_CACHE_MAX_MB: "64"
+      STORAGE_ROOT: /app/storage
   worker-ingest:
     image: "$imageName"
     mem_limit: 512m
     environment:
       INGEST_WORKER_MEM_LIMIT: "512m"
       INGEST_MEMORY_BUDGET_MB: "256"
+      STORAGE_ROOT: /app/storage
   worker-train:
     image: "$imageName"
     mem_limit: 512m
     environment:
       TRAIN_WORKER_MEM_LIMIT: "512m"
       TRAIN_MEMORY_BUDGET_MB: "256"
+      STORAGE_ROOT: /app/storage
+  integration-tests:
+    image: "$testImageName"
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: integration-test
+    profiles:
+      - tests
+    user: "10001:10001"
+    mem_limit: 768m
+    env_file:
+      - .env
+    environment:
+      APP_ENV: development
+      DATABASE_URL: "postgresql+psycopg://`${POSTGRES_USER:-mccarthy}:`${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/`${POSTGRES_DB:-mccarthy}"
+      REDIS_URL: "redis://redis:6379/0"
+      STORAGE_ROOT: /app/storage
+      API_PROXY_TARGET: "http://api:8000"
+    volumes: !override
+      - storage_data:/app/storage
+    command:
+      - pytest
+      - -q
+      - -p
+      - no:cacheprovider
+      - -o
+      - addopts=-ra --strict-markers --strict-config --import-mode=importlib
+      - -m
+      - integration
+      - backend/tests/integration
 "@
     Set-Content -LiteralPath $overrideFile -Value $override -Encoding UTF8
     $overrideWritten = $true
@@ -178,7 +212,7 @@ services:
 
     Write-Host "`nBuilding the shared backend image once..." -ForegroundColor Cyan
     $smokeStarted = $true
-    Invoke-Compose -Arguments @("build", "api")
+    Invoke-Compose -Arguments @("build", "api", "integration-tests")
 
     Write-Host "`nStarting the isolated services..." -ForegroundColor Cyan
     Invoke-Compose -Arguments @(
@@ -207,39 +241,17 @@ services:
     }
     Write-Host "PASS: API readiness confirms PostgreSQL and Redis are reachable." -ForegroundColor Green
 
-    $composeConfigText = Get-ComposeOutput -Arguments @("config", "--format", "json")
-    $composeConfig = $composeConfigText | ConvertFrom-Json
-    $databaseUser = [string]$composeConfig.services.postgres.environment.POSTGRES_USER
-    $databasePassword = [string]$composeConfig.services.postgres.environment.POSTGRES_PASSWORD
-    $databaseName = [string]$composeConfig.services.postgres.environment.POSTGRES_DB
-    if ([string]::IsNullOrWhiteSpace($databaseUser) -or
-        [string]::IsNullOrWhiteSpace($databasePassword) -or
-        [string]::IsNullOrWhiteSpace($databaseName)) {
-        throw "Compose did not resolve the PostgreSQL connection settings."
-    }
-    $encodedDatabaseUser = [Uri]::EscapeDataString($databaseUser)
-    $encodedDatabasePassword = [Uri]::EscapeDataString($databasePassword)
-    $encodedDatabaseName = [Uri]::EscapeDataString($databaseName)
-
-    $postgresPort = Get-HostPort -Service "postgres" -ContainerPort 5432
-    $redisPort = Get-HostPort -Service "redis" -ContainerPort 6379
     $previousEnvironment = @{}
-    foreach ($name in @("APP_ENV", "DATABASE_URL", "REDIS_URL", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E")) {
+    foreach ($name in @("APP_ENV", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E")) {
         $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
     }
 
     try {
         $env:APP_ENV = "development"
-        $env:DATABASE_URL = "postgresql+psycopg://${encodedDatabaseUser}:${encodedDatabasePassword}@127.0.0.1:${postgresPort}/${encodedDatabaseName}"
-        $env:REDIS_URL = "redis://127.0.0.1:${redisPort}/0"
         $env:API_PROXY_TARGET = "http://127.0.0.1:$apiPort"
 
-        Write-Host "`nRunning integration tests against the isolated PostgreSQL, Redis and worker services..." -ForegroundColor Cyan
-        & uv run pytest -q -o "addopts=-ra --strict-markers --strict-config --import-mode=importlib" -m integration backend/tests/integration
-        $testExitCode = $LASTEXITCODE
-        if ($testExitCode -ne 0) {
-            throw "Integration tests failed (exit $testExitCode)."
-        }
+        Write-Host "`nRunning integration tests inside the isolated Docker network with the API storage volume..." -ForegroundColor Cyan
+        Invoke-Compose -Arguments @("run", "--rm", "--no-deps", "integration-tests")
 
         $env:MCCARTHY_LIVE_E2E = "1"
         Write-Host "`nRunning the live Chromium dataset, training and artifact lifecycle flow against the isolated API and workers..." -ForegroundColor Cyan
@@ -280,6 +292,12 @@ finally {
                     }
                     catch {
                         Write-Warning "The isolated image could not be removed automatically: $_"
+                    }
+                    try {
+                        Invoke-Docker -Arguments @("image", "rm", $testImageName)
+                    }
+                    catch {
+                        Write-Warning "The isolated integration-test image could not be removed automatically: $_"
                     }
                     if (Test-Path -LiteralPath $overrideFile) {
                         Remove-Item -LiteralPath $overrideFile -Force
