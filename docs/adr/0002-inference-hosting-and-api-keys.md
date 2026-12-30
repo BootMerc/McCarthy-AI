@@ -2,10 +2,11 @@
 
 - Status: Accepted, with the owner's additional requirements recorded below
 - Implemented in: Phase 7
-- Implementation status: not implemented. CP1 contains only the settings this decision relies
-  on (`INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
-  `API_KEYS_MAX_PER_DEPLOYMENT`) and their validation. [PROGRESS.md](../../PROGRESS.md)
-  records when this changes.
+- Implementation status: inference/deployment/key behavior is not implemented. The configuration
+  groundwork (`INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
+  `API_KEYS_MAX_PER_DEPLOYMENT`) and its validation already exist from the earlier project
+  foundation. Phase 7 adds the runtime behavior described here. See
+  [PROGRESS.md](../../PROGRESS.md) and the [Phase 7 deployment plan](../phase-7-deployment-plan.md).
 
 ## Context
 
