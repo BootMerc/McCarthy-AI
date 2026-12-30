@@ -9,8 +9,10 @@
   one-file commits. Final commit `5008f76`; GitHub Actions run #170 passed Backend quality, Frontend
   quality and Compose integration. P7-CP3 (inference runtime and resource guards) is now complete,
   owner-approved and pushed as 17 separate one-file commits. Final commit `556c6e7`;
-  GitHub Actions run #187 passed Backend quality, Frontend quality and Compose integration. Current
-  checkpoint: P7-CP4 (activation and public prediction API). Phase 7 remains in progress. See
+  GitHub Actions run #187 passed Backend quality, Frontend quality and Compose integration. P7-CP4
+  (activation and public prediction API) is complete, owner-approved and pushed as 13 separate
+  one-file commits. Final commit `f7a7483`; GitHub Actions run #200 passed all three jobs. Current
+  checkpoint: P7-CP5 (deployment frontend). Phase 7 remains in progress. See
   `docs/phase-7-deployment-plan.md` and ADR-0002.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
@@ -70,8 +72,25 @@
   Disposable project `mccarthy-stack-smoke-20261231-011919-0d261f51` was manually removed after the
   script could not receive its interactive cleanup confirmation; zero containers, volumes and
   networks remained, both uniquely tagged images and the override file were removed, and the
-  regular development Compose project was not touched. CP4 is local and awaits owner review; it has
-  not been committed, pushed or run through hosted CI.
+  regular development Compose project was not touched. CP4's 13 one-file commits were pushed; final
+  commit `f7a7483`. GitHub Actions run #200 passed Backend quality, Frontend quality and Compose
+  integration.
+- P7-CP5 replaces the Deployments placeholder with an owner-scoped deployment list and detail view.
+  The UI creates deployments from exact registered model versions, activates/deactivates them,
+  manages API-key creation/rotation/revocation, and displays plaintext keys only in a transient
+  one-time reveal panel with copy and permanent dismissal. Secret-bearing create/rotate responses
+  are kept in local component state only; controls that issue or revoke keys are disabled while a
+  secret is being revealed. The detail view shows the prediction URL, derives the raw feature schema
+  from the immutable version's experiment configuration and source dataset profile, and provides
+  copyable JSON and cURL examples with a placeholder key. The app sidebar now includes deployment
+  counts and deployment-detail page context.
+- P7-CP5 verification: OpenAPI generated-type consistency, Prettier, ESLint and TypeScript passed;
+  Vitest passed **69 tests across 14 files**, including deployment creation, activation/deactivation,
+  one-time secret handling, rotation/revocation, prediction guidance and sidebar totals. The
+  production build passed with the existing non-blocking Vite large-chunk advisory. Playwright
+  passed **11 tests** with the one `@live` service-dependent test skipped by design outside the
+  isolated real-service stack. CP5 is local and awaits owner review; it has not been committed,
+  pushed or run through hosted CI.
 - The latest Overview/sidebar frontend cleanup was pushed separately as `450995d` after Phase 6
   closure; it does not change Phase 6 or Phase 7 backend behavior.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
