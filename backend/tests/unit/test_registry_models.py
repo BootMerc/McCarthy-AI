@@ -45,6 +45,7 @@ def test_model_versions_enforce_owner_source_and_version_constraints() -> None:
     assert constraints["uq_model_versions_number"]
     assert constraints["uq_model_versions_source_run"]
     assert constraints["uq_model_versions_storage_key"]
+    assert constraints["uq_model_versions_id_owner"]
     assert {
         "ck_model_versions_number_positive",
         "ck_model_versions_task_type",
