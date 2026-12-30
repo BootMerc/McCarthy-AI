@@ -578,7 +578,9 @@ committed/pushed. Hosted CI is pending the approved push.
   real files and real worker-backed purge. All owner-boundary and negative cases pass.
 - Hosted GitHub Actions completes all required jobs successfully for the final candidate. Hosted CI
   is reported only after its actual result is observed.
-- The owner reviews the implementation and evidence and explicitly approves Phase 6 closure.
+- The owner reviews the implementation and evidence and explicitly approves Phase 6 closure. **Passed:**
+  owner approval was given on 2026-12-30 after local verification, real-service/browser integration,
+  migration round-trip, isolated-stack cleanup and hosted GitHub Actions run #116 all passed.
 
 ## 5. Phase 6 exit criteria
 
@@ -622,11 +624,15 @@ must receive an explicit decision and an updated ADR before implementation.
 The plan is approved. P6-CP1 through P6-CP4 are owner-approved, committed and pushed; hosted CI run
 #114 passed all three jobs for the final CP4 follow-up. P6-CP5 is owner-approved and pushed as
 `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`; hosted GitHub Actions run #115 passed all three
-required jobs. P6-CP6 is implemented locally and remains uncommitted. Its repository gate passed
-(`550` Python tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint, Prettier, OpenAPI consistency
-and production build). The full isolated stack-smoke wrapper passed image build, Compose startup,
-migration, migration downgrade/upgrade round-trip, real PostgreSQL/Redis/worker integration
-(`26 passed`) and live Chromium (`1 passed`). Its exact disposable resources were removed and
-verified absent. CP6 hosted CI and final owner review are pending; Phase 6 remains open. Work stops
-after each checkpoint until the owner approves the next one. Any change to the accepted plan
-decisions requires review before implementation.
+required jobs. P6-CP6 is owner-approved, committed and pushed as
+`2d618e46b3f2480b55240b81846f4f196c231110` (`test(phase6): complete registry integration exit
+checks`). Its repository gate passed (`550` Python tests, `26` deselected, `64` frontend tests, Ruff,
+mypy, TypeScript, ESLint, Prettier, OpenAPI consistency and production build). Ordinary Playwright
+passed `11` tests with one opt-in live test skipped; the separate live Chromium flow passed. The full
+isolated stack-smoke wrapper passed image build, Compose startup, Alembic migration, migration
+downgrade/upgrade round-trip, real PostgreSQL/Redis/worker integration (`26 passed`) and live
+Chromium (`1 passed`). Its exact disposable resources were removed and verified absent. Hosted
+GitHub Actions run #116 passed Backend quality, Frontend quality and Compose integration for the
+CP6 commit. The owner reviewed and approved Phase 6 closure on 2026-12-30. **Phase 6 is complete.**
+Phase 7 is the next planned phase and is not authorized or started by this closure. Any change to the
+accepted Phase 6 decisions requires review before implementation.

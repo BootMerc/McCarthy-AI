@@ -135,19 +135,10 @@ dispatcher, isolated worker execution, heartbeat/retry/recovery lifecycle, skops
 and owner-scoped monitoring and cancellation API. P5-CP6 connected the authenticated browser flow to
 the backend estimator catalog and submission API, with live run monitoring, evaluation results and
 the complete real-service integration gate. GitHub Actions push run #68 passed Backend quality,
-Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — is next;
-its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 through P6-CP3 are owner-approved,
-committed and pushed. The final CP3 follow-up passed hosted GitHub Actions run #111 across Backend
-quality, Frontend quality and Compose integration. P6-CP4 is owner-approved, committed and pushed;
-its final follow-up passed hosted CI run #114. P6-CP5 (confirmed deletion) is owner-approved and
-pushed as `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`; hosted GitHub Actions run #115 passed all
-three required jobs. P6-CP6 is in local implementation and remains uncommitted. Its repository gate
-passed (`550` Python tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint, Prettier, OpenAPI
-consistency and production build); the full isolated stack-smoke wrapper passed from image build
-through migration downgrade/upgrade round-trip, `26` real-service integration tests and `1` live
-Chromium test. The exact disposable resources were removed and verified absent. CP6 hosted CI after
-an explicitly approved push and explicit owner closure review remain outstanding. Phase 6 is not
-complete until those gates and the owner review pass.
+Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — was
+approved on 2026-12-28 and formally closed on 2026-12-30 after all six checkpoints, local and
+service-backed verification, hosted CI and owner review passed. The Phase 6 record and evidence are
+summarized below and detailed in the [Phase 6 model-registry plan](phase-6-model-registry-plan.md).
 
 ## Phase 6 — Experiments, model registry and deletion
 
@@ -156,24 +147,22 @@ model bundles and the confirmed-cascade deletion experience for experiments, mod
 Ensure database state and storage cleanup remain consistent and auditable.
 
 The [Phase 6 model-registry plan](phase-6-model-registry-plan.md) was reviewed and approved on
-2026-12-28. P6-CP1 through P6-CP4 are owner-approved, committed and pushed. P6-CP1 delivered the
+2026-12-28. P6-CP1 through P6-CP6 are owner-approved, committed and pushed. P6-CP1 delivered the
 owner-scoped experiment comparison API; hosted CI run #96 passed all jobs. P6-CP2 delivered run
 selection and the task-specific comparison UI. P6-CP3 delivered persistent model registration and
 immutable version metadata; its final follow-up passed hosted CI run #111 across all three jobs.
-P6-CP4 adds verified ZIP bundle downloads and the Models registry list/detail/version workflows,
-including registration from Experiments history. It was owner-approved, pushed, and its final
-follow-up passed hosted CI run #114 across all three jobs. P6-CP5 adds owner-scoped confirmed
-deletion for experiments, models and versions, extends dataset cascades to registered model copies,
-and exposes the full impact in the confirmation UI. It was owner-approved and pushed; hosted CI run
-#115 passed all three required jobs. P6-CP6 is in local implementation and remains uncommitted. Its
-repository gate passed (`550` Python tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint,
-Prettier, OpenAPI consistency and production build); isolated PostgreSQL/Redis/worker integration
-passed `26` tests, corrected live Chromium passed `1` test, and the migration downgrade/upgrade
-round-trip passed repeatedly. The full isolated stack-smoke wrapper subsequently passed all stages,
-including `26` real-service integration tests and `1` live Chromium test, then removed and verified
-absence of its exact disposable resources. CP6 hosted CI after an explicitly approved push and owner
-closure review remain outstanding. Phase 6 is not closed. See the Phase 6 plan for its complete
-end-to-end and failure/concurrency acceptance requirements.
+P6-CP4 delivered verified ZIP bundle downloads and the Models registry list/detail/version workflows,
+including registration from Experiments history; its final follow-up passed hosted CI run #114.
+P6-CP5 delivered owner-scoped confirmed deletion for experiments, models and versions, extended
+dataset cascades to registered model copies and exposed the full impact in the confirmation UI;
+hosted CI run #115 passed all three required jobs. P6-CP6 completed the end-to-end integration and
+exit checks, including two real worker-produced training runs, compatible/incompatible comparison,
+model registration and immutable version append, bundle download, deletion flows, negative/concurrency
+cases and migration downgrade/upgrade round-trip. The full isolated stack-smoke wrapper passed, and
+its exact disposable resources were removed and verified absent. Hosted GitHub Actions run #116 passed
+Backend quality, Frontend quality and Compose integration for commit
+`2d618e46b3f2480b55240b81846f4f196c231110`. Phase 6 was formally closed with owner approval on
+2026-12-30. Phase 7 — deployments and inference API — is next; it has not started.
 
 **Acceptance:** tests cover ownership boundaries, comparison data, immutable version metadata,
 bundle contents and hashes, deletion impact, blockers, stale confirmation, cache invalidation and

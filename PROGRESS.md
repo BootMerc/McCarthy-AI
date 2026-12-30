@@ -1,13 +1,11 @@
 # PROGRESS
 
-- Current phase: Phase 6, experiments, model registry and deletion.
-- Current checkpoint: P6-CP6 (integration and Phase 6 exit) is in progress locally and remains
-  uncommitted. P6-CP5 is owner-approved and pushed as `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`;
-  hosted GitHub Actions run #115 passed all three required jobs. P6-CP1 through P6-CP4 are also
-  owner-approved, committed and pushed. CP6 has passed local repository checks, the isolated
-  PostgreSQL/Redis/worker integration suite, migration round-trip and corrected live Chromium run.
-  The full isolated stack-smoke wrapper passed end to end and removed its exact disposable project.
-  CP6 hosted CI and final owner review are pending; Phase 6 is not closed.
+- Phase 6 (experiments, model registry and deletion): **complete and owner-approved on 2026-12-30**.
+  P6-CP1 through P6-CP6 are committed and pushed. CP6 is `2d618e46b3f2480b55240b81846f4f196c231110`;
+  hosted GitHub Actions run #116 passed Backend quality, Frontend quality and Compose integration.
+- Current checkpoint: none. Phase 7 (deployments and inference API) is the next planned phase and
+  has not started. See `docs/development_roadmap.md` and `docs/phase-6-model-registry-plan.md` for
+  the accepted Phase 6 scope and recorded exit evidence.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
   P5-CP6 are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six
   checkpoints are committed and pushed. See `docs/phase-4-experiment-plan.md` and
@@ -1786,8 +1784,8 @@ follow-up. CP5 hosted CI will be recorded after the new push completes.
   versions and logical models left empty. Stale impacts replace the preview and reset confirmation.
   Dataset deletion now invalidates the cached training-run and model lists as well as dataset data.
 - Regenerated the OpenAPI TypeScript schema. No database migration, dependency or lockfile change
-  was required. Replaced the obsolete CP1-era root `HANDOFF.md` with a current P6-CP6 continuation
-  guide containing the CP5 evidence and the approved CP6 scope, workflow and acceptance checklist.
+  was required. A temporary root `HANDOFF.md` was used to carry the approved CP6 continuation context;
+  it is retired now that Phase 6 has closed.
 
 ### Verification evidence
 
@@ -1815,7 +1813,7 @@ follow-up. CP5 hosted CI will be recorded after the new push completes.
 **P6-CP5 owner review:** approved on 2026-12-30. The owner subsequently authorized proceeding to
 P6-CP6; CP6 has its own implementation, verification and closure gates below.
 
-## P6-CP6 — Integration and Phase 6 exit (in progress)
+## P6-CP6 — Integration and Phase 6 exit (complete)
 
 ### Implementation
 
@@ -1869,11 +1867,15 @@ P6-CP6; CP6 has its own implementation, verification and closure gates below.
   dataset/training/model files while retaining referenced files and recent orphans.
 - The production build retains the non-blocking Vite large-chunk advisory (main JavaScript
   654.99 kB; lazy evaluation-chart chunk 433.79 kB).
+- Hosted GitHub Actions push run #116 completed successfully for commit
+  `2d618e46b3f2480b55240b81846f4f196c231110`. Backend quality, Frontend quality and Compose
+  integration all completed with `success`; the Compose cleanup step also completed successfully.
 
-### Remaining gates
+### Phase 6 closure — owner-approved 2026-12-30
 
-- Review the final diff, then obtain explicit owner approval before any CP6 commit or push. After
-  the approved final candidate is pushed, inspect the actual hosted GitHub Actions run and require
-  all three jobs to pass.
-- Present the evidence for owner review. P6-CP6 and Phase 6 remain open until the owner explicitly
-  approves closure. Do not start Phase 7 as part of this checkpoint.
+P6-CP6 was reviewed and approved for closure by the owner on 2026-12-30. The checkpoint was pushed
+to `main` as `2d618e46b3f2480b55240b81846f4f196c231110` (`test(phase6): complete registry integration
+exit checks`), and hosted GitHub Actions run #116 passed all three required jobs. The final local
+verification, migration round-trip, real PostgreSQL/Redis/worker integration, live Chromium workflow
+and isolated stack cleanup are recorded above. All Phase 6 exit criteria are accepted; Phase 6 is
+closed. Phase 7 remains the next planned phase and is not included in this closure.
