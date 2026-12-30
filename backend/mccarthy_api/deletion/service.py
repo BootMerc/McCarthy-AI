@@ -10,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mccarthy_api.datasets.models import DatasetVersion, StorageDeletion, TrainingJob
-from mccarthy_api.registry.models import ModelVersion
+from mccarthy_api.deployments.models import Deployment
+from mccarthy_api.registry.models import Model, ModelVersion
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +94,41 @@ def model_version_file_specs(version: ModelVersion) -> list[StorageFile]:
             version.id,
             version.manifest_size_bytes,
         ),
+    ]
+
+
+def deployment_deletion_impacts(
+    db: Session, *, owner_id: UUID, model_versions: list[ModelVersion]
+) -> list[dict[str, object]]:
+    """Return safe metadata for deployments that cascade with the selected model versions."""
+    version_ids = sorted({version.id for version in model_versions}, key=str)
+    if not version_ids:
+        return []
+    rows = db.execute(
+        select(Deployment, ModelVersion, Model)
+        .join(
+            ModelVersion,
+            (Deployment.model_version_id == ModelVersion.id)
+            & (Deployment.owner_id == ModelVersion.owner_id),
+        )
+        .join(
+            Model,
+            (ModelVersion.model_id == Model.id) & (ModelVersion.owner_id == Model.owner_id),
+        )
+        .where(Deployment.owner_id == owner_id, Deployment.model_version_id.in_(version_ids))
+        .order_by(Deployment.name, Deployment.id)
+    ).all()
+    return [
+        {
+            "id": deployment.id,
+            "name": deployment.name,
+            "status": deployment.status,
+            "model_version_id": version.id,
+            "model_name": model.name,
+            "version_number": version.version_number,
+            "will_be_deleted": True,
+        }
+        for deployment, version, model in rows
     ]
 
 
