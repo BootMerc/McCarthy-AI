@@ -130,6 +130,17 @@ describe("experiments landing page", () => {
           task_type: "classification",
         },
       ],
+      deployments: [
+        {
+          id: "99999999-9999-4999-8999-999999999999",
+          name: "Conversion production",
+          status: "active",
+          model_version_id: "88888888-8888-4888-8888-888888888888",
+          model_name: "Conversion model",
+          version_number: 1,
+          will_be_deleted: true,
+        },
+      ],
       files_by_kind: [
         { kind: "model_artifact", file_count: 4, total_bytes: 9000 },
         { kind: "raw_upload", file_count: 0, total_bytes: 0 },
@@ -208,6 +219,10 @@ describe("experiments landing page", () => {
       name: "Review experiment deletion",
     })
     expect(within(dialog).getByText("Conversion model")).toBeInTheDocument()
+    expect(within(dialog).getByText("Deployments affected")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("Conversion production")
+    ).toBeInTheDocument()
     expect(within(dialog).getByText("Model remains empty")).toBeInTheDocument()
     const confirmButton = within(dialog).getByRole("button", {
       name: "Permanently delete",
