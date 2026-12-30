@@ -115,7 +115,9 @@ def main() -> None:
                 )
                 is not None
             )
-        print("PASS: downgrade to 0006 removed registry/deployment schema and preserved owner data.")
+        print(
+            "PASS: downgrade to 0006 removed registry/deployment schema and preserved owner data."
+        )
 
         command.upgrade(config, "head")
         downgraded = False
@@ -148,9 +150,7 @@ def main() -> None:
             deployment_foreign_keys = {
                 item["name"]: item for item in inspector.get_foreign_keys("deployments")
             }
-            deployment_version_fk = deployment_foreign_keys[
-                "fk_deployments_model_version_owner"
-            ]
+            deployment_version_fk = deployment_foreign_keys["fk_deployments_model_version_owner"]
             assert deployment_version_fk["constrained_columns"] == [
                 "model_version_id",
                 "owner_id",
@@ -177,7 +177,9 @@ def main() -> None:
             assert training_job is not None and training_job.dataset_version_id == version_id
             db.delete(owner)
             db.commit()
-        print("PASS: upgrade to 0008 restored registry/deployment constraints and preserved owner data.")
+        print(
+            "PASS: upgrade to 0008 restored registry/deployment constraints and preserved owner data."
+        )
     finally:
         if downgraded:
             # Leave the shared disposable integration database at head even after a failed
