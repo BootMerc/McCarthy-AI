@@ -252,8 +252,8 @@ groundwork from the earlier foundation; they are not deployed inference function
 | Checkpoint | Scope                                                                               | Current state          |
 | ---------- | ----------------------------------------------------------------------------------- | ---------------------- |
 | P7-CP1     | Deployment persistence and owner-scoped management API                              | Owner-approved         |
-| P7-CP2     | API-key generation, HMAC storage, show-once delivery, revocation and grace rotation | Ready for owner review |
-| P7-CP3     | Safe inference runtime, verified artifact cache and resource guards                 | Planned                |
+| P7-CP2     | API-key generation, HMAC storage, show-once delivery, revocation and grace rotation | Owner-approved         |
+| P7-CP3     | Safe inference runtime, verified artifact cache and resource guards                 | Ready for owner review |
 | P7-CP4     | Deployment activation and public one-record prediction API                          | Planned                |
 | P7-CP5     | Deployment and API-key frontend                                                     | Planned                |
 | P7-CP6     | Real-service integration, security/negative coverage and Phase 7 exit               | Planned                |
