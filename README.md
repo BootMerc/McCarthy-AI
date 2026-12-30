@@ -19,7 +19,7 @@
 
 McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, and export verified model bundles. Phase 7 adds deployment management and API-key lifecycle controls; activation and online inference are still under development.
 
-> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1 deployment records and owner-scoped management are approved and pushed; CP2 API-key lifecycle is implemented and awaiting owner review. Activation and online inference are not implemented. The project remains in active development and is not yet a production-ready hosted service.
+> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1 deployment records and CP2 API-key lifecycle are owner-approved and pushed; CP3 inference runtime and resource guards are implemented and awaiting owner review. Activation and online prediction remain CP4 work. The project remains in active development and is not yet a production-ready hosted service.
 
 ---
 
