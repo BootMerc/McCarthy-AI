@@ -109,64 +109,135 @@ GitHub Actions were not run for CP6.
 
 ## Phase 5 — Training, monitoring and safe artifacts
 
-Implement the scikit-learn algorithm catalog (with optional XGBoost), asynchronous training,
-atomic job claims, stage/heartbeat updates, cancellation at defined boundaries, evaluation
-metrics and curves, incremental logs, and frontend polling. Save the estimator and preprocessing
-pipeline together with skops; verify the trust allowlist, manifest, library versions, hashes and
-round-trip predictions. The compatibility gate covers all supported catalog options and the
-preprocessing grid before a combination is offered.
+**Goal:** turn a reviewed Phase 4 experiment configuration into a reproducible model training run.
+Phase 5 establishes the estimator catalog and framework-independent train/evaluate pipeline, then
+adds durable asynchronous execution, user-visible monitoring and a verifiable model-artifact format.
+The ML package remains independent of FastAPI, SQLAlchemy, Celery and Redis. PostgreSQL is the source
+of truth for job state; Celery transports work to a dedicated training queue isolated from ingestion.
 
-**Acceptance:** every catalog algorithm has a smoke test; workers route and execute jobs; worker
-loss and retries are tested; evaluation and log cursors are correct; the artifact compatibility
-gate passes positive and negative cases. See
-[ADR-0003](adr/0003-ingest-and-training-workers.md),
+### Checkpoint sequence
+
+| Checkpoint | Scope                                          | Delivered outcome                                                                                                                                                              | Final state                                      |
+| ---------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| P5-CP1     | Algorithm catalog and estimator construction   | Typed catalog of 14 classification/regression estimators, option validation, explicit task and matrix compatibility, deterministic construction and optional XGBoost handling. | Owner-approved and pushed (`c53646a`)            |
+| P5-CP2     | Framework-independent training and evaluation  | Reuses Phase 4 preparation, fits preprocessing and estimators only on training rows, and computes task/partition-specific metrics and supported curves.                        | Owner-approved and pushed (`43f6108`)            |
+| P5-CP3     | Safe model artifacts and compatibility gate    | skops-only serialization, fixed trust allowlist, manifest/digest/version checks, structural validation and prediction round trips across the supported compatibility matrix.   | Owner-approved and pushed (`8acf563`)            |
+| P5-CP4     | Durable training jobs and admission API        | Owner-scoped job persistence, migration, validated submission, resource/queue admission and transactional dispatch intent.                                                     | Owner-approved and pushed (`2376317`)            |
+| P5-CP5     | Training worker lifecycle and monitoring API   | Dedicated worker execution, atomic claims, heartbeat/recovery, bounded retries, cancellation boundaries, stage transitions, artifacts and incremental logs.                    | Owner-approved and pushed (`450c579`, `e17376a`) |
+| P5-CP6     | Frontend workflow and Phase 5 integration exit | Authenticated experiment-to-training flow, live status/evaluation UI and end-to-end real-service integration.                                                                  | Owner-approved and pushed (final `b5bc132`)      |
+
+### Implemented workflow and execution contracts
+
+- The catalog contains seven classification and seven regression estimators: Logistic Regression,
+  Decision Tree, Random Forest, Gradient Boosting, SVC, KNN and optional XGBoost for classification;
+  Linear Regression, Ridge, Lasso, Decision Tree, Random Forest, Gradient Boosting and optional
+  XGBoost for regression. Unsupported options, tasks, dependencies and dense/sparse combinations are
+  rejected explicitly; runtime-controlled seed and parallelism values are not accepted from users.
+- Training reuses the immutable ready Parquet snapshot and Phase 4 experiment configuration. Imputers
+  and encoders are fitted on training rows only; validation and test partitions use the fitted
+  transformations. The estimator is fitted on the transformed training partition. Classification
+  and regression metrics are task-specific, finite and based on actual predictions.
+- PostgreSQL owns job state and history. Celery uses a dedicated `training` queue, separate from
+  ingestion. Atomic job claims, late acknowledgements, a heartbeat lease, stale-job recovery,
+  bounded time/memory/queue admission and safe cancellation boundaries protect execution. The UI
+  polls active jobs and retrieves logs incrementally; progress is shown only when the estimator
+  reports real iterations.
+- The fitted preprocessing pipeline and estimator are saved together using skops only. A fixed
+  code-owned trust allowlist and manifest record the artifact format, algorithm/task, preprocessing
+  contract, dependency versions, size and SHA-256 digest. Save/load checks validate structure,
+  trusted types and prediction round trips; pickle/joblib fallbacks are prohibited.
+
+### Acceptance and closure
+
+Acceptance covers every offered catalog entry and its compatibility rules, deterministic training,
+training-only preprocessing, held-out evaluation, authenticated owner-scoped job operations, queue
+isolation, worker loss/retry/cancellation, stage and log cursors, artifact tampering and safe
+round-trip loading. The final Phase 5 implementation passed the local repository quality gate and
+real PostgreSQL/Redis/worker plus browser integration. Hosted GitHub Actions run #68 passed Backend
+quality, Frontend quality and Compose integration. Phase 5 was formally closed by the owner on
+2026-12-27. The detailed contracts and checkpoint evidence are in the
+[Phase 5 training plan](phase-5-training-plan.md) and [PROGRESS.md](../PROGRESS.md).
+
+Governing decisions: [ADR-0003](adr/0003-ingest-and-training-workers.md),
 [ADR-0004](adr/0004-artifact-format-skops.md),
-[ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) and
-[ADR-0006](adr/0006-live-updates-by-polling.md).
-
-The checkpoint sequence and acceptance gates are defined in the
-[Phase 5 training plan](phase-5-training-plan.md). P5-CP1 through P5-CP6 are owner-approved,
-committed and pushed. Phase 5 was formally closed on 2026-12-27 after review of the complete
-implementation and verification evidence. The machine-learning package provides the
-framework-independent 14-estimator catalog, a train/evaluate pipeline that reuses Phase 4 preparation
-and fits only on training rows, and a version-pinned artifact save/load boundary. P5-CP4 added the
-owner-scoped training-job migration and submission/admission API. P5-CP5 added the durable Celery
-dispatcher, isolated worker execution, heartbeat/retry/recovery lifecycle, skops artifact publication,
-and owner-scoped monitoring and cancellation API. P5-CP6 connected the authenticated browser flow to
-the backend estimator catalog and submission API, with live run monitoring, evaluation results and
-the complete real-service integration gate. GitHub Actions push run #68 passed Backend quality,
-Frontend quality and Compose integration. Phase 6 — experiments, model registry and deletion — was
-approved on 2026-12-28 and formally closed on 2026-12-30 after all six checkpoints, local and
-service-backed verification, hosted CI and owner review passed. The Phase 6 record and evidence are
-summarized below and detailed in the [Phase 6 model-registry plan](phase-6-model-registry-plan.md).
+[ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md),
+[ADR-0006](adr/0006-live-updates-by-polling.md),
+[ADR-0007](adr/0007-scope-readings.md), and
+[ADR-0009](adr/0009-resource-limits-and-global-protection.md).
 
 ## Phase 6 — Experiments, model registry and deletion
 
-Complete experiment history and comparisons, model registration, version metadata, downloadable
-model bundles and the confirmed-cascade deletion experience for experiments, models and versions.
-Ensure database state and storage cleanup remain consistent and auditable.
+**Goal:** complete the model-development lifecycle after a training run. Phase 6 adds durable
+experiment comparison, model registration and immutable version history, portable model export, and
+safe deletion across runs, models, versions and datasets. Database references, private files, quota
+accounting and asynchronous cleanup must remain consistent even when a worker is interrupted or a
+delete needs retrying.
 
-The [Phase 6 model-registry plan](phase-6-model-registry-plan.md) was reviewed and approved on
-2026-12-28. P6-CP1 through P6-CP6 are owner-approved, committed and pushed. P6-CP1 delivered the
-owner-scoped experiment comparison API; hosted CI run #96 passed all jobs. P6-CP2 delivered run
-selection and the task-specific comparison UI. P6-CP3 delivered persistent model registration and
-immutable version metadata; its final follow-up passed hosted CI run #111 across all three jobs.
-P6-CP4 delivered verified ZIP bundle downloads and the Models registry list/detail/version workflows,
-including registration from Experiments history; its final follow-up passed hosted CI run #114.
-P6-CP5 delivered owner-scoped confirmed deletion for experiments, models and versions, extended
-dataset cascades to registered model copies and exposed the full impact in the confirmation UI;
-hosted CI run #115 passed all three required jobs. P6-CP6 completed the end-to-end integration and
-exit checks, including two real worker-produced training runs, compatible/incompatible comparison,
-model registration and immutable version append, bundle download, deletion flows, negative/concurrency
-cases and migration downgrade/upgrade round-trip. The full isolated stack-smoke wrapper passed, and
-its exact disposable resources were removed and verified absent. Hosted GitHub Actions run #116 passed
-Backend quality, Frontend quality and Compose integration for commit
-`2d618e46b3f2480b55240b81846f4f196c231110`. Phase 6 was formally closed with owner approval on
-2026-12-30. Phase 7 — deployments and inference API — is next; it has not started.
+### Checkpoint sequence
 
-**Acceptance:** tests cover ownership boundaries, comparison data, immutable version metadata,
-bundle contents and hashes, deletion impact, blockers, stale confirmation, cache invalidation and
-eventual file purge. See [ADR-0008](adr/0008-deletion-by-confirmed-cascade.md).
+| Checkpoint | Scope                                               | Delivered outcome                                                                                                                                                              | Final state                                                               |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| P6-CP1     | Experiment comparison contract and API              | Owner-scoped comparison of two to four successful runs, strict evaluation-context compatibility, task-specific metrics and private bounded responses.                          | Owner-approved, committed and pushed; hosted CI run #96 passed.           |
+| P6-CP2     | Experiment history and comparison UI                | Select compatible completed runs from history and inspect task-specific metrics, shared evaluation context and configuration differences.                                      | Owner-approved, committed and pushed.                                     |
+| P6-CP3     | Registry persistence, registration and metadata API | `Model` and immutable `ModelVersion` persistence, owner-safe APIs, independent verified artifact copies, provenance, quota accounting and concurrency-safe version allocation. | Owner-approved, committed and pushed; final follow-up CI run #111 passed. |
+| P6-CP4     | Bundle export and registry UI                       | Models list/detail/version history, registration from successful runs, immutable version append and verified portable ZIP download.                                            | Owner-approved, committed and pushed; final follow-up CI run #114 passed. |
+| P6-CP5     | Confirmed deletion and storage lifecycle            | Signed impact/confirmation flows for runs, models and versions; dataset cascade extension, artifact journaling, worker purge and reconciliation protection.                    | Owner-approved and pushed; hosted CI run #115 passed.                     |
+| P6-CP6     | Integration and Phase 6 exit                        | Full real-service comparison → registration → version → bundle → confirmed deletion path, negative/concurrency coverage and migration downgrade/upgrade round-trip.            | Owner-approved and pushed (`2d618e4`); hosted CI run #116 passed.         |
+
+### Implemented workflow and data contracts
+
+- One `TrainingJob` is one experiment run. Phase 6 reuses its durable identity, configuration,
+  evaluation and artifact references; it does not introduce a duplicate Experiment table or a
+  Projects/grouping layer. Run history remains owner-scoped and can reopen the saved setup.
+- Comparisons accept two to four distinct successful runs. They must share the same immutable dataset
+  version, task, target, split percentages, random seed, stratification, duplicate-removal setting and
+  pre-split row-selection operations. Algorithm, parameters, selected features and train-fitted
+  transformations can differ and are returned as comparison context. Test metrics are primary;
+  train/validation metrics are contextual, missing metrics remain absent, and classification and
+  regression metrics are not mixed.
+- A `Model` is an owner-owned logical registry entry. Each `ModelVersion` is monotonically numbered
+  and immutable, retaining source-run provenance, evaluation snapshot, artifact digest/size and
+  dependency metadata. Registration verifies the source skops artifact and manifest, creates an
+  independent version-specific artifact/manifest copy, and accounts for those bytes in the owner's
+  storage quota. Model name/description can change; a published version cannot.
+- A downloaded version bundle contains exactly `model.skops`, `manifest.json`, `requirements.txt` and
+  `predict.py`. The API re-verifies the artifact and manifest, uses fixed safe-loading policy, bounded
+  temporary storage and private/no-store response headers. The example predicts from raw feature
+  values without pickle/joblib.
+- Deletion requires an owner-visible impact preview and a short-lived signed confirmation bound to
+  the owner, resource and impact fingerprint. Stale previews require review again; queued/running work
+  blocks unsafe deletion. Deleting a run removes its registered versions but leaves the logical model
+  entry; deleting a version preserves its model and source run; deleting a model removes its versions;
+  deleting a dataset includes derived runs and registered versions. File keys are journaled
+  transactionally, retried by the worker, and protected by reconciliation while referenced. Quota
+  accounting follows the database resource lifecycle.
+
+### Acceptance and closure
+
+Acceptance covers owner isolation, comparison fairness and missing metrics, immutable provenance and
+version metadata, concurrent version allocation, artifact/manifest tampering, portable ZIP members
+and hashes, quota exhaustion/release, signed and stale deletion confirmations, active-work blockers,
+cascades, worker purge retry and orphan preservation. The final CP6 run also proves two actual
+worker-produced training runs, comparison-context rejection, model registration and version append,
+bundle download, confirmed deletion and migration downgrade/upgrade without loss of seeded owner data.
+
+The final repository gate passed (`550` Python tests, `26` deselected; `64` frontend tests, plus
+format/lint/type/OpenAPI/build checks). Ordinary Playwright passed `11` tests with one opt-in live
+test skipped; the separate live Chromium flow passed. Isolated PostgreSQL/Redis/worker integration
+passed `26` tests, and the migration round-trip passed. The full isolated stack-smoke wrapper passed
+and its disposable resources were verified removed. Hosted GitHub Actions run #116 passed Backend
+quality, Frontend quality and Compose integration for commit
+`2d618e46b3f2480b55240b81846f4f196c231110`. The owner formally closed Phase 6 on 2026-12-30.
+
+Phase 6 was approved on 2026-12-28 and closed on 2026-12-30. It does not include deployment, API-key
+management or online inference; those remain Phase 7. Governing decisions include
+[ADR-0004](adr/0004-artifact-format-skops.md),
+[ADR-0007](adr/0007-scope-readings.md),
+[ADR-0008](adr/0008-deletion-by-confirmed-cascade.md),
+[ADR-0009](adr/0009-resource-limits-and-global-protection.md),
+[ADR-0011](adr/0011-development-and-verification-protocol.md), and
+[ADR-0014](adr/0014-mvp-scope.md). The full contract and checkpoint record is in the
+[Phase 6 model-registry plan](phase-6-model-registry-plan.md) and [PROGRESS.md](../PROGRESS.md).
 
 ## Phase 7 — Deployments and inference API
 

@@ -1,9 +1,10 @@
 # Phase 6 — Experiments, model registry and deletion
 
-**Status:** P6-CP1 through P6-CP4 are owner-approved, committed and pushed. Hosted CI run #114 passed
-all three jobs for the final CP4 follow-up. P6-CP5 is owner-approved and being committed/pushed on
-2026-12-30; its hosted CI result will be recorded after the push. The owner authorized proceeding
-with P6-CP6 in the next conversation; implementation has not started.
+**Status:** Phase 6 is complete and was formally closed by the owner on 2026-12-30. P6-CP1 through
+P6-CP6 are owner-approved, committed and pushed. The final CP6 commit is
+`2d618e46b3f2480b55240b81846f4f196c231110`; hosted GitHub Actions run #116 passed Backend quality,
+Frontend quality and Compose integration. See the closure record in Section 6 and the project
+[progress record](../PROGRESS.md).
 
 **Governing decisions:** [ADR-0004](adr/0004-artifact-format-skops.md) (safe model artifacts),
 [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) (preprocessing contract),
@@ -181,14 +182,14 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 
 ## 4. Checkpoint sequence
 
-| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Initial status                                  |
+| Checkpoint | Scope                                                       | Exit gate                                                                                                                                                                                        | Final status                                    |
 | ---------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Approved, committed, pushed; CI passed          |
+| P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Owner-approved, committed and pushed; CI passed |
 | P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Owner-approved, committed and pushed            |
 | P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Owner-approved, committed and pushed; CI passed |
 | P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Owner-approved, committed and pushed; CI passed |
-| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Implemented locally; owner review pending       |
-| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                                     |
+| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Owner-approved, committed and pushed; CI passed |
+| P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Owner-approved, committed and pushed; CI passed |
 
 ### P6-CP1 — Experiment comparison contract and API
 
@@ -393,7 +394,8 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
   verification, reopening persisted experiment setup, dataset deletion and account security.
 - The exact disposable Compose project's containers, volumes, network, images and temporary override
   were removed and verified absent. The normal development Compose project was not touched.
-- Hosted GitHub Actions have not yet been run for CP3.
+- The final CP3 follow-up passed hosted GitHub Actions run #111 across Backend quality, Frontend
+  quality and Compose integration.
 
 ### P6-CP4 — Bundle export and model registry UI
 
@@ -455,14 +457,14 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 - The exact disposable Compose project `mccarthy-stack-smoke-20261229-071733-281aaf09`, its
   containers, volumes, network, images and temporary override were removed. The normal development
   stack was not touched.
-- Hosted CI has not run for CP4 because the checkpoint has not been approved, committed or pushed.
-  Vite continues to report its non-blocking main JavaScript chunk-size advisory (638.38 kB); the
-  evaluation-chart bundle remains separately lazy-loaded.
+- The final CP4 follow-up passed hosted GitHub Actions run #114 across Backend quality, Frontend
+  quality and Compose integration. Vite continues to report its non-blocking main JavaScript
+  chunk-size advisory (638.38 kB); the evaluation-chart bundle remains separately lazy-loaded.
 
 ### P6-CP5 — Confirmed deletion and storage lifecycle
 
-**Implementation status:** implemented, locally verified and owner-approved on 2026-12-30; being
-committed/pushed. Hosted CI is pending the approved push.
+**Implementation status:** complete, owner-approved, committed and pushed on 2026-12-30. Hosted
+GitHub Actions run #115 passed Backend quality, Frontend quality and Compose integration.
 
 **Scope**
 
@@ -526,8 +528,8 @@ committed/pushed. Hosted CI is pending the approved push.
   also invalidates experiment/model list caches.
 - Regenerated the typed OpenAPI client. No database migration, dependency or lockfile changes were
   required.
-- Replaced the obsolete CP1-era root handoff with a current CP6 continuation guide, including CP5
-  evidence and CP6's accepted scope and acceptance checklist.
+- Added a temporary root-level CP6 continuation guide with the accepted scope and test checklist;
+  that handoff was retired and removed after Phase 6 closure.
 
 **Observed verification**
 

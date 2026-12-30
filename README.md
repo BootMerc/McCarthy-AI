@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>From raw data to deployable intelligence.</strong><br />
-  A self-hosted platform in development for building, evaluating, and serving machine-learning models.
+  A self-hosted platform in development for building, evaluating, managing, and preparing machine-learning models for deployment.
 </p>
 
 <p align="center">
@@ -17,41 +17,63 @@
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose" />
 </p>
 
-McCarthy AI is being built to bring the tabular machine-learning workflow into one place: manage data, prepare experiments, train and evaluate models, keep versioned artifacts, and expose selected models through an inference API. The project is self-hosted by design, with a modular Python backend, a separate machine-learning package, and a typed web interface.
+McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, and export verified model bundles. Online deployment and inference are planned for the next development phase; they are not presented as implemented capabilities.
 
-> **Development status:** Phases 1–5 are complete. Phase 5's 14-estimator catalog, durable training workers, monitoring, evaluation, and verified artifact publication are implemented; all six Phase 5 checkpoints are owner-approved and pushed. The final Phase 5 GitHub Actions run passed all three jobs. Phase 6 (experiment history and model registry) is next. The project remains in active development and is not yet a production-ready hosted service.
+> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. All six checkpoints in each phase are owner-approved and pushed; Phase 6 GitHub Actions run #116 passed all three jobs. Phase 7 (deployments and inference API) is next. The project remains in active development and is not yet a production-ready hosted service.
 
 ---
 
 ## Project at a glance
 
-| Area                       | Current state                                                                                                                                      |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                       |
-| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                         |
-| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                               |
-| Machine-learning workflows | 14-estimator catalog, train/evaluate pipeline, durable workers, live monitoring/results, and safe artifact publication implemented and CI-verified |
-| Deployment and inference   | Planned roadmap milestone                                                                                                                          |
+| Area                       | Current state                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application foundation     | Backend, frontend, database migrations, worker services, and local Compose stack established                                                                        |
+| Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                          |
+| Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                                |
+| Machine-learning workflows | 14-estimator catalog, reproducible training/evaluation, durable workers, monitoring, run comparison, model registry, immutable versions, and verified bundle export |
+| Deployment and inference   | Phase 7 roadmap milestone; not implemented yet                                                                                                                      |
 
 ## Development timeline
 
 The project is being delivered in reviewable phases. This timeline highlights the major milestones and current progression; checkpoint-level implementation evidence is tracked separately.
 
-| Phase | Milestone                                | Status       |
-| ----- | ---------------------------------------- | ------------ |
-| 01    | Project foundation                       | **Complete** |
-| 02    | Accounts and sessions                    | **Complete** |
-| 03    | Dataset ingestion and lifecycle          | **Complete** |
-| 04    | Exploration and experiment preparation   | **Complete** |
-| 05    | Training, monitoring, and safe artifacts | **Complete** |
-| 06    | Experiments and model registry           | **Next**     |
-| 07    | Deployments and inference API            | On roadmap   |
-| 08    | Deferred framework decision              | On roadmap   |
-| 09    | End-to-end MVP acceptance and hardening  | On roadmap   |
+| Phase | Milestone                                  | Status       |
+| ----- | ------------------------------------------ | ------------ |
+| 01    | Project foundation                         | **Complete** |
+| 02    | Accounts and sessions                      | **Complete** |
+| 03    | Dataset ingestion and lifecycle            | **Complete** |
+| 04    | Exploration and experiment preparation     | **Complete** |
+| 05    | Training, monitoring, and safe artifacts   | **Complete** |
+| 06    | Experiments, model registry, and lifecycle | **Complete** |
+| 07    | Deployments and inference API              | **Next**     |
+| 08    | Deferred framework decision                | On roadmap   |
+| 09    | End-to-end MVP acceptance and hardening    | On roadmap   |
 
-Each phase is broken into smaller checkpoints with implementation, verification, and review gates. See the [development roadmap](docs/development_roadmap.md) for the maintained project plan.
+Each phase is broken into smaller checkpoints with implementation, verification, and owner-review gates. The [development roadmap](docs/development_roadmap.md) describes each phase and its checkpoint outcomes; the dedicated phase plans retain the detailed technical contracts and test evidence.
 
-Phases 1–4 are complete. Phase 5 was formally closed on 2026-12-27: all six checkpoints are owner-approved and pushed, and GitHub Actions run #68 passed Backend quality, Frontend quality and Compose integration. The completed workflow connects the experiment wizard to the estimator catalog and training queue, adds live run monitoring and evaluation results, and verifies artifact publication and deletion against real services. Phase 6 is the next planned phase. Checkpoint scope and exit evidence are maintained in the [Phase 5 training plan](docs/phase-5-training-plan.md).
+### Phase 5 — Training, monitoring, and safe artifacts
+
+Phase 5, closed on 2026-12-27, turned the experiment configuration from Phase 4 into a real, reproducible training run. It delivered:
+
+- A framework-independent catalog of 14 classification and regression estimators, with typed options, task compatibility checks, and explicit dense/sparse support. XGBoost remains optional and is never silently substituted when unavailable.
+- A shared preparation and training path that fits preprocessing and the estimator on training data only, then evaluates on the appropriate validation and held-out test partitions.
+- Durable, owner-scoped training jobs stored in PostgreSQL and dispatched to a dedicated Celery training queue, separate from ingestion. Atomic claims, heartbeat leases, bounded retries, worker-loss recovery, resource admission, and safe cancellation govern execution.
+- Authenticated run monitoring with lifecycle stages, incremental logs, evaluation metrics and curves, and browser polling that stops at terminal states.
+- Verified model artifacts containing the fitted preprocessing pipeline and estimator together. The skops-only format, fixed trust allowlist, manifest, dependency versions, file size and SHA-256 checks establish the safe save/load boundary.
+
+All six Phase 5 checkpoints are owner-approved, committed and pushed. GitHub Actions run #68 passed Backend quality, Frontend quality and Compose integration. See the [Phase 5 training plan](docs/phase-5-training-plan.md) for checkpoint scope and evidence.
+
+### Phase 6 — Experiments, model registry, and lifecycle
+
+Phase 6, closed on 2026-12-30, completed the workflow after a model has been trained. It delivered:
+
+- Owner-scoped comparison of two to four successful runs. Comparisons enforce a common evaluation context (dataset version, task, target, split, seed and pre-split row-selection settings), show task-specific metrics, and surface the model/preprocessing differences that explain each result.
+- Experiment history selection and comparison views for classification and regression, including explicit handling for missing metrics and incompatible selections.
+- A persistent model registry. A successful run can create a model or append a new immutable, numbered version. Each version retains its source-run provenance, evaluation snapshot, artifact digest and dependency metadata; registered copies count toward storage quota.
+- Portable, verified ZIP exports containing `model.skops`, `manifest.json`, `requirements.txt`, and a safe example `predict.py`. The download path rechecks the artifact and manifest and does not use pickle/joblib.
+- Owner-visible, signed-impact confirmation for deleting an experiment run, model, model version or dataset. Cascades journal affected artifacts/manifests for retryable worker cleanup; stale confirmations and active-work blockers prevent unsafe deletion, while reconciliation protects referenced files.
+
+All six Phase 6 checkpoints are owner-approved, committed and pushed. The final integration checkpoint passed the local verification suite, migration downgrade/upgrade round-trip, isolated PostgreSQL/Redis/worker tests and live Chromium workflow. GitHub Actions run #116 passed Backend quality, Frontend quality and Compose integration for CP6 commit [`2d618e4`](https://github.com/BootMerc/McCarthy-AI/commit/2d618e46b3f2480b55240b81846f4f196c231110). The closure record is in the [Phase 6 model-registry plan](docs/phase-6-model-registry-plan.md).
 
 ## What is implemented
 
@@ -63,9 +85,13 @@ Phases 1–4 are complete. Phase 5 was formally closed on 2026-12-27: all six ch
 | File ingestion           | CSV, XLSX, and XLS validation and parsing on a dedicated worker; row and column limits are enforced                                 |
 | Data inspection          | Column profiles, bounded previews, and Parquet snapshots; identifier text such as leading-zero values is preserved during ingestion |
 | Dataset lifecycle safety | Deletion-impact review, explicit confirmation, stale-impact protection, retryable file cleanup, and orphan reconciliation           |
+| Experiment history       | Persistent owner-scoped training-run history, setup reopening, and comparison of compatible successful runs                         |
+| Model registry           | Model registration, immutable version history, source-run provenance, and quota-accounted version artifacts                         |
+| Portable model bundles   | Verified ZIP export with model artifact, manifest, pinned requirements, and safe example prediction script                          |
+| Registry lifecycle       | Confirmed run/model/version deletion, dataset cascades, retryable storage purge, and referenced-file protection                     |
 | Engineering safeguards   | Typed API contract, migrations, resource limits, automated checks, and isolated real-service integration tests                      |
 
-The current dataset workflow is exercised through real PostgreSQL and Redis services, background workers, and a live Chromium browser test. The exact scope and verification record are maintained in [PROGRESS.md](PROGRESS.md).
+The completed dataset, training, comparison, registration, bundle-export and deletion workflows are exercised with automated checks. The Phase 6 exit path was verified against isolated PostgreSQL, Redis and Celery workers, plus a live Chromium browser flow. Exact checkpoint evidence is maintained in [PROGRESS.md](PROGRESS.md) and the phase plans.
 
 ## Architecture
 
