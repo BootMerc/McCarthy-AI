@@ -19,7 +19,7 @@
 
 McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, export verified model bundles, and serve bounded one-record predictions from activated deployments.
 
-> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1 deployment management, CP2 API-key lifecycle, and CP3 bounded inference runtime are owner-approved, pushed, and CI-verified. CP4 now implements activation preflight, deployment-key-authenticated prediction, strict one-record validation, and deactivation; it is undergoing owner review. The project remains in active development and is not yet a production-ready hosted service.
+> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1–CP4 deployment management, API-key lifecycle, bounded inference, activation and prediction are owner-approved, pushed and CI-verified. CP5 now implements the deployment list/detail experience and API-key management UI; it is undergoing owner review. The project remains in active development and is not yet a production-ready hosted service.
 
 ---
 
@@ -31,7 +31,7 @@ McCarthy AI brings the tabular machine-learning workflow into one self-hosted wo
 | Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                          |
 | Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                                |
 | Machine-learning workflows | 14-estimator catalog, reproducible training/evaluation, durable workers, monitoring, run comparison, model registry, immutable versions, and verified bundle export |
-| Deployment management      | Owner-scoped deployments; API-key creation, listing, revocation and rotation; activate/deactivate lifecycle                                                         |
+| Deployment management      | Owner-scoped deployments; frontend create/detail/list; activate/deactivate; API-key create, one-time reveal, rotation and revocation                                |
 | Activation and inference   | Verified activation preflight; deployment-scoped Bearer keys; bounded one-record inference; finite JSON-safe predictions and classification scores                  |
 
 ## Development timeline
