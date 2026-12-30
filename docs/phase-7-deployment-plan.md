@@ -1,6 +1,6 @@
 # Phase 7 — Deployments and inference API
 
-**Status:** P7-CP1 is the current checkpoint. Phase 7 is not complete.
+**Status:** P7-CP1 is owner-approved and pushed. P7-CP2 is the current checkpoint; Phase 7 is not complete.
 
 ## Goal
 
@@ -33,14 +33,14 @@ prediction deadlines.
 
 ## Checkpoint sequence
 
-| Checkpoint | Scope | Exit gate | State |
-| --- | --- | --- | --- |
-| P7-CP1 | Deployment persistence and owner-scoped management API | Real PostgreSQL migration; owner-isolated create/list/detail; immutable version binding; inactive-by-default state; disclosed deletion cascades | Owner-approved 2026-12-30 |
-| P7-CP2 | Deployment API-key lifecycle | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests | Planned |
-| P7-CP3 | Inference runtime and resource guards | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines | Planned |
-| P7-CP4 | Activation and public prediction API | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Planned |
-| P7-CP5 | Deployment frontend | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance | Planned |
-| P7-CP6 | Integration and Phase 7 exit | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval | Planned |
+| Checkpoint | Scope                                                  | Exit gate                                                                                                                                                        | State                     |
+| ---------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| P7-CP1     | Deployment persistence and owner-scoped management API | Real PostgreSQL migration; owner-isolated create/list/detail; immutable version binding; inactive-by-default state; disclosed deletion cascades                  | Owner-approved 2026-12-30 |
+| P7-CP2     | Deployment API-key lifecycle                           | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests                                                          | Ready for owner review    |
+| P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Planned                   |
+| P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Planned                   |
+| P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Planned                   |
+| P7-CP6     | Integration and Phase 7 exit                           | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval                             | Planned                   |
 
 ## P7-CP1 — Deployment persistence and management API
 
@@ -89,8 +89,9 @@ prediction deadlines.
   passed; frontend suite 67 passed; production-code mypy checked 55 files with no issues; Ruff,
   TypeScript, ESLint, Prettier, OpenAPI drift and production build passed.
 - The disposable Compose project was explicitly removed and its containers, network and volumes
-  verified absent. The owner approved CP1 on 2026-12-30; each changed file is being committed and
-  pushed separately.
+  verified absent. The owner approved CP1 on 2026-12-30. The final workspace Playwright correction
+  was pushed as `4b8ff01`; GitHub Actions run #152 passed Backend quality, Frontend quality and
+  Compose integration.
 
 ### Not included
 
@@ -111,6 +112,33 @@ training behavior or add the Deployments UI. Those are later checkpoints.
   constant-time digest comparison. Revocation takes effect on the next request.
 - Tests prove HMAC separation from `SECRET_KEY`, pepper rotation invalidation, no secret logging,
   show-once behavior, immediate revocation, rotation grace and `api_key_limit_reached` (`409`).
+
+### P7-CP2 implementation evidence (2026-12-31)
+
+- Added `deployment_api_keys` with deployment/owner-bound references, a unique 64-bit public prefix,
+  a fixed 32-byte digest, label, expiry/revocation timestamps and one-successor rotation ancestry.
+- Added `deployment_api_key_events` for secret-free `created`, `revoked` and `rotated` lifecycle
+  records. Both key and event rows cascade with their deployment.
+- Added the `mk_<prefix>_<secret>` generator with a 256-bit secret, HMAC-SHA-256 keyed exclusively by
+  `API_KEY_PEPPER`, strict token parsing, prefix lookup and constant-time digest comparison.
+- Added owner-scoped create/list/revoke/rotate endpoints. Create and rotate are show-once and
+  `no-store`; list responses expose only metadata. Deployment-row locking serializes key-limit and
+  rotation changes. Grace rotation retains the predecessor until expiry; zero-grace rotation revokes
+  it in the same transaction without needing a free key slot.
+- Added migration `0009_deployment_api_keys`, model/crypto/OpenAPI tests, migration round-trip checks,
+  and real-service integration coverage for limits, owner isolation, revocation, both rotation modes
+  and deletion cascades.
+- Verification: 444 backend unit tests passed; production-code mypy checked 58 files with no issues;
+  Ruff and backend formatting passed. Frontend OpenAPI types match FastAPI; TypeScript, ESLint,
+  Prettier, 67 frontend tests and the production build passed. Against isolated PostgreSQL/Redis,
+  migration `0009` applied and the downgrade to `0006` / upgrade to `0009` round-trip passed,
+  preserving existing owner data. The real-service integration suite passed 26/26, including the
+  key lifecycle and deletion cascades; live Chromium passed 1/1. `git diff --check` passed.
+- The disposable Compose project `mccarthy-stack-smoke-20261231-000204-0acbd1c6` was removed. Its
+  containers, network and volumes were verified absent; both uniquely tagged images and its
+  temporary override file were removed. The regular development Compose project was not touched.
+- P7-CP2 is ready for owner review. It remains local, uncommitted and unpushed; no hosted CI run is
+  claimed for CP2. Phase 7 continues with CP3 only after owner approval of this checkpoint.
 
 ## P7-CP3 — Inference runtime and resource guards
 
