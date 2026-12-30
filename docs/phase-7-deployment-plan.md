@@ -1,0 +1,178 @@
+# Phase 7 — Deployments and inference API
+
+**Status:** P7-CP1 is the current checkpoint. Phase 7 is not complete.
+
+## Goal
+
+Turn an immutable registered model version into a managed, API-accessible deployment. The MVP
+serves one-record predictions in the FastAPI process, protected by deployment-scoped API keys,
+bounded concurrency, a bounded verified-artifact cache, request limits and separate queue/load/
+prediction deadlines.
+
+## Accepted constraints
+
+- Follow [ADR-0002](adr/0002-inference-hosting-and-api-keys.md). The API process is the inference
+  process for the MVP; a separate inference service and hard cancellation are deferred.
+- Reuse the existing `INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
+  `API_KEYS_MAX_PER_DEPLOYMENT` settings and validation. They are existing configuration
+  groundwork, not a new Phase 7 feature.
+- A deployment binds to one immutable `ModelVersion`, never to a mutable model alias or source
+  training job. The same version may have more than one separately named deployment; each
+  deployment has its own lifecycle and API keys. The MVP does not add environment/stage concepts.
+- New deployments start inactive. Activation is not allowed until the verified load, cache-budget
+  check and schema-derived self-check are implemented. A deployment must not be shown as active
+  merely because its database record exists.
+- Public prediction requests are one raw-feature JSON object. Batch prediction is outside the MVP.
+- API-key plaintext is returned only from create/rotate, with `Cache-Control: no-store`; only a
+  pepper-keyed HMAC-SHA-256 digest and a non-secret lookup prefix are persisted.
+- Model-version deletion must cascade through dependent deployments and their keys. The Phase 7
+  integration checkpoint must extend the existing confirmed-deletion impact and purge invariants
+  rather than bypassing them.
+- No PyTorch/Hugging Face, hyperparameter search, cross-validation, sharing, S3, separate inference
+  service or multi-process inference cache is added in this phase.
+
+## Checkpoint sequence
+
+| Checkpoint | Scope | Exit gate | State |
+| --- | --- | --- | --- |
+| P7-CP1 | Deployment persistence and owner-scoped management API | Real PostgreSQL migration; owner-isolated create/list/detail; immutable version binding; inactive-by-default state; disclosed deletion cascades | Owner-approved 2026-12-30 |
+| P7-CP2 | Deployment API-key lifecycle | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests | Planned |
+| P7-CP3 | Inference runtime and resource guards | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines | Planned |
+| P7-CP4 | Activation and public prediction API | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Planned |
+| P7-CP5 | Deployment frontend | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance | Planned |
+| P7-CP6 | Integration and Phase 7 exit | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval | Planned |
+
+## P7-CP1 — Deployment persistence and management API
+
+### Scope
+
+- Add a `deployments` table with UUID identity, owner, exact model-version reference, display name,
+  lifecycle status and timestamps.
+- Enforce the model-version/owner relationship with a composite foreign key so an owner cannot
+  bind a deployment to another owner's model version.
+- Create deployments in `inactive` state. `active` is reserved for the later activation
+  checkpoint; creation alone cannot enable prediction.
+- Add owner-scoped `POST /deployments`, `GET /deployments` and `GET /deployments/{id}` endpoints.
+- Return only public deployment and registered-version metadata. Never return artifact storage
+  keys, filesystem paths, hashes that are not needed by the client, or private manifest content.
+- Use bounded pagination, stable ordering, `Cache-Control: private, no-store`, standard error
+  envelopes and generated OpenAPI types.
+- Make dependent deployment rows cascade with their immutable model version. API keys are added in
+  CP2 and must follow the same owner/deployment cascade.
+- Extend the signed deletion-impact previews for model-version, model, experiment and dataset
+  deletion to list every affected deployment (safe identity, model/version, status and deletion
+  outcome). The deployment list is part of the impact fingerprint; a changed deployment set makes
+  an old confirmation token stale. Update both the shared model/experiment deletion dialog and the
+  dataset-specific confirmation review so the cascade is visible before confirmation.
+
+### Verification
+
+- Unit/API tests cover valid creation, unknown version, cross-owner version, invalid names,
+  duplicate names for one owner, pagination, detail lookup and cross-owner `404` behavior.
+- A real PostgreSQL integration test applies the new Alembic revision and verifies the composite
+  owner constraint, model-version cascade and database checks.
+- Real-service deletion integration proves deployments are disclosed in each applicable impact and
+  are removed only through the corresponding confirmed model-version/model/experiment/dataset
+  cascade.
+- Existing registry, deletion and authentication tests remain green.
+- Full repository verification, OpenAPI drift check and `git diff --check` pass.
+
+### P7-CP1 implementation evidence (2026-12-30)
+
+- Added revision `0008_deployments`, the owner-composite model-version foreign key, per-owner
+  case-insensitive deployment-name uniqueness, and inactive-by-default deployment records.
+- Added owner-scoped `POST /deployments`, `GET /deployments`, and `GET /deployments/{id}`.
+- Extended all four confirmed-deletion previews and the frontend confirmation UI to disclose
+  deployments tied to the model versions being removed.
+- Verification: backend unit suite 429 passed; disposable PostgreSQL migration downgrade/upgrade
+  round-trip passed; 26 real-service integration tests passed; live Chromium lifecycle test 1/1
+  passed; frontend suite 67 passed; production-code mypy checked 55 files with no issues; Ruff,
+  TypeScript, ESLint, Prettier, OpenAPI drift and production build passed.
+- The disposable Compose project was explicitly removed and its containers, network and volumes
+  verified absent. The owner approved CP1 on 2026-12-30; each changed file is being committed and
+  pushed separately.
+
+### Not included
+
+CP1 does not activate or serve a deployment, create API keys, load/cache an artifact, change
+training behavior or add the Deployments UI. Those are later checkpoints.
+
+## P7-CP2 — Deployment API-key lifecycle
+
+- Create `deployment_api_keys` records scoped to one deployment, storing a public prefix, HMAC
+  digest, label, creation/expiry/revocation timestamps and rotation ancestry; never persist the
+  plaintext secret.
+- Generate 256 bits of cryptographically secure key material in the `mk_<prefix>_<secret>` format.
+- Return plaintext only once on create/rotate and mark the response `Cache-Control: no-store`.
+- List safe metadata, revoke immediately, and rotate with the configured grace period.
+- Count active keys and keys still inside their grace period toward the per-deployment limit.
+  Grace-zero rotation replaces the old key without requiring a free slot.
+- Authenticate a presented key by non-secret prefix lookup, HMAC using `API_KEY_PEPPER`, and
+  constant-time digest comparison. Revocation takes effect on the next request.
+- Tests prove HMAC separation from `SECRET_KEY`, pepper rotation invalidation, no secret logging,
+  show-once behavior, immediate revocation, rotation grace and `api_key_limit_reached` (`409`).
+
+## P7-CP3 — Inference runtime and resource guards
+
+- Add an inference-only runtime boundary; it may import safe artifact and prediction primitives but
+  must not import training workers or training execution code.
+- Verify artifact digest, manifest metadata, dependency versions, fixed skops trust types and
+  supported pipeline structure before loading. Derive required raw feature names from the fitted
+  preprocessor, not from client input or mutable model metadata.
+- Implement a bounded LRU cache keyed by model-version identity and artifact SHA-256, bounded by
+  both entry count and estimated memory. Loads are single-flight; deactivation, deletion and key
+  lifecycle changes invalidate relevant entries as required by ADR-0002.
+- Implement global and per-deployment concurrency limits. Queue saturation returns `503` with
+  `Retry-After`; a timed-out Python thread retains its slot until it actually finishes.
+- Enforce request-body bytes before JSON parsing and maximum string length after parsing.
+- Keep queue wait, cold artifact-load and prediction deadlines separate, preserving the distinct
+  `artifact_load_timeout` and `prediction_timeout` error codes.
+
+## P7-CP4 — Activation and public prediction API
+
+- Activation validates that the model fits the configured cache budget, loads it through the safe
+  runtime and completes a schema-derived synthetic self-check that never reads a real dataset row.
+- Only a successful preflight makes a deployment active. Deactivation prevents new requests and
+  evicts its cached artifact safely.
+- Add a versioned public one-record prediction endpoint authenticated only by that deployment's
+  API key; browser session cookies are not a substitute for API-key authentication.
+- Reject unknown/missing feature names, unsupported JSON values, oversized body/string input and
+  inactive deployments with stable error envelopes.
+- Return finite JSON-safe predictions; classification scores are included only where the estimator
+  provides a supported score interface. Never emit NaN or Infinity.
+- Test active/inactive behavior, per-deployment key scope, unknown/revoked keys, strict features,
+  queue saturation (`503`), body size (`413`), queue/load/prediction deadlines, cache hits/eviction
+  and non-finite output handling.
+
+## P7-CP5 — Deployment frontend
+
+- Replace the Deployments placeholder with a deployment list and detail view.
+- Create a deployment from a selected registered model version and show its inactive/active state.
+- Support activate/deactivate and explain preflight failures with safe messages.
+- Create and rotate API keys with a one-time reveal/copy flow. After dismissal, the UI must not
+  recover or display the plaintext again. List labels/prefixes/status/expiry and support revocation.
+- Show the prediction URL, request schema and copyable examples without embedding secrets.
+- Keep owner-bound data private and invalidate cached deployments/keys after mutations.
+
+## P7-CP6 — Integration and Phase 7 exit
+
+- Exercise registration of a dataset, training, model registration, deployment creation, activation,
+  key creation, real one-record prediction, key rotation/revocation, deactivation and deletion.
+- Include negative and concurrency coverage: cross-owner access, wrong deployment key, unknown or
+  revoked key, tampered/missing artifact, cache capacity, same-key single-flight load, queue
+  saturation, separate timeout codes, oversized requests, key-limit/grace semantics and concurrent
+  deployment/key lifecycle operations.
+- Extend deletion impact and cascade behavior for deployments and keys while retaining the existing
+  signed-confirmation, owner-isolation and storage-journal guarantees.
+- Run full repository verification, migration downgrade/upgrade round-trip, real PostgreSQL/
+  Redis/worker integration where relevant, the live Chromium workflow and hosted GitHub Actions.
+- Remove only the uniquely identified disposable test stack and verify cleanup. Do not disturb the
+  normal development stack or volumes.
+- Record actual evidence in `PROGRESS.md`; Phase 7 closes only after explicit owner approval.
+
+## Change control
+
+The ADRs and this plan constrain the phase. A change to artifact trust, API-key hashing, owner
+isolation, concurrency/timeout semantics, cache invalidation or deletion behavior requires review
+and an updated ADR before implementation. Each checkpoint is reviewed and approved separately;
+the plan itself does not mean later checkpoints are implemented.
