@@ -116,6 +116,29 @@ def test_wrong_expected_algorithm_is_rejected(tmp_path) -> None:
     assert caught.value.code == "artifact_algorithm_mismatch"
 
 
+def test_registered_digest_and_size_are_checked_independently_of_the_manifest(tmp_path) -> None:
+    path, manifest, _, _ = _save(tmp_path)
+
+    with pytest.raises(ModelArtifactError) as digest_error:
+        load_model_artifact(path, expected_artifact_sha256="0" * 64)
+    with pytest.raises(ModelArtifactError) as size_error:
+        load_model_artifact(path, expected_artifact_size=manifest.artifact_size + 1)
+
+    assert digest_error.value.code == "artifact_integrity_mismatch"
+    assert size_error.value.code == "artifact_integrity_mismatch"
+
+
+def test_registered_manifest_snapshot_is_checked_before_loading(tmp_path) -> None:
+    path, manifest, _, _ = _save(tmp_path)
+    expected = manifest.as_dict()
+    expected["feature_names"] = ["unregistered_feature"]
+
+    with pytest.raises(ModelArtifactError) as caught:
+        load_model_artifact(path, expected_manifest_metadata=expected)
+
+    assert caught.value.code == "artifact_metadata_mismatch"
+
+
 def test_library_version_mismatch_is_rejected(tmp_path) -> None:
     path, _, _, _ = _save(tmp_path)
     manifest_path = tmp_path / "model.skops.manifest.json"
