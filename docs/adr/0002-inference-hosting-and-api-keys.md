@@ -2,9 +2,10 @@
 
 - Status: Accepted, with the owner's additional requirements recorded below
 - Implemented in: Phase 7
-- Implementation status: P7-CP1 deployment persistence and owner-scoped management are complete
-  and owner-approved. P7-CP2 API-key lifecycle is implemented locally and ready for owner review;
-  inference execution, activation and prediction serving are not implemented. The configuration groundwork
+- Implementation status: P7-CP1 deployment persistence and P7-CP2 API-key lifecycle are complete,
+  owner-approved and pushed. P7-CP3 inference runtime and resource guards are implemented locally and
+  ready for owner review; deployment activation and public prediction serving remain P7-CP4 scope.
+  The configuration groundwork
   (`INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
   `API_KEYS_MAX_PER_DEPLOYMENT`) and its validation already exist from the earlier project
   foundation. See [PROGRESS.md](../../PROGRESS.md) and the
