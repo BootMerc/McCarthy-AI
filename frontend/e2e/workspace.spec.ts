@@ -166,10 +166,12 @@ test("workspace shell and dataset upload flow load", async ({ page }) => {
   await page.reload()
   await expect(page.getByRole("complementary")).toHaveCSS("width", "72px")
 
-  await page.locator('summary[aria-label="System status"]').click()
+  await page.locator('summary[aria-label="Account menu"]').click()
   await expect(
-    page.getByText("Live connection to the McCarthy AI backend.")
+    page.getByRole("link", { name: "Account settings" })
   ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible()
+  await page.locator('summary[aria-label="Account menu"]').click()
 
   await page.getByRole("link", { name: "Datasets" }).click()
   const datasetsHeading = page
