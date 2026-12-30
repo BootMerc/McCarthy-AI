@@ -31,6 +31,12 @@ from mccarthy_api.deletion.router import experiment_router as experiment_deletio
 from mccarthy_api.deletion.router import model_deletion_router
 from mccarthy_api.deployments.api_keys_router import router as deployment_api_keys_router
 from mccarthy_api.deployments.inference_middleware import InferenceRequestLimitMiddleware
+from mccarthy_api.deployments.inference_router import (
+    lifecycle_router as deployment_lifecycle_router,
+)
+from mccarthy_api.deployments.inference_router import (
+    prediction_router,
+)
 from mccarthy_api.deployments.inference_runtime import InferenceRuntime
 from mccarthy_api.deployments.router import router as deployments_router
 from mccarthy_api.registry.router import router as registry_router
@@ -178,7 +184,9 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
     application.include_router(training_router)
     application.include_router(registry_router)
     application.include_router(deployments_router)
+    application.include_router(deployment_lifecycle_router)
     application.include_router(deployment_api_keys_router)
+    application.include_router(prediction_router)
     application.include_router(experiment_deletion_router)
     application.include_router(model_deletion_router)
 
