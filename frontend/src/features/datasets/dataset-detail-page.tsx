@@ -1065,6 +1065,38 @@ export function DatasetDetailPage() {
                   </div>
                 )}
 
+                {(deletionImpactQuery.data.deployments ?? []).length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold">
+                      Deployments that will be deleted
+                    </h4>
+                    <div className="divide-y rounded-lg border">
+                      {(deletionImpactQuery.data.deployments ?? []).map(
+                        (deployment) => (
+                          <div
+                            key={String(deployment.id)}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                          >
+                            <div>
+                              <p className="font-medium">
+                                {String(deployment.name)}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {String(deployment.model_name)} · v
+                                {String(deployment.version_number)} ·{" "}
+                                {String(deployment.status)}
+                              </p>
+                            </div>
+                            <span className="text-xs text-muted-foreground">
+                              Will be deleted
+                            </span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {deletionImpactQuery.data.models.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-sm font-semibold">
