@@ -3,9 +3,27 @@
 - Phase 6 (experiments, model registry and deletion): **complete and owner-approved on 2026-12-30**.
   P6-CP1 through P6-CP6 are committed and pushed. CP6 is `2d618e46b3f2480b55240b81846f4f196c231110`;
   hosted GitHub Actions run #116 passed Backend quality, Frontend quality and Compose integration.
-- Current checkpoint: none. Phase 7 (deployments and inference API) is the next planned phase and
-  has not started. See `docs/development_roadmap.md` and `docs/phase-6-model-registry-plan.md` for
-  the accepted Phase 6 scope and recorded exit evidence.
+- Current checkpoint: P7-CP1 (deployment persistence and owner-scoped management API).
+  Implementation and verification are complete, and the owner approved P7-CP1 on 2026-12-30.
+  Changes are being committed and pushed one file per commit. Phase 7 remains in progress. The
+  checkpoint sequence and acceptance gates are in `docs/phase-7-deployment-plan.md`; the accepted
+  architecture is in ADR-0002.
+- P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
+  model version, enforced the owner/version relationship with a composite foreign key, added
+  case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
+  endpoints. Public responses omit private artifact storage details.
+- P7-CP1 deletion safety: model-version, model, experiment and dataset confirmed-deletion previews
+  now enumerate affected deployments. The list participates in the signed impact fingerprint, and
+  both shared and dataset-specific confirmation UIs show deployments before confirmation. Real
+  integration tests verify the corresponding database cascades.
+- P7-CP1 verification: backend unit suite **429 passed**; isolated PostgreSQL migration downgrade/
+  upgrade round-trip passed; isolated real-service integration suite **26 passed**; live Chromium
+  workflow **1/1 passed**; full frontend suite **67 passed**. Production-code mypy checked 55 files
+  with no issues; backend Ruff, frontend TypeScript/ESLint/Prettier, generated OpenAPI drift and
+  production build passed. `git diff --check` is part of the final review. The build still emits
+  the existing non-blocking Vite large-chunk advisory.
+- The latest Overview/sidebar frontend cleanup was pushed separately as `450995d` after Phase 6
+  closure; it does not change Phase 6 or Phase 7 backend behavior.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
   P5-CP6 are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six
   checkpoints are committed and pushed. See `docs/phase-4-experiment-plan.md` and
