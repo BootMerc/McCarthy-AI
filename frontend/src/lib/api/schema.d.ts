@@ -634,6 +634,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deployments/{deployment_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Deployment
+         * @description Activate only after a verified artifact passes a synthetic schema-derived self-check.
+         */
+        post: operations["activate_deployment_deployments__deployment_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deployments/{deployment_id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deactivate Deployment
+         * @description Mark a deployment inactive before evicting its model-version cache entry.
+         */
+        post: operations["deactivate_deployment_deployments__deployment_id__deactivate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/deployments/{deployment_id}/api-keys": {
         parameters: {
             query?: never;
@@ -692,6 +732,26 @@ export interface paths {
          * @description Issue a successor and retain or revoke the previous key according to grace settings.
          */
         post: operations["rotate_deployment_api_key_deployments__deployment_id__api_keys__api_key_id__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/deployments/{deployment_id}/predict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Predict Deployment
+         * @description Return one prediction using only the API key scoped to this deployment.
+         */
+        post: operations["predict_deployment_v1_deployments__deployment_id__predict_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -770,6 +830,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ClassScore
+         * @description One finite estimator score associated with a classifier label.
+         */
+        ClassScore: {
+            /** Label */
+            label: string | number | boolean | null;
+            /** Score */
+            score: number;
+        };
         /** CsrfResponse */
         CsrfResponse: {
             /** Csrf Token */
@@ -1699,6 +1769,28 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * PredictionResponse
+         * @description One prediction from an active deployment, without internal artifact metadata.
+         */
+        PredictionResponse: {
+            /**
+             * Deployment Id
+             * Format: uuid
+             */
+            deployment_id: string;
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /** Prediction */
+            prediction: string | number | boolean | null;
+            /** Score Type */
+            score_type?: ("probability" | "decision") | null;
+            /** Scores */
+            scores?: components["schemas"]["ClassScore"][] | null;
         };
         PreviewCell: string | number | boolean | null;
         /** ProfileUpdateRequest */
@@ -3443,6 +3535,68 @@ export interface operations {
             };
         };
     };
+    activate_deployment_deployments__deployment_id__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deactivate_deployment_deployments__deployment_id__deactivate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_deployment_api_keys_deployments__deployment_id__api_keys_get: {
         parameters: {
             query?: {
@@ -3563,6 +3717,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeploymentAPIKeyCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    predict_deployment_v1_deployments__deployment_id__predict_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PredictionResponse"];
                 };
             };
             /** @description Validation Error */
