@@ -18,7 +18,7 @@ pytestmark = pytest.mark.integration
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_CONFIG = REPOSITORY_ROOT / "backend" / "migrations" / "alembic.ini"
-MODEL_REGISTRY_REVISION = "0007_model_registry"
+DEPLOYMENTS_REVISION = "0008_deployments"
 
 
 def test_postgres_connectivity_and_dataset_migration() -> None:
@@ -35,7 +35,7 @@ def test_postgres_connectivity_and_dataset_migration() -> None:
 
         with engine.connect() as connection:
             current_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-        assert current_revision == MODEL_REGISTRY_REVISION
+        assert current_revision == DEPLOYMENTS_REVISION
 
         with engine.connect() as connection:
             tables = set(connection.dialect.get_table_names(connection))
@@ -50,6 +50,7 @@ def test_postgres_connectivity_and_dataset_migration() -> None:
             "storage_deletions",
             "models",
             "model_versions",
+            "deployments",
             "alembic_version",
         } <= tables
     finally:
@@ -83,6 +84,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                     "storage_deletions",
                     "models",
                     "model_versions",
+                    "deployments",
                     "alembic_version",
                 } <= tables
 
@@ -98,6 +100,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                 assert "storage_deletions" not in tables
                 assert "models" not in tables
                 assert "model_versions" not in tables
+                assert "deployments" not in tables
 
                 command.upgrade(config, "head")
                 command.check(config)
@@ -113,6 +116,7 @@ def test_domain_migrations_can_upgrade_downgrade_and_upgrade_in_temporary_schema
                     "storage_deletions",
                     "models",
                     "model_versions",
+                    "deployments",
                     "alembic_version",
                 } <= tables
             finally:
