@@ -1,6 +1,6 @@
 # Phase 7 — Deployments and inference API
 
-**Status:** P7-CP1 is owner-approved and pushed. P7-CP2 is the current checkpoint; Phase 7 is not complete.
+**Status:** P7-CP1 and P7-CP2 are owner-approved and pushed. P7-CP3 is the current checkpoint; Phase 7 is not complete.
 
 ## Goal
 
@@ -36,8 +36,8 @@ prediction deadlines.
 | Checkpoint | Scope                                                  | Exit gate                                                                                                                                                        | State                     |
 | ---------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | P7-CP1     | Deployment persistence and owner-scoped management API | Real PostgreSQL migration; owner-isolated create/list/detail; immutable version binding; inactive-by-default state; disclosed deletion cascades                  | Owner-approved 2026-12-30 |
-| P7-CP2     | Deployment API-key lifecycle                           | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests                                                          | Ready for owner review    |
-| P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Planned                   |
+| P7-CP2     | Deployment API-key lifecycle                           | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests                                                          | Owner-approved 2026-12-31 |
+| P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Ready for owner review    |
 | P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Planned                   |
 | P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Planned                   |
 | P7-CP6     | Integration and Phase 7 exit                           | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval                             | Planned                   |
@@ -137,8 +137,43 @@ training behavior or add the Deployments UI. Those are later checkpoints.
 - The disposable Compose project `mccarthy-stack-smoke-20261231-000204-0acbd1c6` was removed. Its
   containers, network and volumes were verified absent; both uniquely tagged images and its
   temporary override file were removed. The regular development Compose project was not touched.
-- P7-CP2 is ready for owner review. It remains local, uncommitted and unpushed; no hosted CI run is
-  claimed for CP2. Phase 7 continues with CP3 only after owner approval of this checkpoint.
+- The owner approved CP2 on 2026-12-31. Its 18 changed files were each committed and pushed
+  separately; final commit `5008f76`. GitHub Actions run #170 passed Backend quality, Frontend
+  quality and Compose integration.
+
+## P7-CP3 — Inference runtime and resource guards
+
+- Added optional database-bound checks to `load_model_artifact`: the artifact SHA-256, artifact size
+  and immutable manifest metadata snapshot can now be compared with values stored on `ModelVersion`.
+  The runtime does not trust a manifest merely because it agrees with the artifact beside it.
+- Added an inference-only runtime that safely resolves registered storage paths, verifies the DB
+  snapshot and fixed `skops` trust boundary, derives ordered raw feature names/types from the fitted
+  preprocessor, and estimates cache memory using the configured artifact-size factor.
+- Added an LRU cache bounded by both entry count and estimated bytes, with single-flight loads and
+  epoch-based invalidation so an old in-flight load cannot repopulate a cache after deletion or key
+  revocation.
+- Added global and per-deployment bounded admission gates. Queue saturation exposes a stable 503
+  error and `Retry-After`; load and prediction deadlines return distinct 504 codes. An admission lease
+  remains held after either timeout until the underlying non-cancellable worker thread actually ends.
+- Added pre-JSON raw-body counting for `POST /v1/deployments/{id}/predict` and iterative string/key
+  length validation. The public prediction route remains P7-CP4; CP3 supplies the guard for that
+  route without activating deployments early.
+- Connected cache invalidation to immediate key revocation, zero-grace rotation, and the existing
+  confirmed model-version/model/experiment/dataset deletion paths. Runtime startup and teardown are
+  attached to the API lifespan. Inference runtime imports do not enter training execution paths.
+- Verification: the complete backend + ML-engine unit suites passed **603 tests**; the focused
+  middleware/runtime/loader and app-boundary suite passed **44 tests**. Ruff, Python formatting,
+  production-code mypy (65 source files) and `git diff --check` passed. Generated OpenAPI types still
+  match FastAPI, and project documentation passes Prettier.
+- Against the isolated PostgreSQL/Redis/API/worker stack, Alembic applied cleanly; downgrade to
+  `0006` and upgrade back to `0009` preserved existing owner data. The real-service integration suite
+  passed **26/26**, and live Chromium passed **1/1**. This run verifies the API lifespan with the new
+  inference runtime, plus existing key-revocation and confirmed-deletion flows. The disposable
+  Compose project `mccarthy-stack-smoke-20261231-004659-83d1dd4d` was removed; its containers,
+  network, volumes, images and override file were verified absent. The regular development Compose
+  project was not touched.
+- P7-CP3 is ready for owner review. It remains local, uncommitted and unpushed; no CP3 hosted CI run
+  is claimed. Activation and the public prediction route remain P7-CP4 work.
 
 ## P7-CP3 — Inference runtime and resource guards
 
