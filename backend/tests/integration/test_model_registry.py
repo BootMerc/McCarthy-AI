@@ -32,6 +32,7 @@ from mccarthy_api.datasets.storage import (
     remove_storage_key,
     resolve_storage_path,
 )
+from mccarthy_api.deployments.models import Deployment
 from mccarthy_api.registry.models import Model, ModelVersion
 from mccarthy_ml.artifacts import save_model_artifact
 from mccarthy_ml.experiment_preview import (
@@ -160,6 +161,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
     dataset_id: UUID | None = None
     dataset_version_id: UUID | None = None
     model_id: UUID | None = None
+    deployment_id: UUID | None = None
     run_ids: list[UUID] = []
     failed_run_id: UUID | None = None
     running_run_id: UUID | None = None
@@ -528,6 +530,99 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert first_version_detail.json()["version_number"] == 1
         assert "artifact_storage_key" not in first_version_detail.json()
 
+        # A deployment is bound to one exact immutable version, is owner-scoped, and
+        # remains inactive until the later inference activation preflight is implemented.
+        deployment_version = next(
+            item
+            for item in history.json()["items"]
+            if UUID(item["source_training_job_id"]) == run_ids[2]
+        )
+        deployment_create = owner_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={
+                "model_version_id": deployment_version["id"],
+                "name": "Customer Conversion Production",
+            },
+        )
+        assert deployment_create.status_code == 201, deployment_create.text
+        assert deployment_create.headers["cache-control"] == "private, no-store"
+        deployment_body = deployment_create.json()
+        deployment_id = UUID(deployment_body["id"])
+        assert deployment_body["model_id"] == str(model_id)
+        assert deployment_body["model_name"] == "Customer Conversion Model"
+        assert deployment_body["model_version_id"] == deployment_version["id"]
+        assert deployment_body["model_version_number"] == deployment_version["version_number"]
+        assert deployment_body["status"] == "inactive"
+        assert deployment_body["activated_at"] is None
+        assert "artifact_storage_key" not in deployment_body
+        assert "storage_root" not in str(deployment_body)
+
+        duplicate_deployment = owner_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={
+                "model_version_id": deployment_version["id"],
+                "name": "customer conversion production",
+            },
+        )
+        assert duplicate_deployment.status_code == 409, duplicate_deployment.text
+        assert duplicate_deployment.json()["error"]["code"] == "deployment_name_conflict"
+
+        foreign_deployment = other_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": other_client.get("/auth/csrf").json()["csrf_token"]},
+            json={
+                "model_version_id": deployment_version["id"],
+                "name": "Foreign deployment",
+            },
+        )
+        assert foreign_deployment.status_code == 404
+        unknown_deployment_version = owner_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={"model_version_id": str(uuid4()), "name": "Unknown Version"},
+        )
+        assert unknown_deployment_version.status_code == 404
+        assert other_client.get(f"/deployments/{deployment_id}").status_code == 404
+        foreign_deployment_list = other_client.get("/deployments")
+        assert foreign_deployment_list.status_code == 200, foreign_deployment_list.text
+        assert foreign_deployment_list.json()["items"] == []
+        deployment_list = owner_client.get("/deployments", params={"limit": 10, "offset": 0})
+        assert deployment_list.status_code == 200, deployment_list.text
+        assert deployment_list.headers["cache-control"] == "private, no-store"
+        assert deployment_list.json()["total"] == 1
+        assert deployment_list.json()["items"][0]["id"] == str(deployment_id)
+        deployment_detail = owner_client.get(f"/deployments/{deployment_id}")
+        assert deployment_detail.status_code == 200, deployment_detail.text
+        assert deployment_detail.json()["model_version_id"] == deployment_version["id"]
+
+        versions_by_source_run = {
+            UUID(item["source_training_job_id"]): item for item in history.json()["items"]
+        }
+        retained_deployment_response = owner_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={
+                "model_version_id": versions_by_source_run[run_ids[0]]["id"],
+                "name": "Customer Conversion Archive",
+            },
+        )
+        assert retained_deployment_response.status_code == 201, retained_deployment_response.text
+        retained_deployment_id = UUID(retained_deployment_response.json()["id"])
+        experiment_deployment_response = owner_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={
+                "model_version_id": versions_by_source_run[run_ids[1]]["id"],
+                "name": "Customer Conversion Experiment",
+            },
+        )
+        assert experiment_deployment_response.status_code == 201, (
+            experiment_deployment_response.text
+        )
+        experiment_deployment_id = UUID(experiment_deployment_response.json()["id"])
+
         updated = owner_client.patch(
             f"/models/{model_id}",
             headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
@@ -588,9 +683,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             )
 
         # Deleting one model version must leave the logical model and its other versions intact.
-        versions_by_run = {
-            UUID(item["source_training_job_id"]): item for item in history.json()["items"]
-        }
+        versions_by_run = versions_by_source_run
         version_to_delete = versions_by_run[run_ids[2]]
         version_id_to_delete = UUID(version_to_delete["id"])
         version_impact_response = owner_client.get(
@@ -600,6 +693,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         version_impact = version_impact_response.json()
         assert version_impact["resource_type"] == "model_version"
         assert len(version_impact["model_versions"]) == 1
+        assert [item["id"] for item in version_impact["deployments"]] == [str(deployment_id)]
         assert version_impact["models"][0]["versions_remaining"] == 2
         assert not version_impact["models"][0]["will_be_empty"]
         assert (
@@ -616,6 +710,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert stale_version_delete.status_code == 409, stale_version_delete.text
         assert stale_version_delete.json()["error"]["code"] == "deletion_impact_stale"
         fresh_version_impact = stale_version_delete.json()["impact"]
+        assert [item["id"] for item in fresh_version_impact["deployments"]] == [str(deployment_id)]
         version_delete = _delete_with_impact(
             owner_client,
             f"/models/{model_id}/versions/{version_id_to_delete}",
@@ -628,6 +723,8 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         )
         with factory() as db:
             assert db.get(ModelVersion, version_id_to_delete) is None
+            assert deployment_id is not None
+            assert db.get(Deployment, deployment_id) is None
             surviving_model = db.get(Model, model_id)
             assert surviving_model is not None
             assert (
@@ -672,6 +769,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert run_impact_response.status_code == 200, run_impact_response.text
         run_impact = run_impact_response.json()
         assert len(run_impact["model_versions"]) == 1
+        assert [item["id"] for item in run_impact["deployments"]] == [str(experiment_deployment_id)]
         assert run_impact["models"][0]["versions_remaining"] == 1
         assert other_client.get(f"/experiments/{run_to_delete}/deletion-impact").status_code == 404
         run_delete = _delete_with_impact(
@@ -688,6 +786,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
                 )
                 == 0
             )
+            assert db.get(Deployment, experiment_deployment_id) is None
             assert (
                 db.scalar(
                     select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
@@ -701,6 +800,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         model_impact = model_impact_response.json()
         assert model_impact["models"][0]["will_be_deleted"] is True
         assert len(model_impact["model_versions"]) == 1
+        assert [item["id"] for item in model_impact["deployments"]] == [str(retained_deployment_id)]
         assert model_impact["experiments"][0]["will_be_deleted"] is False
         assert other_client.get(f"/models/{model_id}/deletion-impact").status_code == 404
         model_delete = _delete_with_impact(
@@ -709,6 +809,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert model_delete.status_code == 202, model_delete.text
         with factory() as db:
             assert db.get(Model, model_id) is None
+            assert db.get(Deployment, retained_deployment_id) is None
             assert (
                 db.scalar(
                     select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
@@ -827,6 +928,24 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert recreate_response.status_code == 201, recreate_response.text
         dataset_cascade_model_id = UUID(recreate_response.json()["model"]["id"])
         with factory() as db:
+            dataset_cascade_version = db.scalar(
+                select(ModelVersion).where(ModelVersion.model_id == dataset_cascade_model_id)
+            )
+            assert dataset_cascade_version is not None
+            dataset_cascade_version_id = dataset_cascade_version.id
+        dataset_cascade_deployment_response = owner_client.post(
+            "/deployments",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={
+                "model_version_id": str(dataset_cascade_version_id),
+                "name": "Dataset Cascade Deployment",
+            },
+        )
+        assert dataset_cascade_deployment_response.status_code == 201, (
+            dataset_cascade_deployment_response.text
+        )
+        dataset_cascade_deployment_id = UUID(dataset_cascade_deployment_response.json()["id"])
+        with factory() as db:
             dataset_version_row = db.get(DatasetVersion, dataset_version_id)
             assert dataset_version_row is not None
             model_version_row = db.scalar(
@@ -869,6 +988,9 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             item["model_id"] == str(dataset_cascade_model_id)
             for item in dataset_impact["model_versions"]
         )
+        assert [item["id"] for item in dataset_impact["deployments"]] == [
+            str(dataset_cascade_deployment_id)
+        ]
         assert any(
             item["id"] == str(run_ids[2]) and item["will_be_deleted"]
             for item in dataset_impact["experiments"]
@@ -881,6 +1003,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert dataset_delete.json()["files_queued"] == len(expected_dataset_keys)
         with factory() as db:
             assert db.get(Dataset, dataset_id) is None
+            assert db.get(Deployment, dataset_cascade_deployment_id) is None
             assert db.get(TrainingJob, run_ids[0]) is None
             assert db.get(TrainingJob, run_ids[2]) is None
             assert db.get(TrainingJob, failed_run_id) is None
