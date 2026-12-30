@@ -1,8 +1,8 @@
-"""Prove the model-registry migration can round-trip without losing owner data.
+"""Prove registry and deployment migrations round-trip without losing owner data.
 
 This script is run only inside the uniquely named disposable Compose smoke project.
-It seeds pre-registry records, downgrades one revision, upgrades to head again, and
-checks that both the old records and the registry schema are intact.
+It seeds pre-registry records, downgrades the registry/deployment revisions, upgrades to
+head again, and checks that the old records and latest schema are intact.
 """
 
 from __future__ import annotations
@@ -115,16 +115,16 @@ def main() -> None:
                 )
                 is not None
             )
-        print("PASS: downgrade to 0006 removed only the registry schema and preserved owner data.")
+        print("PASS: downgrade to 0006 removed registry/deployment schema and preserved owner data.")
 
         command.upgrade(config, "head")
         downgraded = False
         with engine.connect() as connection:
             inspector = inspect(connection)
             tables = set(inspector.get_table_names())
-            assert {"models", "model_versions"}.issubset(tables)
+            assert {"models", "model_versions", "deployments"}.issubset(tables)
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0007_model_registry"
+                "0008_deployments"
             )
             unique_constraints = {
                 item["name"] for item in inspector.get_unique_constraints("training_jobs")
@@ -134,6 +134,30 @@ def main() -> None:
                 item["name"] for item in inspector.get_check_constraints("model_versions")
             }
             assert "ck_model_versions_artifact_sha256" in check_constraints
+            model_version_unique_constraints = {
+                item["name"] for item in inspector.get_unique_constraints("model_versions")
+            }
+            assert "uq_model_versions_id_owner" in model_version_unique_constraints
+            deployment_checks = {
+                item["name"] for item in inspector.get_check_constraints("deployments")
+            }
+            assert {
+                "ck_deployments_name_length",
+                "ck_deployments_status",
+            } <= deployment_checks
+            deployment_foreign_keys = {
+                item["name"]: item for item in inspector.get_foreign_keys("deployments")
+            }
+            deployment_version_fk = deployment_foreign_keys[
+                "fk_deployments_model_version_owner"
+            ]
+            assert deployment_version_fk["constrained_columns"] == [
+                "model_version_id",
+                "owner_id",
+            ]
+            assert deployment_version_fk["referred_table"] == "model_versions"
+            assert deployment_version_fk["referred_columns"] == ["id", "owner_id"]
+            assert deployment_version_fk["options"]["ondelete"] == "CASCADE"
             trigger_exists = connection.scalar(
                 text(
                     "SELECT EXISTS (SELECT 1 FROM pg_trigger "
@@ -153,7 +177,7 @@ def main() -> None:
             assert training_job is not None and training_job.dataset_version_id == version_id
             db.delete(owner)
             db.commit()
-        print("PASS: upgrade to 0007 restored registry constraints and preserved all seeded rows.")
+        print("PASS: upgrade to 0008 restored registry/deployment constraints and preserved owner data.")
     finally:
         if downgraded:
             # Leave the shared disposable integration database at head even after a failed
