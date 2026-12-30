@@ -15,6 +15,7 @@ from mccarthy_api.accounts.dependencies import get_current_user
 from mccarthy_api.accounts.models import User
 from mccarthy_api.core.database import get_db
 from mccarthy_api.deployments.api_key_service import api_key_status, generate_api_key
+from mccarthy_api.deployments.inference_runtime import evict_cached_versions
 from mccarthy_api.deployments.models import Deployment, DeploymentAPIKey, DeploymentAPIKeyEvent
 
 router = APIRouter(
@@ -235,6 +236,7 @@ def list_deployment_api_keys(
 def revoke_deployment_api_key(
     deployment_id: UUID,
     api_key_id: UUID,
+    request: Request,
     response: Response,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
@@ -266,6 +268,10 @@ def revoke_deployment_api_key(
         )
         db.commit()
         db.refresh(record)
+        evict_cached_versions(
+            getattr(request.app.state, "inference_runtime", None),
+            [deployment.model_version_id],
+        )
     _no_store(response)
     return _key_response(record)
 
@@ -340,6 +346,11 @@ def rotate_deployment_api_key(
     db.commit()
     db.refresh(previous)
     db.refresh(successor)
+    if grace_hours == 0:
+        evict_cached_versions(
+            getattr(request.app.state, "inference_runtime", None),
+            [deployment.model_version_id],
+        )
     # The successor is deliberately shown once. The old key's expiry/revocation is
     # persisted in the same transaction as its replacement.
     assert previous.expires_at == previous_expires_at
