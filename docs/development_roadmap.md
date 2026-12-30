@@ -241,15 +241,33 @@ management or online inference; those remain Phase 7. Governing decisions includ
 
 ## Phase 7 — Deployments and inference API
 
-Add deployment lifecycle and API-key creation, show-once responses, HMAC-SHA-256 key hashing with
-`API_KEY_PEPPER`, revocation and rotation. Serve one-record predictions in the API process with
-bounded concurrency, body/string-size checks, a bounded artifact cache and separate queue/load/
-prediction deadlines.
+**Goal:** turn an immutable registered model version into a managed, API-accessible deployment.
+The MVP serves single-record predictions inside the FastAPI process, protected by deployment-scoped
+API keys, a bounded verified-artifact cache, bounded concurrency, request limits and independent
+queue/load/prediction deadlines. The existing inference/API-key settings are configuration
+groundwork from the earlier foundation; they are not deployed inference functionality.
 
-**Acceptance:** tests cover key secrecy, HMAC derivation, rotation and grace-period capacity,
-revocation, request size, concurrency saturation, cache behavior, artifact-load timeout and
-prediction timeout with their distinct error codes. See
-[ADR-0002](adr/0002-inference-hosting-and-api-keys.md).
+### Checkpoint sequence
+
+| Checkpoint | Scope | Current state |
+| ---------- | ----- | ------------- |
+| P7-CP1 | Deployment persistence and owner-scoped management API | Ready for owner review |
+| P7-CP2 | API-key generation, HMAC storage, show-once delivery, revocation and grace rotation | Planned |
+| P7-CP3 | Safe inference runtime, verified artifact cache and resource guards | Planned |
+| P7-CP4 | Deployment activation and public one-record prediction API | Planned |
+| P7-CP5 | Deployment and API-key frontend | Planned |
+| P7-CP6 | Real-service integration, security/negative coverage and Phase 7 exit | Planned |
+
+The checkpoint contracts and verification gates are in the
+[Phase 7 deployment plan](phase-7-deployment-plan.md). Each checkpoint is implemented and
+reviewed separately; approval of the plan does not mark later checkpoints complete.
+
+**Acceptance:** tests cover key secrecy and HMAC derivation, rotation and grace-period capacity,
+revocation, owner/deployment key isolation, request size, concurrency saturation, cache behavior,
+activation self-check, artifact-load timeout and prediction timeout with their distinct error codes.
+The full lifecycle and deletion cascades must pass against real services before Phase 7 closes.
+See [ADR-0002](adr/0002-inference-hosting-and-api-keys.md) and
+[ADR-0008](adr/0008-deletion-by-confirmed-cascade.md).
 
 ## Phase 8 — Deferred framework decision
 
