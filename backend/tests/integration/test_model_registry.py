@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -17,11 +19,13 @@ from uuid import UUID, uuid4
 import httpx
 import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError
 
 from mccarthy_api.accounts.models import User
 from mccarthy_api.accounts.passwords import hash_password
+from mccarthy_api.app import create_app
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import get_settings
 from mccarthy_api.core.storage_accounting import owner_storage_usage_bytes
@@ -32,7 +36,8 @@ from mccarthy_api.datasets.storage import (
     remove_storage_key,
     resolve_storage_path,
 )
-from mccarthy_api.deployments.models import Deployment
+from mccarthy_api.deployments.api_key_service import authenticate_deployment_api_key
+from mccarthy_api.deployments.models import Deployment, DeploymentAPIKey, DeploymentAPIKeyEvent
 from mccarthy_api.registry.models import Model, ModelVersion
 from mccarthy_ml.artifacts import save_model_artifact
 from mccarthy_ml.experiment_preview import (
@@ -122,6 +127,14 @@ def _delete_with_impact(client: httpx.Client, path: str, impact_token: str) -> h
     )
 
 
+def _post_with_csrf(
+    client: httpx.Client, path: str, payload: dict[str, object] | None = None
+) -> httpx.Response:
+    """Send one authenticated JSON mutation with the current session's CSRF token."""
+    csrf_token = client.get("/auth/csrf").json()["csrf_token"]
+    return client.post(path, headers={"X-CSRF-Token": csrf_token}, json=payload)
+
+
 def _wait_for_storage_purge(
     factory,
     settings,
@@ -162,6 +175,8 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
     dataset_version_id: UUID | None = None
     model_id: UUID | None = None
     deployment_id: UUID | None = None
+    api_key_ids: list[UUID] = []
+    retained_api_key_ids: list[UUID] = []
     run_ids: list[UUID] = []
     failed_run_id: UUID | None = None
     running_run_id: UUID | None = None
@@ -597,6 +612,182 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert deployment_detail.status_code == 200, deployment_detail.text
         assert deployment_detail.json()["model_version_id"] == deployment_version["id"]
 
+        # Key plaintext is returned once; PostgreSQL retains only the API_KEY_PEPPER HMAC.
+        key_create = _post_with_csrf(
+            owner_client,
+            f"/deployments/{deployment_id}/api-keys",
+            {"label": "Release automation"},
+        )
+        assert key_create.status_code == 201, key_create.text
+        assert key_create.headers["cache-control"] == "no-store"
+        first_key_body = key_create.json()
+        first_key_id = UUID(first_key_body["id"])
+        first_key_token = first_key_body["key"]
+        api_key_ids.append(first_key_id)
+        assert first_key_body["status"] == "active"
+        assert first_key_body["label"] == "Release automation"
+        assert first_key_body["prefix"] in first_key_token
+        assert len(first_key_token.rsplit("_", maxsplit=1)[1]) == 64
+        with factory() as db:
+            stored_key = db.get(DeploymentAPIKey, first_key_id)
+            assert stored_key is not None
+            expected_digest = hmac.new(
+                settings.api_key_pepper.get_secret_value().encode("utf-8"),
+                first_key_token.encode("ascii"),
+                hashlib.sha256,
+            ).digest()
+            assert stored_key.key_digest == expected_digest
+            assert len(stored_key.key_digest) == 32
+            assert authenticate_deployment_api_key(db, first_key_token, settings) is stored_key
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKeyEvent.id)).where(
+                        DeploymentAPIKeyEvent.api_key_id == first_key_id,
+                        DeploymentAPIKeyEvent.event_type == "created",
+                    )
+                )
+                == 1
+            )
+
+        key_list = owner_client.get(f"/deployments/{deployment_id}/api-keys")
+        assert key_list.status_code == 200, key_list.text
+        assert key_list.headers["cache-control"] == "private, no-store"
+        assert first_key_token not in json.dumps(key_list.json())
+        assert "key_digest" not in json.dumps(key_list.json())
+        assert other_client.get(f"/deployments/{deployment_id}/api-keys").status_code == 404
+        missing_key_revoke = _post_with_csrf(
+            owner_client,
+            f"/deployments/{deployment_id}/api-keys/{uuid4()}/revoke",
+        )
+        assert missing_key_revoke.status_code == 404
+        foreign_key_create = _post_with_csrf(
+            other_client,
+            f"/deployments/{deployment_id}/api-keys",
+            {"label": "Foreign key"},
+        )
+        assert foreign_key_create.status_code == 404
+
+        # Fill the configured active-key allowance and verify creation is bounded.
+        remaining_key_ids: list[UUID] = []
+        remaining_key_tokens: list[str] = []
+        for index in range(1, settings.api_keys_max_per_deployment):
+            additional_key = _post_with_csrf(
+                owner_client,
+                f"/deployments/{deployment_id}/api-keys",
+                {"label": f"Automation {index}"},
+            )
+            assert additional_key.status_code == 201, additional_key.text
+            remaining_key_ids.append(UUID(additional_key.json()["id"]))
+            remaining_key_tokens.append(additional_key.json()["key"])
+            api_key_ids.append(remaining_key_ids[-1])
+
+        over_limit_key = _post_with_csrf(
+            owner_client,
+            f"/deployments/{deployment_id}/api-keys",
+            {"label": "Over limit"},
+        )
+        assert over_limit_key.status_code == 409, over_limit_key.text
+        assert over_limit_key.json()["error"]["code"] == "api_key_limit_reached"
+
+        if settings.api_key_rotation_grace_hours > 0:
+            full_rotation = _post_with_csrf(
+                owner_client,
+                f"/deployments/{deployment_id}/api-keys/{first_key_id}/rotate",
+            )
+            assert full_rotation.status_code == 409, full_rotation.text
+            assert full_rotation.json()["error"]["code"] == "api_key_limit_reached"
+
+        with factory() as db:
+            assert authenticate_deployment_api_key(db, first_key_token, settings) is not None
+        revoked = _post_with_csrf(
+            owner_client,
+            f"/deployments/{deployment_id}/api-keys/{first_key_id}/revoke",
+        )
+        assert revoked.status_code == 200, revoked.text
+        assert revoked.headers["cache-control"] == "no-store"
+        assert revoked.json()["status"] == "revoked"
+        with factory() as db:
+            assert authenticate_deployment_api_key(db, first_key_token, settings) is None
+        repeated_revoke = _post_with_csrf(
+            owner_client,
+            f"/deployments/{deployment_id}/api-keys/{first_key_id}/revoke",
+        )
+        assert repeated_revoke.status_code == 200, repeated_revoke.text
+        with factory() as db:
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKeyEvent.id)).where(
+                        DeploymentAPIKeyEvent.api_key_id == first_key_id,
+                        DeploymentAPIKeyEvent.event_type == "revoked",
+                    )
+                )
+                == 1
+            )
+
+        if settings.api_key_rotation_grace_hours == 0:
+            replacement_key = _post_with_csrf(
+                owner_client,
+                f"/deployments/{deployment_id}/api-keys",
+                {"label": "Zero grace replacement"},
+            )
+            assert replacement_key.status_code == 201, replacement_key.text
+            zero_grace_target_id = UUID(replacement_key.json()["id"])
+            zero_grace_target_token = replacement_key.json()["key"]
+            api_key_ids.append(zero_grace_target_id)
+            zero_grace_rotation = _post_with_csrf(
+                owner_client,
+                f"/deployments/{deployment_id}/api-keys/{zero_grace_target_id}/rotate",
+            )
+            assert zero_grace_rotation.status_code == 201, zero_grace_rotation.text
+            zero_grace_successor = zero_grace_rotation.json()
+            zero_grace_successor_id = UUID(zero_grace_successor["id"])
+            api_key_ids.append(zero_grace_successor_id)
+            assert zero_grace_successor["key"]
+            assert zero_grace_rotation.headers["cache-control"] == "no-store"
+            with factory() as db:
+                assert (
+                    authenticate_deployment_api_key(db, zero_grace_target_token, settings) is None
+                )
+                assert (
+                    authenticate_deployment_api_key(db, zero_grace_successor["key"], settings)
+                    is not None
+                )
+        elif remaining_key_ids:
+            # Revoking one key freed a slot, so a normal grace rotation can proceed.
+            rotation_target_id = remaining_key_ids[0]
+            rotation_target_token = remaining_key_tokens[0]
+            rotated = _post_with_csrf(
+                owner_client,
+                f"/deployments/{deployment_id}/api-keys/{rotation_target_id}/rotate",
+            )
+            assert rotated.status_code == 201, rotated.text
+            assert rotated.headers["cache-control"] == "no-store"
+            rotated_body = rotated.json()
+            rotated_id = UUID(rotated_body["id"])
+            api_key_ids.append(rotated_id)
+            assert rotated_body["rotated_from_id"] == str(rotation_target_id)
+            with factory() as db:
+                old_record = db.get(DeploymentAPIKey, rotation_target_id)
+                assert old_record is not None
+                assert old_record.expires_at is not None
+                assert (
+                    authenticate_deployment_api_key(db, rotation_target_token, settings)
+                    is old_record
+                )
+                assert (
+                    authenticate_deployment_api_key(db, rotated_body["key"], settings) is not None
+                )
+                assert (
+                    db.scalar(
+                        select(func.count(DeploymentAPIKeyEvent.id)).where(
+                            DeploymentAPIKeyEvent.api_key_id == rotation_target_id,
+                            DeploymentAPIKeyEvent.related_api_key_id == rotated_id,
+                            DeploymentAPIKeyEvent.event_type == "rotated",
+                        )
+                    )
+                    == 1
+                )
+
         versions_by_source_run = {
             UUID(item["source_training_job_id"]): item for item in history.json()["items"]
         }
@@ -610,6 +801,44 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         )
         assert retained_deployment_response.status_code == 201, retained_deployment_response.text
         retained_deployment_id = UUID(retained_deployment_response.json()["id"])
+
+        # Exercise zero-grace replacement at a one-key limit using the same real services.
+        # The in-process app changes only this test instance's approved settings.
+        zero_grace_settings = settings.model_copy(
+            update={"api_key_rotation_grace_hours": 0, "api_keys_max_per_deployment": 1}
+        )
+        with TestClient(
+            create_app(settings=zero_grace_settings), client=("127.0.0.1", 50000)
+        ) as zero_grace_client:
+            _login(zero_grace_client, email, password)
+            zero_grace_create = _post_with_csrf(
+                zero_grace_client,
+                f"/deployments/{retained_deployment_id}/api-keys",
+                {"label": "Immediate replacement"},
+            )
+            assert zero_grace_create.status_code == 201, zero_grace_create.text
+            zero_grace_old = zero_grace_create.json()
+            zero_grace_old_id = UUID(zero_grace_old["id"])
+            retained_api_key_ids.append(zero_grace_old_id)
+            zero_grace_old_token = zero_grace_old["key"]
+            zero_grace_rotate = _post_with_csrf(
+                zero_grace_client,
+                f"/deployments/{retained_deployment_id}/api-keys/{zero_grace_old_id}/rotate",
+            )
+            assert zero_grace_rotate.status_code == 201, zero_grace_rotate.text
+            zero_grace_new = zero_grace_rotate.json()
+            retained_api_key_ids.append(UUID(zero_grace_new["id"]))
+            assert zero_grace_new["rotated_from_id"] == str(zero_grace_old_id)
+            with factory() as db:
+                old_zero_grace_record = db.get(DeploymentAPIKey, zero_grace_old_id)
+                assert old_zero_grace_record is not None
+                assert old_zero_grace_record.revoked_at is not None
+                assert old_zero_grace_record.expires_at is None
+                assert authenticate_deployment_api_key(db, zero_grace_old_token, settings) is None
+                assert (
+                    authenticate_deployment_api_key(db, zero_grace_new["key"], settings) is not None
+                )
+
         experiment_deployment_response = owner_client.post(
             "/deployments",
             headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
@@ -725,6 +954,22 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             assert db.get(ModelVersion, version_id_to_delete) is None
             assert deployment_id is not None
             assert db.get(Deployment, deployment_id) is None
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKey.id)).where(
+                        DeploymentAPIKey.id.in_(api_key_ids)
+                    )
+                )
+                == 0
+            )
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKeyEvent.id)).where(
+                        DeploymentAPIKeyEvent.api_key_id.in_(api_key_ids)
+                    )
+                )
+                == 0
+            )
             surviving_model = db.get(Model, model_id)
             assert surviving_model is not None
             assert (
@@ -810,6 +1055,22 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         with factory() as db:
             assert db.get(Model, model_id) is None
             assert db.get(Deployment, retained_deployment_id) is None
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKey.id)).where(
+                        DeploymentAPIKey.id.in_(retained_api_key_ids)
+                    )
+                )
+                == 0
+            )
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKeyEvent.id)).where(
+                        DeploymentAPIKeyEvent.api_key_id.in_(retained_api_key_ids)
+                    )
+                )
+                == 0
+            )
             assert (
                 db.scalar(
                     select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
