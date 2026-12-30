@@ -5,9 +5,10 @@
   hosted GitHub Actions run #116 passed Backend quality, Frontend quality and Compose integration.
 - P7-CP1 (deployment persistence and owner-scoped management API) is complete, owner-approved and
   pushed. Its final Playwright correction is `4b8ff01`; GitHub Actions run #152 passed all three jobs.
-  Current checkpoint: P7-CP2 (deployment API-key lifecycle). Phase 7 remains in progress. The
-  checkpoint sequence and acceptance gates are in `docs/phase-7-deployment-plan.md`; the accepted
-  architecture is in ADR-0002.
+  P7-CP2 (deployment API-key lifecycle) is also complete, owner-approved and pushed as 18 separate
+  one-file commits. Final commit `5008f76`; GitHub Actions run #170 passed Backend quality, Frontend
+  quality and Compose integration. Current checkpoint: P7-CP3 (inference runtime and resource
+  guards). Phase 7 remains in progress. See `docs/phase-7-deployment-plan.md` and ADR-0002.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
@@ -24,18 +25,31 @@
   the existing non-blocking Vite large-chunk advisory.
 - P7-CP1 hosted closure: commit `4b8ff019fbbd9dd604d00e3a2bf20570f21313f7` is synchronized on
   `main`; GitHub Actions run #152 passed Backend quality, Frontend quality and Compose integration.
-- P7-CP2 is implemented locally and ready for owner review; it remains uncommitted/unpushed. Added deployment-scoped API-key
-  and secret-free lifecycle-event models, migration `0009_deployment_api_keys`, 256-bit key
-  generation with `API_KEY_PEPPER` HMAC-SHA-256 digests, owner-scoped create/list/revoke/rotate APIs,
-  show-once responses, immediate revocation and configurable grace rotation. Backend unit tests
-  passed **444**; Ruff, formatting and production-code mypy (58 files) passed. Frontend OpenAPI
-  types match FastAPI; TypeScript, ESLint, Prettier, **67 frontend tests** and production build
-  passed. Against isolated PostgreSQL/Redis, migration `0009` applied and downgraded to `0006` then
-  upgraded to `0009` while preserving owner data; **26/26 real-service integration tests** and the
-  live Chromium flow **1/1** passed. The disposable stack `mccarthy-stack-smoke-20261231-000204-0acbd1c6`
-  was removed with zero remaining containers, volumes or networks; its images and override file
-  were also removed. The regular development Compose project was untouched. CP2 remains uncommitted
-  and unpushed; no hosted CI result is claimed and owner approval is pending.
+- P7-CP2 added deployment-scoped API-key and secret-free lifecycle-event models, migration
+  `0009_deployment_api_keys`, 256-bit key generation with `API_KEY_PEPPER` HMAC-SHA-256 digests,
+  owner-scoped create/list/revoke/rotate APIs, show-once responses, immediate revocation and
+  configurable grace rotation. Backend unit tests passed **444**; Ruff, formatting and production-code
+  mypy (58 files) passed. Frontend OpenAPI types match FastAPI; TypeScript, ESLint, Prettier,
+  **67 frontend tests** and production build passed. Against isolated PostgreSQL/Redis, migration
+  `0009` applied and downgraded to `0006` then upgraded to `0009` while preserving owner data;
+  **26/26 real-service integration tests** and the live Chromium flow **1/1** passed. The disposable
+  stack `mccarthy-stack-smoke-20261231-000204-0acbd1c6` was removed with zero remaining containers,
+  volumes or networks; its images and override file were also removed. The regular development
+  Compose project was untouched. The 18 individual file commits are pushed; GitHub Actions run #170
+  passed Backend quality, Frontend quality and Compose integration.
+- P7-CP3 is implemented locally and ready for owner review; it remains uncommitted/unpushed. Added a
+  database-snapshot-bound verified artifact loader, schema-derived raw feature contract, byte/entry-
+  bounded single-flight LRU, global/per-deployment admission control, deferred slot release after 504
+  timeouts, separate load and prediction deadlines, pre-parse prediction body-size middleware,
+  iterative string-length checks and cache eviction hooks for revocation and confirmed deletion.
+  The full backend + ML-engine unit suites passed **603 tests**; the focused CP3 suite passed **44**.
+  Ruff, formatting, `git diff --check` and production-code mypy (65 files) passed. Against the
+  isolated real-service stack, migration downgrade/upgrade passed, **26/26 integration tests** passed
+  and live Chromium passed **1/1**. Disposable project `mccarthy-stack-smoke-20261231-004659-83d1dd4d`
+  was cleaned and verified to have zero containers, volumes or networks; its images and override
+  file were removed. The regular development Compose project was untouched. OpenAPI type consistency
+  and documentation formatting passed. CP3 has no hosted CI result yet; activation and the public
+  prediction route remain P7-CP4 scope.
 - The latest Overview/sidebar frontend cleanup was pushed separately as `450995d` after Phase 6
   closure; it does not change Phase 6 or Phase 7 backend behavior.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
