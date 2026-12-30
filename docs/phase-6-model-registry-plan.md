@@ -548,8 +548,8 @@ committed/pushed. Hosted CI is pending the approved push.
   volumes, network and temporary override were removed and verified absent. The normal development
   Compose project was not running and was not touched.
 - Production build retains the non-blocking Vite main-chunk advisory (main JavaScript 654.89 kB;
-  lazy evaluation-chart chunk 433.79 kB). CP5 hosted CI is pending the approved push and will be
-  recorded after its actual result is observed.
+  lazy evaluation-chart chunk 433.79 kB). CP5 hosted GitHub Actions run #115 passed all three
+  required jobs for the approved push.
 
 ### P6-CP6 — Integration and Phase 6 exit
 
@@ -620,8 +620,13 @@ must receive an explicit decision and an updated ADR before implementation.
    entry remains visible with zero versions; model and dataset deletions follow the cascades above.
 
 The plan is approved. P6-CP1 through P6-CP4 are owner-approved, committed and pushed; hosted CI run
-#114 passed all three jobs for the final CP4 follow-up. P6-CP5 has passed local repository
-verification, real PostgreSQL/Redis/worker integration and live Chromium verification. CP5 is
-awaiting owner review; hosted CI has not run for this uncommitted checkpoint. P6-CP6 remains gated by
-separate owner review. Work stops after each checkpoint until the owner approves the next one. Any
-change to the accepted plan decisions requires review before implementation.
+#114 passed all three jobs for the final CP4 follow-up. P6-CP5 is owner-approved and pushed as
+`2b0dcaae80c92753bc5c3c0783193e321aabf8e2`; hosted GitHub Actions run #115 passed all three
+required jobs. P6-CP6 is implemented locally and remains uncommitted. Its repository gate passed
+(`550` Python tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint, Prettier, OpenAPI consistency
+and production build). The full isolated stack-smoke wrapper passed image build, Compose startup,
+migration, migration downgrade/upgrade round-trip, real PostgreSQL/Redis/worker integration
+(`26 passed`) and live Chromium (`1 passed`). Its exact disposable resources were removed and
+verified absent. CP6 hosted CI and final owner review are pending; Phase 6 remains open. Work stops
+after each checkpoint until the owner approves the next one. Any change to the accepted plan
+decisions requires review before implementation.

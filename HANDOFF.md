@@ -4,9 +4,9 @@
 - Purpose: continue Phase 6 in a new conversation, starting with P6-CP6 — Integration and Phase 6 exit.
 - Repository: C:\Dev\mccarthy-ai.
 - Remote: origin → BootMerc/McCarthy-AI, branch main.
-- Current checkpoint: P6-CP5 (confirmed deletion and storage lifecycle) is owner-approved, locally verified, and being committed/pushed as this handoff is prepared. Check git log -1 and GitHub Actions for the actual pushed commit and hosted CI result; do not infer either from this document.
-- Next checkpoint: P6-CP6. The owner explicitly said the next conversation should continue with CP6. Its scope and acceptance criteria are already defined in docs/phase-6-model-registry-plan.md.
-- Phase 6 is not closed yet. Do not start Phase 7 as part of CP6.
+- Current checkpoint: P6-CP6 (integration and Phase 6 exit) is in progress locally and uncommitted. CP5 is owner-approved and pushed as `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`; hosted GitHub Actions run #115 passed all three required jobs.
+- CP6 current base: `2b0dcaae80c92753bc5c3c0783193e321aabf8e2` on `main` (`origin/main` matched at the last check). CP6 changes span implementation, test and documentation files; inspect `git status` and the complete diff before proceeding.
+- The full isolated stack-smoke wrapper now passes end to end, including migration round-trip, 26 real-service integration tests and the live Chromium flow; the exact disposable project was cleaned and verified absent. CP6 hosted CI after an explicitly approved push and final owner review remain outstanding. Phase 6 is not closed; do not start Phase 7 as part of CP6.
 
 ## 1. Read first and verify state
 
@@ -30,7 +30,7 @@ In PowerShell, from the repository root, refresh the Git snapshot:
     git diff --stat
     git diff --cached --stat
 
-Expected state after the CP5 push: branch main, synchronized with origin/main, and a clean working tree. Verify the actual commit SHA and workflow run rather than relying on the expected state above. The CP5 implementation commit should be the commit that introduced the new backend/mccarthy_api/deletion/ and frontend/src/features/deletion/ modules together with the dataset, experiment and registry deletion changes. A docs/handoff follow-up commit may appear after it.
+The expected base is branch `main` at the CP5 commit above, synchronized with `origin/main`; the CP6 worktree is intentionally dirty and uncommitted. Verify the actual state and inspect every changed file rather than assuming this note is current.
 
 ## 2. Working agreement
 
@@ -87,11 +87,23 @@ Observed on the final CP5 implementation tree:
 - Production build retains a non-blocking Vite bundle advisory (main JavaScript 654.89 kB; lazy evaluation-chart chunk 433.79 kB).
 - The final disposable Compose project was removed after exact-name confirmation. Its containers, three volumes, network, temporary override and tagged test images were verified absent. The regular development Compose project was not running and was not touched.
 
-The CP5 hosted CI result must be checked for the actual push commit. PROGRESS.md and the Phase 6 plan should record the run number and three required job outcomes after inspection.
+CP5 hosted CI is confirmed: run #115 passed all three required jobs for commit `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`.
 
 ## 5. P6-CP6 — Integration and Phase 6 exit
 
 This checkpoint's detailed scope is already accepted in docs/phase-6-model-registry-plan.md under P6-CP6 — Integration and Phase 6 exit. Use that section as the contract; do not replace it with a narrower smoke test.
+
+### Current CP6 implementation and observed evidence
+
+- The real training-worker integration test now submits a second compatible run through the API and waits for the worker, rather than fabricating a successful comparison record. It also checks rejection after a persisted comparison-context mismatch.
+- The registry integration test now exercises same-size artifact/manifest tampering and quota exhaustion through the API. Existing cases cover failed-run rejection, owner isolation, concurrent version allocation, registration/deletion races, stale delete confirmation, active-run blockers, and version/model/run/dataset cascades.
+- The live browser test now submits a second worker-backed run, compares both runs, registers the first, appends the second as an immutable version and downloads/inspects the real ZIP bundle.
+- `scripts/migration_roundtrip.py` is wired into the isolated stack script and passed repeatedly against disposable PostgreSQL, including the final clean wrapper run, preserving seeded user, dataset, dataset-version and training-job rows across downgrade/upgrade.
+- Final local verification passed: `550 passed, 26 deselected` Python tests; Ruff, strict mypy (48 files), Prettier, ESLint, TypeScript, OpenAPI consistency, `64` Vitest tests and production build. Ordinary Playwright passed `11 passed, 1 skipped`.
+- Isolated PostgreSQL/Redis/worker integration passed `26 passed in 73.54s`. Corrected live Chromium passed `1 passed` against the same isolated services and exercised both actual training runs through the ZIP download and confirmed dataset deletion.
+- The first combined stack-smoke wrapper invocation exited nonzero on a live browser locator assertion. After correcting the assertion, a subsequent clean full wrapper passed image build, Compose startup, migration, migration round-trip, `26 passed in 73.57s` backend integration and `1 passed in 51.4s` live Chromium. The exact disposable project `mccarthy-stack-smoke-20261230-034252-7cda69a2`, containers, three volumes, network, tagged images and temporary override were removed and verified absent. The regular development Compose project was not running and was not touched.
+- Storage deletion retry/backoff is covered by the existing `test_storage_deletions.py` fail-once/succeed-next unit test; actual worker-backed journal purge is covered in the real integration suite. Orphan preservation is covered by `test_dataset_reconcile.py`.
+- No CP6 commit/push has been made. Do not commit or push without explicit owner approval. After an approved push, inspect the actual hosted workflow and require all three jobs to pass. Phase 6 closure still requires a separate owner review.
 
 ### End-to-end workflow to prove
 
@@ -130,10 +142,9 @@ Using an isolated disposable Compose project and real services, exercise the com
 
 ### Recommended first actions in the new conversation
 
-1. Inspect the actual pushed CP5 commit, clean Git state and CP5 hosted workflow result. If the CP5 workflow is still pending, inspect it and its jobs before proceeding.
-2. Read the complete P6-CP6 section of docs/phase-6-model-registry-plan.md and review the existing live integration test (backend/tests/integration/test_model_registry.py) and browser flow (frontend/e2e/auth-live.spec.ts). Identify what each already covers and what CP6 must extend rather than duplicating tests.
-3. Inspect the current migration head and test harness/stack-smoke script. Make a CP6 test-gap matrix mapping each required workflow, negative case, concurrency case and acceptance gate to its current test and proposed extension.
-4. Present the CP6 implementation sequence and risks. Keep the work in the CP6 scope, use the isolated stack only, and do not close Phase 6 until the complete gates and owner review are finished.
+1. Inspect the current diff and confirm the worktree still matches the evidence above.
+2. Review the CP6 changes and acceptance evidence with the owner. Do not commit/push until expressly approved.
+3. After an approved push, inspect the actual GitHub Actions run and update the evidence. Do not close Phase 6 until all gates and the separate owner review are complete.
 
 ## 6. Useful commands
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import os
 import time
 from datetime import UTC, datetime, timedelta
@@ -85,7 +84,7 @@ def _wait_for_training_job(factory, job_id: UUID, timeout_seconds: int = 120) ->
 
 
 def _wait_for_training_storage_deletions(
-    factory, version_id: UUID, job_id: UUID, expected_count: int, timeout_seconds: int = 45
+    factory, version_id: UUID, job_ids: list[UUID], expected_count: int, timeout_seconds: int = 45
 ) -> list[StorageDeletion]:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
@@ -93,7 +92,7 @@ def _wait_for_training_storage_deletions(
             entries = list(
                 db.scalars(
                     select(StorageDeletion).where(
-                        StorageDeletion.source_id.in_([version_id, job_id])
+                        StorageDeletion.source_id.in_([version_id, *job_ids])
                     )
                 )
             )
@@ -118,6 +117,7 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
     dataset_id: UUID | None = None
     version_id: UUID | None = None
     job_id: UUID | None = None
+    comparison_job_id: UUID | None = None
     email = f"training-worker-{owner_id.hex}@example.test"
     other_email = f"training-worker-other-{other_owner_id.hex}@example.test"
     password = "a correct horse battery staple 2026"
@@ -250,41 +250,26 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert job.artifact_storage_key is not None
         assert job.artifact_size_bytes is not None and job.artifact_size_bytes > 0
 
-        # Add a second completed run for the same immutable evaluation context. This is a
-        # persisted API fixture, not a worker run; CP1 tests the comparison contract after one
-        # genuine training execution has already produced the canonical result shape.
-        comparison_job_id = uuid4()
-        comparison_result = copy.deepcopy(job.result)
-        assert comparison_result is not None
-        comparison_result["algorithm_id"] = "random_forest_classifier"
-        comparison_result["partitions"]["test"]["metrics"]["accuracy"] = max(
-            0.0,
-            float(comparison_result["partitions"]["test"]["metrics"]["accuracy"]) - 0.02,
+        # Submit a second compatible run through the real API and worker. Comparison must
+        # consume two independently trained and persisted evaluations, not synthetic fixtures.
+        second_submission_payload = {
+            **submission_payload,
+            "algorithm_id": "random_forest_classifier",
+            "algorithm_parameters": {"n_estimators": 50, "max_depth": 5},
+        }
+        second_csrf = client.get("/auth/csrf").json()["csrf_token"]
+        second_submitted = client.post(
+            f"/datasets/{dataset_id}/versions/{version_id}/training-jobs",
+            headers={"X-CSRF-Token": second_csrf},
+            json=second_submission_payload,
         )
-        with factory() as db:
-            db.add(
-                TrainingJob(
-                    id=comparison_job_id,
-                    owner_id=owner_id,
-                    dataset_version_id=version_id,
-                    status="succeeded",
-                    stage="completed",
-                    task_type=job.task_type,
-                    algorithm_id="random_forest_classifier",
-                    algorithm_parameters={"n_estimators": 100, "max_depth": 8},
-                    experiment_config=copy.deepcopy(job.experiment_config),
-                    matrix_format=job.matrix_format,
-                    memory_estimate_bytes=job.memory_estimate_bytes,
-                    memory_budget_bytes=job.memory_budget_bytes,
-                    train_rows=job.train_rows,
-                    generated_feature_count=job.generated_feature_count,
-                    attempt_count=1,
-                    started_at=job.started_at,
-                    completed_at=datetime.now(UTC),
-                    result=comparison_result,
-                )
-            )
-            db.commit()
+        assert second_submitted.status_code == 202, second_submitted.text
+        comparison_job_id = UUID(second_submitted.json()["id"])
+        comparison_job = _wait_for_training_job(factory, comparison_job_id)
+        assert comparison_job.status == "succeeded", comparison_job.error_code
+        assert comparison_job.stage == "completed"
+        assert comparison_job.artifact_storage_key is not None
+        assert comparison_job.artifact_size_bytes is not None
 
         with factory() as db:
             logs = list(
@@ -366,6 +351,28 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         assert "accuracy" in comparison["runs"][0]["partitions"]["test"]["metrics"]
         assert "curves" not in comparison["runs"][0]["partitions"]["test"]
         assert "artifact_storage_key" not in comparison["runs"][0]
+
+        with factory() as db:
+            persisted_comparison_job = db.get(TrainingJob, comparison_job_id)
+            assert persisted_comparison_job is not None
+            compatible_config = dict(persisted_comparison_job.experiment_config)
+            persisted_comparison_job.experiment_config = {
+                **compatible_config,
+                "random_seed": 43,
+            }
+            db.commit()
+        incompatible_comparison = client.post(
+            "/training-jobs/compare",
+            headers={"X-CSRF-Token": client.get("/auth/csrf").json()["csrf_token"]},
+            json={"job_ids": [str(job_id), str(comparison_job_id)]},
+        )
+        assert incompatible_comparison.status_code == 422, incompatible_comparison.text
+        assert incompatible_comparison.json()["error"]["code"] == "comparison_context_mismatch"
+        with factory() as db:
+            persisted_comparison_job = db.get(TrainingJob, comparison_job_id)
+            assert persisted_comparison_job is not None
+            persisted_comparison_job.experiment_config = compatible_config
+            db.commit()
 
         foreign_comparison = other_client.post(
             "/training-jobs/compare",
@@ -542,8 +549,10 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         artifact_impact = next(
             item for item in impact["files_by_kind"] if item["kind"] == "model_artifact"
         )
-        assert artifact_impact["file_count"] == 2
-        assert artifact_impact["total_bytes"] == job.artifact_size_bytes
+        assert artifact_impact["file_count"] == 4
+        assert artifact_impact["total_bytes"] == (
+            job.artifact_size_bytes + comparison_job.artifact_size_bytes
+        )
         csrf = client.get("/auth/csrf").json()["csrf_token"]
         deleted = client.delete(
             f"/datasets/{dataset_id}",
@@ -551,10 +560,12 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
             headers={"X-CSRF-Token": csrf},
         )
         assert deleted.status_code == 202, deleted.text
-        assert deleted.json()["files_queued"] == 4
-        entries = _wait_for_training_storage_deletions(factory, version_id, job_id, 4)
-        assert len(entries) == 4
-        assert sum(entry.file_kind == "model_artifact" for entry in entries) == 2
+        assert deleted.json()["files_queued"] == 6
+        entries = _wait_for_training_storage_deletions(
+            factory, version_id, [job_id, comparison_job_id], 6
+        )
+        assert len(entries) == 6
+        assert sum(entry.file_kind == "model_artifact" for entry in entries) == 4
         assert all(entry.status == "done" for entry in entries)
     finally:
         if other_client is not None:
@@ -564,6 +575,8 @@ def test_training_worker_recovers_stale_lease_saves_artifact_and_exposes_logs() 
         try:
             with factory() as db:
                 source_ids = [value for value in (version_id, job_id) if value is not None]
+                if comparison_job_id is not None:
+                    source_ids.append(comparison_job_id)
                 if source_ids:
                     db.execute(
                         delete(StorageDeletion).where(StorageDeletion.source_id.in_(source_ids))

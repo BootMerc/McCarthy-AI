@@ -1,10 +1,13 @@
 # PROGRESS
 
 - Current phase: Phase 6, experiments, model registry and deletion.
-- Current checkpoint: P6-CP5 (confirmed deletion and storage lifecycle) is owner-approved and being
-  committed/pushed. P6-CP1 through P6-CP4 are owner-approved, committed and pushed. Hosted CI run
-  #114 passed all three jobs on the final CP4 follow-up; CP5 hosted CI is pending its push. The owner
-  authorized proceeding to P6-CP6 in the next conversation; CP6 implementation has not started.
+- Current checkpoint: P6-CP6 (integration and Phase 6 exit) is in progress locally and remains
+  uncommitted. P6-CP5 is owner-approved and pushed as `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`;
+  hosted GitHub Actions run #115 passed all three required jobs. P6-CP1 through P6-CP4 are also
+  owner-approved, committed and pushed. CP6 has passed local repository checks, the isolated
+  PostgreSQL/Redis/worker integration suite, migration round-trip and corrected live Chromium run.
+  The full isolated stack-smoke wrapper passed end to end and removed its exact disposable project.
+  CP6 hosted CI and final owner review are pending; Phase 6 is not closed.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
   P5-CP6 are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six
   checkpoints are committed and pushed. See `docs/phase-4-experiment-plan.md` and
@@ -1806,7 +1809,71 @@ follow-up. CP5 hosted CI will be recorded after the new push completes.
   three volumes, network and temporary override were removed and verified absent. The normal
   development Compose project was not running and was not touched.
 - Production build retains the non-blocking Vite large-main-chunk advisory (main JavaScript
-  654.89 kB; lazy evaluation-chart chunk 433.79 kB). CP5 hosted CI is pending the approved push.
+  654.89 kB; lazy evaluation-chart chunk 433.79 kB). CP5 hosted GitHub Actions run #115 passed all
+  three required jobs.
 
-**Owner review:** approved on 2026-12-30. P6-CP6 is the next checkpoint and requires its own
-explicit owner authorization after the work is handed off to the next conversation.
+**P6-CP5 owner review:** approved on 2026-12-30. The owner subsequently authorized proceeding to
+P6-CP6; CP6 has its own implementation, verification and closure gates below.
+
+## P6-CP6 — Integration and Phase 6 exit (in progress)
+
+### Implementation
+
+- Replaced the fabricated second successful comparison-run fixture in the training-worker
+  integration test with a second authenticated training-job submission. The test waits for the
+  actual worker to complete, verifies its persisted artifact, compares the independently trained
+  runs, and rejects a pair after their saved random-seed context is deliberately made incompatible.
+- Extended the live Chromium scenario to use the browser-authenticated session to submit a second
+  compatible run, compare both worker-produced evaluations, register the first run as a model,
+  append the second as a new immutable version, and download/check the real ZIP response before
+  continuing through the existing confirmed dataset deletion and account flow.
+- Extended the registry integration test with API-level same-size artifact and manifest tampering
+  checks, plus a quota-exhaustion registration attempt that uses temporary database accounting
+  rather than allocating a large file. Existing tests in the same suite cover owner isolation,
+  failed-run registration, concurrent version allocation, registration/deletion races, stale delete
+  tokens, active-run blockers and confirmed version/model/run/dataset cascades.
+- Added `scripts/migration_roundtrip.py` and called it from the isolated stack smoke script. It seeds
+  pre-registry owner data, downgrades `0007_model_registry` to `0006_training_lifecycle`, verifies
+  the registry schema is removed without losing the seeded rows, upgrades to head and checks the
+  registry constraints and immutable-version trigger.
+
+### Verification evidence
+
+- Final `scripts/verify.ps1 -SkipE2E` passed: `550 passed, 26 deselected` Python tests; Ruff format
+  and lint; strict mypy across 48 source files; frontend Prettier, ESLint, TypeScript, generated
+  OpenAPI consistency, `64 passed` Vitest tests across 12 files, production build, Compose
+  configuration and `git diff --check`.
+- Ordinary Playwright passed: `11 passed, 1 skipped`; the skipped test is the explicitly opt-in
+  `@live` flow. A separate corrected live Chromium execution against the isolated services passed
+  `1 passed` and exercised both genuine training runs, comparison, model registration, second
+  version creation, ZIP download and confirmed dataset deletion.
+- Isolated PostgreSQL/Redis/worker integration passed: `26 passed in 73.54s`. This includes the
+  second real training execution, comparison-context rejection, registry tamper checks, quota
+  exhaustion, version allocation and deletion races, confirmed cascades and actual worker-backed
+  storage purge.
+- The migration downgrade/upgrade round-trip passed repeatedly against disposable PostgreSQL,
+  including the final clean wrapper run, preserving seeded user, dataset, dataset-version and
+  training-job records.
+- The first full `scripts/stack-smoke.ps1` attempt exited on a browser assertion-role mismatch;
+  the corrected live run passed separately. A subsequent clean full wrapper run passed all stages:
+  image build, Compose startup, Alembic migration, migration downgrade/upgrade round-trip,
+  PostgreSQL/Redis/worker integration (`26 passed in 73.57s`) and live Chromium (`1 passed in
+51.4s`). The exact disposable project `mccarthy-stack-smoke-20261230-034252-7cda69a2` was removed
+  after exact-name confirmation; its containers, three volumes, network, tagged images and
+  temporary override were verified absent. The regular development Compose project was not running
+  and was not touched.
+- The worker purge retry state machine is covered by the existing `test_storage_deletions.py` test
+  (injected transient failure, persisted retry/backoff, then successful removal); the integration
+  suite separately proves the actual Celery worker consumes confirmed-deletion journal entries.
+  Orphan preservation is covered by `test_dataset_reconcile.py`, which deletes aged unreferenced
+  dataset/training/model files while retaining referenced files and recent orphans.
+- The production build retains the non-blocking Vite large-chunk advisory (main JavaScript
+  654.99 kB; lazy evaluation-chart chunk 433.79 kB).
+
+### Remaining gates
+
+- Review the final diff, then obtain explicit owner approval before any CP6 commit or push. After
+  the approved final candidate is pushed, inspect the actual hosted GitHub Actions run and require
+  all three jobs to pass.
+- Present the evidence for owner review. P6-CP6 and Phase 6 remain open until the owner explicitly
+  approves closure. Do not start Phase 7 as part of this checkpoint.

@@ -10,7 +10,7 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   )
   // This scenario covers account setup, ingestion, training, artifact deletion
   // and account security against real services rather than a mocked API.
-  test.setTimeout(240_000)
+  test.setTimeout(360_000)
 
   const email = `mccarthy-live-${randomUUID()}@example.test`
   const initialPassword = "a sufficiently long live password 2026"
@@ -162,6 +162,8 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   )
   await page.getByRole("button", { name: "Start training" }).click()
   await expect(page).toHaveURL(/\/training-jobs\/[0-9a-f-]{36}$/)
+  const firstRunId = new URL(page.url()).pathname.split("/").at(-1)
+  expect(firstRunId).toBeTruthy()
   await expect(
     page.getByRole("heading", { name: "Training run" })
   ).toBeVisible()
@@ -218,6 +220,120 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   await persistedSteps.getByRole("button", { name: /Splits & checks/ }).click()
   await expect(page.getByLabel("Training percentage")).toHaveValue("70")
   await expect(page.getByLabel("Random seed")).toHaveValue("42")
+
+  // A second, compatible run is submitted through the browser's authenticated API
+  // context and processed by the real training worker. This closes the gap where the
+  // comparison contract previously used a fabricated successful-run fixture.
+  const origin = new URL(page.url()).origin
+  const csrfResponse = await page.request.get(`${origin}/api/auth/csrf`)
+  expect(csrfResponse.status()).toBe(200)
+  const csrfToken = (await csrfResponse.json()).csrf_token as string
+  const secondRunResponse = await page.request.post(
+    `${origin}/api/datasets/${datasetId}/versions/${versionId}/training-jobs`,
+    {
+      headers: { "X-CSRF-Token": csrfToken },
+      data: {
+        task_type: "classification",
+        target_column: "churn",
+        features: [
+          { column: "amount", missing_strategy: "mean" },
+          {
+            column: "region",
+            missing_strategy: "most_frequent",
+            encoding: "one_hot",
+          },
+        ],
+        remove_duplicates: false,
+        train_percent: 70,
+        validation_percent: 0,
+        test_percent: 30,
+        random_seed: 42,
+        stratify: true,
+        matrix_format: "auto",
+        algorithm_id: "random_forest_classifier",
+        algorithm_parameters: { n_estimators: 50, max_depth: 5 },
+      },
+    }
+  )
+  expect(secondRunResponse.status()).toBe(202)
+  const secondRunId = (await secondRunResponse.json()).id as string
+  await page.goto(`/training-jobs/${secondRunId}`)
+  await expect(
+    page.getByText(
+      "Training, evaluation and artifact verification completed successfully."
+    )
+  ).toBeVisible({ timeout: 120_000 })
+  await expect(
+    page.getByText("Verified artifact saved", { exact: true })
+  ).toBeVisible()
+
+  // Compare the two real worker-backed runs, then register both as immutable
+  // versions of one logical model and inspect the downloaded portable bundle.
+  await page.getByRole("link", { name: "Experiments", exact: true }).click()
+  await page
+    .getByRole("checkbox", { name: /Select Decision Tree Classifier run/ })
+    .check()
+  await page
+    .getByRole("checkbox", { name: /Select Random Forest Classifier run/ })
+    .check()
+  await page.getByRole("button", { name: "Compare selected" }).click()
+  await expect(page).toHaveURL(/\/experiments\/compare\?runs=/)
+  const testMetricsTable = page.getByRole("table").first()
+  await expect(
+    testMetricsTable.getByRole("columnheader", {
+      name: /Run 1 · Decision Tree Classifier/,
+    })
+  ).toBeVisible()
+  await expect(
+    testMetricsTable.getByRole("columnheader", {
+      name: /Run 2 · Random Forest Classifier/,
+    })
+  ).toBeVisible()
+
+  await page.goto("/experiments")
+  await page.locator(`a[href*="registerRun"][href*="${firstRunId}"]`).click()
+  const registrationDialog = page.getByRole("dialog", {
+    name: "Register a model",
+  })
+  await registrationDialog.getByLabel("Model name").fill("Live Churn Model")
+  await registrationDialog
+    .getByLabel("Description (optional)")
+    .fill("Worker-backed model registry lifecycle")
+  await registrationDialog
+    .getByRole("button", { name: "Register model", exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/models\/[0-9a-f-]{36}$/)
+  await expect(
+    page.getByRole("heading", { name: "Live Churn Model" })
+  ).toBeVisible()
+  await expect(
+    page.getByText("1 saved version", { exact: false })
+  ).toBeVisible()
+
+  await page.getByRole("button", { name: "Add version" }).click()
+  const appendDialog = page.getByRole("dialog", { name: "Add a model version" })
+  await appendDialog.locator("#append-source-run").selectOption(secondRunId)
+  await appendDialog
+    .getByRole("button", { name: "Add version", exact: true })
+    .click()
+  await expect(
+    page.getByText("2 saved versions", { exact: false })
+  ).toBeVisible()
+
+  const bundleResponsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes("/bundle") &&
+      response.request().method() === "GET"
+  )
+  const downloadPromise = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download bundle" }).first().click()
+  const bundleResponse = await bundleResponsePromise
+  expect(bundleResponse.status()).toBe(200)
+  expect(bundleResponse.headers()["content-type"]).toContain("application/zip")
+  const bundleBytes = await bundleResponse.body()
+  expect(bundleBytes.subarray(0, 2).toString()).toBe("PK")
+  const bundleDownload = await downloadPromise
+  expect(bundleDownload.suggestedFilename()).toMatch(/\.zip$/)
 
   await page.getByRole("link", { name: "Datasets" }).click()
   await expect(

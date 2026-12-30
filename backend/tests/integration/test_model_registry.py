@@ -24,6 +24,7 @@ from mccarthy_api.accounts.models import User
 from mccarthy_api.accounts.passwords import hash_password
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import get_settings
+from mccarthy_api.core.storage_accounting import owner_storage_usage_bytes
 from mccarthy_api.datasets.models import Dataset, DatasetVersion, StorageDeletion, TrainingJob
 from mccarthy_api.datasets.reconcile import _referenced_keys
 from mccarthy_api.datasets.storage import (
@@ -397,6 +398,68 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             first_model_key,
             first_manifest_key,
         }
+
+        # The export endpoint must reject same-size corruption in either persisted file.
+        copied_manifest = resolve_storage_path(settings, first_manifest_key)
+        original_artifact_bytes = copied_artifact.read_bytes()
+        tampered_artifact = bytearray(original_artifact_bytes)
+        tampered_artifact[0] ^= 1
+        copied_artifact.write_bytes(tampered_artifact)
+        try:
+            invalid_artifact_bundle = owner_client.get(
+                f"/models/{model_id}/versions/{first_version_id}/bundle"
+            )
+            assert invalid_artifact_bundle.status_code == 409, invalid_artifact_bundle.text
+            assert invalid_artifact_bundle.json()["error"]["code"] == "model_bundle_invalid"
+        finally:
+            copied_artifact.write_bytes(original_artifact_bytes)
+
+        original_manifest_bytes = copied_manifest.read_bytes()
+        original_manifest = json.loads(original_manifest_bytes)
+        original_digest = original_manifest["sha256"]
+        tampered_digest = ("0" if original_digest[0] != "0" else "1") + original_digest[1:]
+        tampered_manifest_bytes = original_manifest_bytes.replace(
+            original_digest.encode(), tampered_digest.encode(), 1
+        )
+        assert len(tampered_manifest_bytes) == len(original_manifest_bytes)
+        copied_manifest.write_bytes(tampered_manifest_bytes)
+        try:
+            invalid_manifest_bundle = owner_client.get(
+                f"/models/{model_id}/versions/{first_version_id}/bundle"
+            )
+            assert invalid_manifest_bundle.status_code == 409, invalid_manifest_bundle.text
+            assert invalid_manifest_bundle.json()["error"]["code"] == "model_bundle_invalid"
+        finally:
+            copied_manifest.write_bytes(original_manifest_bytes)
+
+        # Exercise the registration quota using the real API and accounting query. Inflate
+        # only this disposable test owner's persisted raw-byte charge; no large file is made.
+        with factory() as db:
+            dataset_version_row = db.get(DatasetVersion, dataset_version_id)
+            assert dataset_version_row is not None
+            original_raw_size = dataset_version_row.raw_size_bytes
+            current_usage = owner_storage_usage_bytes(db, owner_id)
+            quota_bytes = settings.user_storage_quota_mb * 1024 * 1024
+            assert current_usage < quota_bytes
+            dataset_version_row.raw_size_bytes += quota_bytes - current_usage + 1
+            db.commit()
+        try:
+            quota_response = owner_client.post(
+                "/models",
+                headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+                json={
+                    "name": "Quota Guard Model",
+                    "source_training_job_id": str(run_ids[1]),
+                },
+            )
+            assert quota_response.status_code == 413, quota_response.text
+            assert quota_response.json()["error"]["code"] == "storage_quota_exceeded"
+        finally:
+            with factory() as db:
+                dataset_version_row = db.get(DatasetVersion, dataset_version_id)
+                assert dataset_version_row is not None
+                dataset_version_row.raw_size_bytes = original_raw_size
+                db.commit()
 
         duplicate_name = owner_client.post(
             "/models",

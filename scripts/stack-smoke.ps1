@@ -234,6 +234,11 @@ services:
     }
     Write-Host "PASS: Alembic migration completed successfully." -ForegroundColor Green
 
+    Write-Host "`nVerifying the registry migration downgrade/upgrade round-trip against disposable PostgreSQL..." -ForegroundColor Cyan
+    Invoke-Compose -Arguments @(
+        "run", "--rm", "--no-deps", "integration-tests", "python", "scripts/migration_roundtrip.py"
+    )
+
     $apiPort = Get-HostPort -Service "api" -ContainerPort 8000
     $readyResponse = Invoke-RestMethod -Uri "http://127.0.0.1:$apiPort/health/ready" -TimeoutSec 10
     if ($readyResponse.status -ne "ready") {

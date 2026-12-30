@@ -139,11 +139,15 @@ Frontend quality and Compose integration. Phase 6 — experiments, model registr
 its detailed checkpoint plan was approved on 2026-12-28. P6-CP1 through P6-CP3 are owner-approved,
 committed and pushed. The final CP3 follow-up passed hosted GitHub Actions run #111 across Backend
 quality, Frontend quality and Compose integration. P6-CP4 is owner-approved, committed and pushed;
-its final follow-up passed hosted CI run #114. P6-CP5 (confirmed deletion) is implemented, locally
-verified and owner-approved: full repository verification passed, real PostgreSQL/Redis/worker
-integration passed (`26 passed`) and live Chromium passed (`1 passed`). CP5 is being committed and
-pushed; hosted CI is pending. P6-CP6 is the next checkpoint and follows the end-to-end and
-failure/concurrency acceptance criteria in the approved Phase 6 plan.
+its final follow-up passed hosted CI run #114. P6-CP5 (confirmed deletion) is owner-approved and
+pushed as `2b0dcaae80c92753bc5c3c0783193e321aabf8e2`; hosted GitHub Actions run #115 passed all
+three required jobs. P6-CP6 is in local implementation and remains uncommitted. Its repository gate
+passed (`550` Python tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint, Prettier, OpenAPI
+consistency and production build); the full isolated stack-smoke wrapper passed from image build
+through migration downgrade/upgrade round-trip, `26` real-service integration tests and `1` live
+Chromium test. The exact disposable resources were removed and verified absent. CP6 hosted CI after
+an explicitly approved push and explicit owner closure review remain outstanding. Phase 6 is not
+complete until those gates and the owner review pass.
 
 ## Phase 6 — Experiments, model registry and deletion
 
@@ -160,12 +164,16 @@ P6-CP4 adds verified ZIP bundle downloads and the Models registry list/detail/ve
 including registration from Experiments history. It was owner-approved, pushed, and its final
 follow-up passed hosted CI run #114 across all three jobs. P6-CP5 adds owner-scoped confirmed
 deletion for experiments, models and versions, extends dataset cascades to registered model copies,
-and exposes the full impact in the confirmation UI. Its local repository gates passed (`550` Python
-unit tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint, Prettier, OpenAPI consistency and
-production build); isolated PostgreSQL/Redis/worker integration passed `26` tests and live Chromium
-passed `1` test. CP5 is owner-approved and being committed/pushed; hosted CI is pending. P6-CP6 has
-not started. See the Phase 6 plan for its complete end-to-end and failure/concurrency acceptance
-requirements.
+and exposes the full impact in the confirmation UI. It was owner-approved and pushed; hosted CI run
+#115 passed all three required jobs. P6-CP6 is in local implementation and remains uncommitted. Its
+repository gate passed (`550` Python tests, `64` frontend tests, Ruff, mypy, TypeScript, ESLint,
+Prettier, OpenAPI consistency and production build); isolated PostgreSQL/Redis/worker integration
+passed `26` tests, corrected live Chromium passed `1` test, and the migration downgrade/upgrade
+round-trip passed repeatedly. The full isolated stack-smoke wrapper subsequently passed all stages,
+including `26` real-service integration tests and `1` live Chromium test, then removed and verified
+absence of its exact disposable resources. CP6 hosted CI after an explicitly approved push and owner
+closure review remain outstanding. Phase 6 is not closed. See the Phase 6 plan for its complete
+end-to-end and failure/concurrency acceptance requirements.
 
 **Acceptance:** tests cover ownership boundaries, comparison data, immutable version metadata,
 bundle contents and hashes, deletion impact, blockers, stale confirmation, cache invalidation and
