@@ -17,9 +17,9 @@
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose" />
 </p>
 
-McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, and export verified model bundles. Online deployment and inference are planned for the next development phase; they are not presented as implemented capabilities.
+McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, and export verified model bundles. Phase 7 adds deployment management and API-key lifecycle controls; activation and online inference are still under development.
 
-> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. All six checkpoints in each phase are owner-approved and pushed; Phase 6 GitHub Actions run #116 passed all three jobs. Phase 7 (deployments and inference API) is next. The project remains in active development and is not yet a production-ready hosted service.
+> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1 deployment records and owner-scoped management are approved and pushed; CP2 API-key lifecycle is implemented and awaiting owner review. Activation and online inference are not implemented. The project remains in active development and is not yet a production-ready hosted service.
 
 ---
 
@@ -31,23 +31,24 @@ McCarthy AI brings the tabular machine-learning workflow into one self-hosted wo
 | Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                          |
 | Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                                |
 | Machine-learning workflows | 14-estimator catalog, reproducible training/evaluation, durable workers, monitoring, run comparison, model registry, immutable versions, and verified bundle export |
-| Deployment and inference   | Phase 7 roadmap milestone; not implemented yet                                                                                                                      |
+| Deployment management      | Owner-scoped deployment records; API-key creation, listing, revocation and rotation in Phase 7                                                                      |
+| Activation and inference   | Phase 7 roadmap work; activation preflight and online prediction are not implemented yet                                                                            |
 
 ## Development timeline
 
 The project is being delivered in reviewable phases. This timeline highlights the major milestones and current progression; checkpoint-level implementation evidence is tracked separately.
 
-| Phase | Milestone                                  | Status       |
-| ----- | ------------------------------------------ | ------------ |
-| 01    | Project foundation                         | **Complete** |
-| 02    | Accounts and sessions                      | **Complete** |
-| 03    | Dataset ingestion and lifecycle            | **Complete** |
-| 04    | Exploration and experiment preparation     | **Complete** |
-| 05    | Training, monitoring, and safe artifacts   | **Complete** |
-| 06    | Experiments, model registry, and lifecycle | **Complete** |
-| 07    | Deployments and inference API              | **Next**     |
-| 08    | Deferred framework decision                | On roadmap   |
-| 09    | End-to-end MVP acceptance and hardening    | On roadmap   |
+| Phase | Milestone                                  | Status          |
+| ----- | ------------------------------------------ | --------------- |
+| 01    | Project foundation                         | **Complete**    |
+| 02    | Accounts and sessions                      | **Complete**    |
+| 03    | Dataset ingestion and lifecycle            | **Complete**    |
+| 04    | Exploration and experiment preparation     | **Complete**    |
+| 05    | Training, monitoring, and safe artifacts   | **Complete**    |
+| 06    | Experiments, model registry, and lifecycle | **Complete**    |
+| 07    | Deployments and inference API              | **In progress** |
+| 08    | Deferred framework decision                | On roadmap      |
+| 09    | End-to-end MVP acceptance and hardening    | On roadmap      |
 
 Each phase is broken into smaller checkpoints with implementation, verification, and owner-review gates. The [development roadmap](docs/development_roadmap.md) describes each phase and its checkpoint outcomes; the dedicated phase plans retain the detailed technical contracts and test evidence.
 
