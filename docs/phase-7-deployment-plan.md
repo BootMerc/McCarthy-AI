@@ -1,6 +1,6 @@
 # Phase 7 — Deployments and inference API
 
-**Status:** P7-CP1 through P7-CP3 are owner-approved, pushed and CI-verified. P7-CP4 is implemented locally and awaiting owner review; Phase 7 is not complete.
+**Status:** P7-CP1 through P7-CP4 are owner-approved, pushed and CI-verified. P7-CP5 is implemented locally and awaiting owner review; Phase 7 is not complete.
 
 ## Goal
 
@@ -38,8 +38,8 @@ prediction deadlines.
 | P7-CP1     | Deployment persistence and owner-scoped management API | Real PostgreSQL migration; owner-isolated create/list/detail; immutable version binding; inactive-by-default state; disclosed deletion cascades                  | Owner-approved 2026-12-30 |
 | P7-CP2     | Deployment API-key lifecycle                           | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests                                                          | Owner-approved 2026-12-31 |
 | P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Owner-approved; CI green  |
-| P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Implemented; owner review |
-| P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Planned                   |
+| P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Owner-approved; CI green  |
+| P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Implemented; owner review |
 | P7-CP6     | Integration and Phase 7 exit                           | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval                             | Planned                   |
 
 ## P7-CP1 — Deployment persistence and management API
@@ -231,10 +231,45 @@ training behavior or add the Deployments UI. Those are later checkpoints.
   `mccarthy-stack-smoke-20261231-011919-0d261f51` was manually removed. Zero project containers,
   volumes and networks remained; both uniquely named images and the temporary override were removed.
   The regular development Compose project was untouched.
-- P7-CP4 remains local and uncommitted/unpushed while awaiting owner review. No CP4 hosted CI result
-  is claimed. CP5 remains the deployment frontend; CP6 remains the final end-to-end/Phase 7 exit gate.
+- The owner approved P7-CP4 on 2026-12-31. Its 13 changed files were each committed and pushed
+  separately; final commit `f7a7483`. GitHub Actions run #200 passed Backend quality, Frontend
+  quality and Compose integration.
 
 ## P7-CP5 — Deployment frontend
+
+### Implementation evidence (2026-12-31)
+
+- Replaced the Deployments placeholder with a list and detail route. The list shows owner-scoped
+  deployment names, immutable model/version bindings, lifecycle status and timestamps, with empty,
+  loading, error and refresh states. The app sidebar displays the deployment total and gives nested
+  deployment pages their own page title context.
+- Added deployment creation from registered models and their immutable versions. The creation flow
+  loads owner-scoped model/version data, requires a display name, and sends only the selected
+  `model_version_id` plus the name; deployments still start inactive on the server.
+- Added activate/deactivate controls and safe preflight error messages. Lifecycle changes invalidate
+  the deployment detail and list queries; create invalidates the list before navigating to the new
+  detail page.
+- Added API-key creation and rotation with a one-time secret reveal and copy action. The plaintext
+  stays in local component state only and is never put in a query cache, URL or persistent browser
+  storage. The user must dismiss the reveal; after dismissal the page cannot recover the secret.
+  Key creation/rotation/revocation actions are disabled while a secret is being shown. Key lists
+  expose only labels, prefixes, status, creation/expiry times and available lifecycle actions.
+- Added the versioned prediction URL, the original raw-feature schema and copyable JSON/cURL
+  examples. Feature names come from the selected immutable version's persisted experiment
+  configuration; primitive input types are mapped from the corresponding source dataset profile,
+  not from transformed one-hot output columns. The cURL example uses a placeholder key and shell-safe
+  single-quote handling; no secret is embedded in the page's examples.
+- Added component tests for inactive deployment creation, activation/deactivation, one-time secret
+  display/copy/dismissal, rotation/revocation, prediction guidance and sidebar resource counts.
+- Verification: generated OpenAPI types match FastAPI; Prettier, ESLint and TypeScript passed. Vitest
+  passed **69 tests across 14 files**. The production build passed with the existing non-blocking Vite
+  large-chunk advisory. Playwright passed **11 tests**; the single `@live` service-dependent test was
+  skipped by design because this frontend verification was run outside the disposable real-service
+  stack.
+- P7-CP5 remains local and uncommitted/unpushed while awaiting owner review. No CP5 hosted CI result
+  is claimed. CP6 remains the final end-to-end/Phase 7 exit gate.
+
+### Acceptance contract
 
 - Replace the Deployments placeholder with a deployment list and detail view.
 - Create a deployment from a selected registered model version and show its inactive/active state.
