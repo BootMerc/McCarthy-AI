@@ -56,8 +56,10 @@ from mccarthy_api.datasets.storage import (
     resolve_storage_path,
     store_upload,
 )
+from mccarthy_api.deletion.schemas import DeploymentDeletionImpact
 from mccarthy_api.deletion.service import (
     dataset_file_specs,
+    deployment_deletion_impacts,
     invalidate_model_versions,
     journal_storage_files,
     storage_impact,
@@ -283,6 +285,7 @@ class DatasetDeletionImpactResponse(BaseModel):
     experiments: list[dict[str, object]]
     models: list[dict[str, object]]
     model_versions: list[dict[str, object]]
+    deployments: list[DeploymentDeletionImpact] = Field(default_factory=list)
     files_by_kind: list[DatasetDeletionFileKindImpact]
     total_file_count: int
     total_bytes: int
@@ -473,6 +476,9 @@ def _dataset_deletion_impact(
         }
         for version in model_versions
     ]
+    deployment_impacts = deployment_deletion_impacts(
+        db, owner_id=dataset.owner_id, model_versions=model_versions
+    )
     experiment_impacts = [
         {
             "id": job.id,
@@ -493,6 +499,7 @@ def _dataset_deletion_impact(
         "experiments": experiment_impacts,
         "models": model_impacts,
         "model_versions": model_version_impacts,
+        "deployments": deployment_impacts,
         "files_by_kind": [item.model_dump(mode="json") for item in files_by_kind],
         "total_file_count": total_file_count,
         "total_bytes": total_bytes,
