@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
 } from "lucide-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
@@ -36,6 +37,18 @@ import {
   type ModelVersion,
   type TrainingJobList,
 } from "@/features/models/models-api"
+import {
+  deleteModel,
+  deleteModelVersion,
+  getModelDeletionImpact,
+  getModelVersionDeletionImpact,
+  ResourceDeletionError,
+  resourceDeletionErrorMessage,
+  type ResourceDeletionImpact,
+} from "@/features/deletion/deletion-api"
+import { ResourceDeletionDialog } from "@/features/deletion/resource-deletion-dialog"
+
+type DeletionTarget = { kind: "model" } | { kind: "version"; versionId: string }
 
 function algorithmLabel(value: string) {
   return value
@@ -513,6 +526,10 @@ export function ModelDetailPage() {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
+  const [deletionTarget, setDeletionTarget] = useState<DeletionTarget | null>(
+    null
+  )
+  const [deletionError, setDeletionError] = useState<string | null>(null)
   const modelQuery = useQuery({
     queryKey: ["models", "detail", modelId],
     queryFn: () => getModel(modelId),
@@ -522,6 +539,23 @@ export function ModelDetailPage() {
     queryKey: ["models", modelId, "versions"],
     queryFn: () => listModelVersions(modelId, 100, 0),
     enabled: Boolean(modelId),
+  })
+  const deletionQueryKey = [
+    "models",
+    modelId,
+    "deletion-impact",
+    deletionTarget?.kind ?? "none",
+    deletionTarget?.kind === "version" ? deletionTarget.versionId : "model",
+  ] as const
+  const deletionImpactQuery = useQuery({
+    queryKey: deletionQueryKey,
+    queryFn: () =>
+      deletionTarget?.kind === "version"
+        ? getModelVersionDeletionImpact(modelId, deletionTarget.versionId)
+        : getModelDeletionImpact(modelId),
+    enabled: Boolean(modelId && deletionTarget),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   })
   const runsQuery = useQuery({
     queryKey: ["training-jobs", "registerable"],
@@ -584,6 +618,46 @@ export function ModelDetailPage() {
       URL.revokeObjectURL(objectUrl)
     },
   })
+  const deletionMutation = useMutation({
+    mutationFn: ({
+      target,
+      token,
+    }: {
+      target: DeletionTarget
+      token: string
+    }) =>
+      target.kind === "version"
+        ? deleteModelVersion(modelId, target.versionId, token)
+        : deleteModel(modelId, token),
+    onSuccess: async (_result, variables) => {
+      setDeletionTarget(null)
+      setDeletionError(null)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["models"] }),
+        queryClient.invalidateQueries({ queryKey: ["training-jobs"] }),
+        queryClient.invalidateQueries({ queryKey: ["datasets", "limits"] }),
+      ])
+      if (variables.target.kind === "model") navigate("/models")
+    },
+    onError: (error) => {
+      if (error instanceof ResourceDeletionError && error.impact) {
+        queryClient.setQueryData(deletionQueryKey, error.impact)
+      }
+      setDeletionError(resourceDeletionErrorMessage(error))
+    },
+  })
+
+  async function confirmRegistryDeletion() {
+    const target = deletionTarget
+    const token = deletionImpactQuery.data?.impact_token
+    if (!target || !token || deletionImpactQuery.data?.blockers.length) return
+    setDeletionError(null)
+    try {
+      await deletionMutation.mutateAsync({ target, token })
+    } catch {
+      // The mutation handler refreshes stale impact and displays the safe error.
+    }
+  }
 
   if (modelQuery.isPending || versionsQuery.isPending) {
     return (
@@ -666,6 +740,17 @@ export function ModelDetailPage() {
           </Button>
           <Button type="button" onClick={() => setAppendOpen(true)}>
             <Plus aria-hidden="true" /> Add version
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => {
+              deletionMutation.reset()
+              setDeletionError(null)
+              setDeletionTarget({ kind: "model" })
+            }}
+          >
+            <Trash2 aria-hidden="true" /> Delete model
           </Button>
         </div>
       </section>
@@ -777,6 +862,11 @@ export function ModelDetailPage() {
                   downloadMutation.variables === version.id
                 }
                 onDownload={() => downloadMutation.mutate(version.id)}
+                onDelete={() => {
+                  deletionMutation.reset()
+                  setDeletionError(null)
+                  setDeletionTarget({ kind: "version", versionId: version.id })
+                }}
               />
             ))}
           </div>
@@ -898,6 +988,42 @@ export function ModelDetailPage() {
           </section>
         </div>
       )}
+      <ResourceDeletionDialog
+        key={
+          deletionImpactQuery.data?.impact_token ??
+          `${deletionTarget?.kind ?? "closed"}-${deletionTarget?.kind === "version" ? deletionTarget.versionId : modelId}`
+        }
+        open={Boolean(deletionTarget)}
+        title={
+          deletionTarget?.kind === "version"
+            ? "Review version deletion"
+            : "Review model deletion"
+        }
+        description={
+          deletionTarget?.kind === "version"
+            ? "This permanently removes the selected immutable version and its artifact files. The logical model and source training run remain."
+            : "This permanently removes this model and all its registered versions and artifact files. The source experiment runs remain in your Experiments history."
+        }
+        impact={deletionImpactQuery.data as ResourceDeletionImpact | undefined}
+        isLoading={deletionImpactQuery.isPending}
+        isFetching={deletionImpactQuery.isFetching}
+        isDeleting={deletionMutation.isPending}
+        loadError={
+          deletionImpactQuery.isError
+            ? resourceDeletionErrorMessage(deletionImpactQuery.error)
+            : undefined
+        }
+        deletionError={deletionError ?? undefined}
+        onClose={() => {
+          setDeletionTarget(null)
+          setDeletionError(null)
+        }}
+        onRefresh={() => {
+          setDeletionError(null)
+          void deletionImpactQuery.refetch()
+        }}
+        onConfirm={() => void confirmRegistryDeletion()}
+      />
     </div>
   )
 }
@@ -906,10 +1032,12 @@ function VersionCard({
   version,
   downloading,
   onDownload,
+  onDelete,
 }: {
   version: ModelVersion
   downloading: boolean
   onDownload: () => void
+  onDelete: () => void
 }) {
   const dependencies =
     asRecord(version.manifest_metadata.library_versions) ?? {}
@@ -946,6 +1074,15 @@ function VersionCard({
           >
             <Download aria-hidden="true" />{" "}
             {downloading ? "Preparing bundle…" : "Download bundle"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete model version ${version.version_number}`}
+            onClick={onDelete}
+          >
+            <Trash2 aria-hidden="true" />
           </Button>
         </div>
       </CardHeader>

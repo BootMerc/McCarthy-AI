@@ -8,6 +8,7 @@ import {
   GitCompare,
   Plus,
   RefreshCw,
+  Trash2,
 } from "lucide-react"
 import { Link, useNavigate } from "react-router"
 
@@ -26,6 +27,13 @@ import {
   listTrainingJobs,
   type TrainingJobList,
 } from "@/features/training/training-api"
+import {
+  deleteExperiment,
+  getExperimentDeletionImpact,
+  ResourceDeletionError,
+  resourceDeletionErrorMessage,
+} from "@/features/deletion/deletion-api"
+import { ResourceDeletionDialog } from "@/features/deletion/resource-deletion-dialog"
 
 function algorithmLabel(value: string) {
   return value
@@ -54,6 +62,8 @@ export function ExperimentsPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [selectedJobIds, setSelectedJobIds] = useState<string[]>([])
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null)
+  const [deletionError, setDeletionError] = useState<string | null>(null)
   const jobsQuery = useQuery({
     queryKey: ["training-jobs", "list"],
     queryFn: () => listTrainingJobs(25, 0),
@@ -65,6 +75,13 @@ export function ExperimentsPage() {
         : false,
   })
   const jobs = jobsQuery.data?.items ?? []
+  const deletionImpactQuery = useQuery({
+    queryKey: ["experiments", deletingJobId, "deletion-impact"],
+    queryFn: () => getExperimentDeletionImpact(deletingJobId!),
+    enabled: Boolean(deletingJobId),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
   const compareMutation = useMutation({
     mutationFn: compareTrainingJobs,
     onSuccess: (comparison, jobIds) => {
@@ -74,6 +91,35 @@ export function ExperimentsPage() {
       )
       const query = new URLSearchParams({ runs: jobIds.join(",") })
       navigate(`/experiments/compare?${query.toString()}`)
+    },
+  })
+  const deletionMutation = useMutation({
+    mutationFn: ({ jobId, token }: { jobId: string; token: string }) =>
+      deleteExperiment(jobId, token),
+    onSuccess: async (_result, variables) => {
+      setSelectedJobIds((current) =>
+        current.filter((id) => id !== variables.jobId)
+      )
+      setDeletingJobId(null)
+      setDeletionError(null)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["training-jobs"] }),
+        queryClient.invalidateQueries({ queryKey: ["models"] }),
+        queryClient.invalidateQueries({ queryKey: ["datasets", "limits"] }),
+      ])
+    },
+    onError: (error) => {
+      if (
+        error instanceof ResourceDeletionError &&
+        error.impact &&
+        deletingJobId
+      ) {
+        queryClient.setQueryData(
+          ["experiments", deletingJobId, "deletion-impact"],
+          error.impact
+        )
+      }
+      setDeletionError(resourceDeletionErrorMessage(error))
     },
   })
 
@@ -86,6 +132,18 @@ export function ExperimentsPage() {
       return current.filter((selectedId) => selectedId !== jobId)
     })
     compareMutation.reset()
+  }
+
+  async function confirmExperimentDeletion() {
+    const jobId = deletingJobId
+    const token = deletionImpactQuery.data?.impact_token
+    if (!jobId || !token || deletionImpactQuery.data?.blockers.length) return
+    setDeletionError(null)
+    try {
+      await deletionMutation.mutateAsync({ jobId, token })
+    } catch {
+      // The mutation handler refreshes stale impact and presents the safe error.
+    }
   }
 
   return (
@@ -275,6 +333,19 @@ export function ExperimentsPage() {
                       </Link>
                     </Button>
                   )}
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Review deletion of ${algorithmLabel(job.algorithm_id)} experiment`}
+                    onClick={() => {
+                      deletionMutation.reset()
+                      setDeletionError(null)
+                      setDeletingJobId(job.id)
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
                   <Badge
                     variant={statusVariant(job.status)}
                     className="capitalize"
@@ -296,6 +367,33 @@ export function ExperimentsPage() {
           </div>
         )}
       </section>
+      <ResourceDeletionDialog
+        key={
+          deletionImpactQuery.data?.impact_token ?? deletingJobId ?? "closed"
+        }
+        open={Boolean(deletingJobId)}
+        title="Review experiment deletion"
+        description="This permanently deletes the selected experiment run, its saved artifacts, and every registered model version created from it. Any affected model entry remains, even if it becomes empty."
+        impact={deletionImpactQuery.data}
+        isLoading={deletionImpactQuery.isPending}
+        isFetching={deletionImpactQuery.isFetching}
+        isDeleting={deletionMutation.isPending}
+        loadError={
+          deletionImpactQuery.isError
+            ? resourceDeletionErrorMessage(deletionImpactQuery.error)
+            : undefined
+        }
+        deletionError={deletionError ?? undefined}
+        onClose={() => {
+          setDeletingJobId(null)
+          setDeletionError(null)
+        }}
+        onRefresh={() => {
+          setDeletionError(null)
+          void deletionImpactQuery.refetch()
+        }}
+        onConfirm={() => void confirmExperimentDeletion()}
+      />
     </div>
   )
 }

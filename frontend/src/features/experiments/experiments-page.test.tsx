@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { http, HttpResponse } from "msw"
 import { createMemoryRouter, RouterProvider } from "react-router"
@@ -82,6 +82,148 @@ describe("experiments landing page", () => {
     ).toHaveAttribute("href", `/models?registerRun=${jobId}`)
     expect(screen.getByText("Artifact saved")).toBeInTheDocument()
     expect(screen.getByText("succeeded")).toBeInTheDocument()
+  })
+
+  it("previews the experiment cascade and requires signed confirmation", async () => {
+    const user = userEvent.setup()
+    let deleteUrl = ""
+    let csrfHeader: string | null = null
+    const impact = {
+      resource_type: "experiment",
+      resource: {
+        id: jobId,
+        status: "succeeded",
+        algorithm_id: "logistic_regression",
+      },
+      dataset: {
+        id: "66666666-6666-4666-8666-666666666666",
+        name: "Retail data",
+        version_number: 2,
+      },
+      experiments: [
+        {
+          id: jobId,
+          status: "succeeded",
+          task_type: "classification",
+          algorithm_id: "logistic_regression",
+          will_be_deleted: true,
+        },
+      ],
+      models: [
+        {
+          id: "77777777-7777-4777-8777-777777777777",
+          name: "Conversion model",
+          versions_removed: 1,
+          versions_remaining: 0,
+          will_be_empty: true,
+          will_be_deleted: false,
+        },
+      ],
+      model_versions: [
+        {
+          id: "88888888-8888-4888-8888-888888888888",
+          model_name: "Conversion model",
+          version_number: 1,
+          artifact_size_bytes: 4096,
+          manifest_size_bytes: 512,
+          algorithm_id: "logistic_regression",
+          task_type: "classification",
+        },
+      ],
+      files_by_kind: [
+        { kind: "model_artifact", file_count: 4, total_bytes: 9000 },
+        { kind: "raw_upload", file_count: 0, total_bytes: 0 },
+        { kind: "parquet_snapshot", file_count: 0, total_bytes: 0 },
+      ],
+      total_file_count: 4,
+      total_bytes: 9000,
+      blockers: [],
+      impact_token: "signed-experiment-token",
+      expires_at: "2026-12-30T12:05:00Z",
+    }
+    server.use(
+      http.get(API + "/training-jobs", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: jobId,
+              status: "succeeded",
+              task_type: "classification",
+              algorithm_id: "logistic_regression",
+              matrix_format: "dense",
+              artifact_available: true,
+              artifact_size_bytes: 2048,
+              created_at: "2026-12-26T03:00:00Z",
+              started_at: "2026-12-26T03:00:05Z",
+              completed_at: "2026-12-26T03:00:10Z",
+            },
+          ],
+          total: 1,
+          limit: 25,
+          offset: 0,
+        })
+      ),
+      http.get(API + "/experiments/" + jobId + "/deletion-impact", () =>
+        HttpResponse.json(impact)
+      ),
+      http.get(API + "/auth/csrf", () =>
+        HttpResponse.json({ csrf_token: "csrf-experiment-delete" })
+      ),
+      http.delete(API + "/experiments/" + jobId, ({ request }) => {
+        deleteUrl = request.url
+        csrfHeader = request.headers.get("X-CSRF-Token")
+        return HttpResponse.json(
+          {
+            resource_id: jobId,
+            resource_type: "experiment",
+            status: "deletion_queued",
+            files_queued: 4,
+            total_bytes: 9000,
+            message: "Deletion queued",
+          },
+          { status: 202 }
+        )
+      })
+    )
+
+    const router = createMemoryRouter(
+      [{ path: "/experiments", element: <ExperimentsPage /> }],
+      { initialEntries: ["/experiments"] }
+    )
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Review deletion of Logistic Regression experiment",
+      })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Review experiment deletion",
+    })
+    expect(within(dialog).getByText("Conversion model")).toBeInTheDocument()
+    expect(within(dialog).getByText("Model remains empty")).toBeInTheDocument()
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Permanently delete",
+    })
+    expect(confirmButton).toBeDisabled()
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /I understand this permanently deletes the selected resource/,
+      })
+    )
+    await user.click(confirmButton)
+    await waitFor(() =>
+      expect(deleteUrl).toContain("impact_token=signed-experiment-token")
+    )
+    expect(deleteUrl).toContain("cascade=true")
+    expect(csrfHeader).toBe("csrf-experiment-delete")
   })
 
   it("supports keyboard selection of up to four successful runs and explains incompatible selections", async () => {

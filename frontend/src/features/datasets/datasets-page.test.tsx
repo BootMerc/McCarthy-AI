@@ -126,13 +126,54 @@ const deletionImpact = {
     },
   ],
   jobs: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+  training_jobs: {
+    queued: 0,
+    running: 0,
+    succeeded: 0,
+    failed: 0,
+    cancelled: 0,
+  },
+  experiments: [
+    {
+      id: "99999999-9999-4999-8999-999999999999",
+      status: "succeeded",
+      task_type: "classification",
+      algorithm_id: "logistic_regression",
+      will_be_deleted: true,
+    },
+  ],
+  models: [
+    {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "Quarterly forecast",
+      version_count: 1,
+      versions_removed: 1,
+      versions_remaining: 0,
+      will_be_empty: true,
+      will_be_deleted: false,
+    },
+  ],
+  model_versions: [
+    {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      model_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      model_name: "Quarterly forecast",
+      version_number: 1,
+      source_training_job_id: "99999999-9999-4999-8999-999999999999",
+      task_type: "classification",
+      algorithm_id: "logistic_regression",
+      artifact_size_bytes: 256,
+      manifest_size_bytes: 64,
+      created_at: now,
+    },
+  ],
   files_by_kind: [
     { kind: "raw_upload" as const, file_count: 1, total_bytes: 128 },
     { kind: "parquet_snapshot" as const, file_count: 1, total_bytes: 512 },
-    { kind: "model_artifact" as const, file_count: 2, total_bytes: 2048 },
+    { kind: "model_artifact" as const, file_count: 4, total_bytes: 2368 },
   ],
-  total_file_count: 4,
-  total_bytes: 2688,
+  total_file_count: 6,
+  total_bytes: 3008,
   blockers: [],
   impact_token: "signed-impact-token",
   expires_at: "2026-12-20T12:05:00Z",
@@ -387,8 +428,8 @@ describe("dataset details", () => {
           {
             dataset_id: datasetId,
             status: "deletion_queued",
-            files_queued: 4,
-            total_bytes: 2688,
+            files_queued: 6,
+            total_bytes: 3008,
             message: "Deletion queued",
           },
           { status: 202 }
@@ -408,6 +449,13 @@ describe("dataset details", () => {
     expect(
       screen.getByText("Model artifacts and manifests")
     ).toBeInTheDocument()
+    expect(screen.getByText("Experiments included")).toBeInTheDocument()
+    expect(
+      screen.getByText("Registered model versions included")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Quarterly forecast")).toBeInTheDocument()
+    expect(screen.getByText("Logical models affected")).toBeInTheDocument()
+    expect(screen.getByText("Model remains empty")).toBeInTheDocument()
 
     const confirmButton = screen.getByRole("button", {
       name: "Permanently delete dataset",

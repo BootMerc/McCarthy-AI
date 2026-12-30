@@ -10,7 +10,9 @@ from mccarthy_api.datasets.deletion_tokens import (
     IMPACT_TOKEN_TTL,
     impact_fingerprint,
     issue_impact_token,
+    issue_resource_impact_token,
     verify_impact_token,
+    verify_resource_impact_token,
 )
 
 
@@ -117,4 +119,81 @@ def test_impact_token_rejects_tampering_and_malformed_values() -> None:
         owner_id=owner_id,
         dataset_id=dataset_id,
         fingerprint=fingerprint,
+    )
+
+
+def test_resource_impact_token_is_bound_to_type_id_owner_and_snapshot() -> None:
+    settings = make_settings()
+    owner_id, resource_id = uuid4(), uuid4()
+    fingerprint = impact_fingerprint({"versions": [1, 2], "bytes": 100})
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+    token, expires_at = issue_resource_impact_token(
+        settings,
+        owner_id=owner_id,
+        resource_type="model",
+        resource_id=resource_id,
+        fingerprint=fingerprint,
+        now=now,
+    )
+
+    assert expires_at == now + IMPACT_TOKEN_TTL
+    assert verify_resource_impact_token(
+        token,
+        settings,
+        owner_id=owner_id,
+        resource_type="model",
+        resource_id=resource_id,
+        fingerprint=fingerprint,
+        now=now + timedelta(minutes=1),
+    )
+    invalid_contexts = (
+        {
+            "owner_id": uuid4(),
+            "resource_type": "model",
+            "resource_id": resource_id,
+            "fingerprint": fingerprint,
+        },
+        {
+            "owner_id": owner_id,
+            "resource_type": "experiment",
+            "resource_id": resource_id,
+            "fingerprint": fingerprint,
+        },
+        {
+            "owner_id": owner_id,
+            "resource_type": "model",
+            "resource_id": uuid4(),
+            "fingerprint": fingerprint,
+        },
+        {
+            "owner_id": owner_id,
+            "resource_type": "model",
+            "resource_id": resource_id,
+            "fingerprint": impact_fingerprint({"versions": [1], "bytes": 50}),
+        },
+    )
+    for context in invalid_contexts:
+        assert not verify_resource_impact_token(
+            token,
+            settings,
+            **context,
+            now=now,
+        )
+    assert not verify_resource_impact_token(
+        token,
+        settings,
+        owner_id=owner_id,
+        resource_type="model",
+        resource_id=resource_id,
+        fingerprint=fingerprint,
+        now=expires_at + timedelta(seconds=1),
+    )
+    assert not verify_resource_impact_token(
+        token + "x",
+        settings,
+        owner_id=owner_id,
+        resource_type="model",
+        resource_id=resource_id,
+        fingerprint=fingerprint,
+        now=now,
     )

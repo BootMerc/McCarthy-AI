@@ -3,8 +3,10 @@
 - Status: Accepted, with the owner's additional requirements recorded below
 - Implemented in: Phase 3 (datasets, journal, purge task), Phase 6 (experiments, models, versions)
 - Implementation status: Dataset impact, confirmed cascade, file purge and storage reconciliation
-  are implemented in Phase 3 CP5. Experiment/model cascades, deployment blockers and model-cache
-  eviction remain Phase 6 work. Phase 3 CP5 is owner-approved, committed and pushed.
+  are implemented in Phase 3 CP5. Experiment/model/version confirmed cascades and the model-version
+  cache-invalidation seam are implemented locally in Phase 6 CP5 and await owner review. Deployment
+  blockers and actual inference-cache eviction remain Phase 7 work. Phase 3 CP5 is owner-approved,
+  committed and pushed.
 
 ## Context
 

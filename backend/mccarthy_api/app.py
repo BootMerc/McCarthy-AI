@@ -27,6 +27,8 @@ from mccarthy_api.core.settings import Settings, get_settings
 from mccarthy_api.datasets.middleware import UploadRequestLimitMiddleware
 from mccarthy_api.datasets.router import router as datasets_router
 from mccarthy_api.datasets.router import system_router
+from mccarthy_api.deletion.router import experiment_router as experiment_deletion_router
+from mccarthy_api.deletion.router import model_deletion_router
 from mccarthy_api.registry.router import router as registry_router
 from mccarthy_api.training_router import router as training_router
 
@@ -163,5 +165,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
     application.include_router(system_router)
     application.include_router(training_router)
     application.include_router(registry_router)
+    application.include_router(experiment_deletion_router)
+    application.include_router(model_deletion_router)
 
     return application

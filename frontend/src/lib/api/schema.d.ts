@@ -538,7 +538,8 @@ export interface paths {
         get: operations["get_model_models__model_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Model */
+        delete: operations["delete_model_models__model_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -562,7 +563,8 @@ export interface paths {
         get: operations["get_model_version_models__model_id__versions__version_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Model Version */
+        delete: operations["delete_model_version_models__model_id__versions__version_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -580,6 +582,74 @@ export interface paths {
          * @description Download a verified, owner-scoped model bundle without exposing storage paths.
          */
         get: operations["download_model_version_bundle_models__model_id__versions__version_id__bundle_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiments/{job_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Experiment Deletion Impact */
+        get: operations["get_experiment_deletion_impact_experiments__job_id__deletion_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiments/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Experiment */
+        delete: operations["delete_experiment_experiments__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model Deletion Impact */
+        get: operations["get_model_deletion_impact_models__model_id__deletion_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/models/{model_id}/versions/{version_id}/deletion-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model Version Deletion Impact */
+        get: operations["get_model_version_deletion_impact_models__model_id__versions__version_id__deletion_impact_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -625,6 +695,18 @@ export interface components {
             training_jobs: {
                 [key: string]: number;
             };
+            /** Experiments */
+            experiments: {
+                [key: string]: unknown;
+            }[];
+            /** Models */
+            models: {
+                [key: string]: unknown;
+            }[];
+            /** Model Versions */
+            model_versions: {
+                [key: string]: unknown;
+            }[];
             /** Files By Kind */
             files_by_kind: components["schemas"]["DatasetDeletionFileKindImpact"][];
             /** Total File Count */
@@ -845,6 +927,18 @@ export interface components {
             created_at: string;
             /** Completed At */
             completed_at: string | null;
+        };
+        /** DeletionFileKindImpact */
+        DeletionFileKindImpact: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "raw_upload" | "parquet_snapshot" | "model_artifact";
+            /** File Count */
+            file_count: number;
+            /** Total Bytes */
+            total_bytes: number;
         };
         /**
          * ExperimentComparisonContextResponse
@@ -1324,6 +1418,75 @@ export interface components {
             display_name: string;
             /** Password */
             password: string;
+        };
+        /** ResourceDeletionImpactResponse */
+        ResourceDeletionImpactResponse: {
+            /**
+             * Resource Type
+             * @enum {string}
+             */
+            resource_type: "experiment" | "model" | "model_version";
+            /** Resource */
+            resource: {
+                [key: string]: unknown;
+            };
+            /** Dataset */
+            dataset?: {
+                [key: string]: unknown;
+            } | null;
+            /** Experiments */
+            experiments: {
+                [key: string]: unknown;
+            }[];
+            /** Models */
+            models: {
+                [key: string]: unknown;
+            }[];
+            /** Model Versions */
+            model_versions: {
+                [key: string]: unknown;
+            }[];
+            /** Files By Kind */
+            files_by_kind: components["schemas"]["DeletionFileKindImpact"][];
+            /** Total File Count */
+            total_file_count: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Blockers */
+            blockers: {
+                [key: string]: unknown;
+            }[];
+            /** Impact Token */
+            impact_token: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** ResourceDeletionResponse */
+        ResourceDeletionResponse: {
+            /**
+             * Resource Id
+             * Format: uuid
+             */
+            resource_id: string;
+            /**
+             * Resource Type
+             * @enum {string}
+             */
+            resource_type: "experiment" | "model" | "model_version";
+            /**
+             * Status
+             * @constant
+             */
+            status: "deletion_queued";
+            /** Files Queued */
+            files_queued: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Message */
+            message: string;
         };
         /** SessionRevocationResponse */
         SessionRevocationResponse: {
@@ -2718,6 +2881,40 @@ export interface operations {
             };
         };
     };
+    delete_model_models__model_id__delete: {
+        parameters: {
+            query: {
+                impact_token: string;
+                cascade?: boolean;
+            };
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDeletionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_model_models__model_id__patch: {
         parameters: {
             query?: never;
@@ -2785,6 +2982,41 @@ export interface operations {
             };
         };
     };
+    delete_model_version_models__model_id__versions__version_id__delete: {
+        parameters: {
+            query: {
+                impact_token: string;
+                cascade?: boolean;
+            };
+            header?: never;
+            path: {
+                model_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDeletionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_model_version_bundle_models__model_id__versions__version_id__bundle_get: {
         parameters: {
             query?: never;
@@ -2804,6 +3036,141 @@ export interface operations {
                 };
                 content: {
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_experiment_deletion_impact_experiments__job_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDeletionImpactResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_experiment_experiments__job_id__delete: {
+        parameters: {
+            query: {
+                impact_token: string;
+                cascade?: boolean;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDeletionResponse"];
+                };
+            };
+            /** @description The impact is stale or active training blocks deletion. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_deletion_impact_models__model_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDeletionImpactResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_version_deletion_impact_models__model_id__versions__version_id__deletion_impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDeletionImpactResponse"];
                 };
             };
             /** @description Validation Error */

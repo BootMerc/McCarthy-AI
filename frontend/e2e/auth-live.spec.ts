@@ -234,7 +234,7 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   await expect(deletionDialog.getByText("cohort-live.csv")).toBeVisible()
   await deletionDialog
     .getByLabel(
-      "I understand this permanently deletes this dataset and all of its versions."
+      "I understand this permanently deletes this dataset, its experiments, registered versions and listed stored files."
     )
     .check()
   await deletionDialog

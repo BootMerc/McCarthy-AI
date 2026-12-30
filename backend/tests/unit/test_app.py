@@ -134,6 +134,30 @@ def test_model_registry_api_is_present_and_version_paths_are_not_exposed() -> No
     assert "artifact_storage_key" not in version_schema["properties"]
 
 
+def test_confirmed_resource_deletion_apis_are_present_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+
+    expected = {
+        ("get", "/experiments/{job_id}/deletion-impact"),
+        ("delete", "/experiments/{job_id}"),
+        ("get", "/models/{model_id}/deletion-impact"),
+        ("delete", "/models/{model_id}"),
+        ("get", "/models/{model_id}/versions/{version_id}/deletion-impact"),
+        ("delete", "/models/{model_id}/versions/{version_id}"),
+    }
+    actual = {
+        (method, path)
+        for path, operations in schema["paths"].items()
+        for method in operations
+        if method in {"get", "delete"}
+    }
+    assert expected <= actual
+
+    impact_schema = schema["components"]["schemas"]["ResourceDeletionImpactResponse"]
+    for field in ("experiments", "models", "model_versions", "files_by_kind", "blockers"):
+        assert field in impact_schema["properties"]
+
+
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)

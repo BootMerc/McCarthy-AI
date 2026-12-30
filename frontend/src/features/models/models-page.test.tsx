@@ -248,4 +248,134 @@ describe("model registry", () => {
     await waitFor(() => expect(bundleRequested).toBe(true))
     expect(clickSpy).toHaveBeenCalled()
   })
+
+  it("previews and confirms deletion of one immutable version while retaining its model", async () => {
+    const user = userEvent.setup()
+    let deleteUrl = ""
+    let csrfHeader: string | null = null
+    let currentVersions = [firstVersion]
+    const impact = {
+      resource_type: "model_version",
+      resource: {
+        id: firstVersionId,
+        model_id: modelId,
+        model_name: model.name,
+        version_number: 1,
+      },
+      dataset: null,
+      experiments: [
+        {
+          id: firstRunId,
+          status: "succeeded",
+          algorithm_id: "logistic_regression",
+          task_type: "classification",
+          will_be_deleted: false,
+        },
+      ],
+      models: [
+        {
+          id: modelId,
+          name: model.name,
+          version_count: 1,
+          versions_removed: 1,
+          versions_remaining: 0,
+          will_be_empty: true,
+          will_be_deleted: false,
+        },
+      ],
+      model_versions: [
+        {
+          id: firstVersionId,
+          model_id: modelId,
+          model_name: model.name,
+          version_number: 1,
+          algorithm_id: "logistic_regression",
+          task_type: "classification",
+          artifact_size_bytes: 4096,
+          manifest_size_bytes: 512,
+        },
+      ],
+      files_by_kind: [
+        { kind: "model_artifact", file_count: 2, total_bytes: 4608 },
+        { kind: "raw_upload", file_count: 0, total_bytes: 0 },
+        { kind: "parquet_snapshot", file_count: 0, total_bytes: 0 },
+      ],
+      total_file_count: 2,
+      total_bytes: 4608,
+      blockers: [],
+      impact_token: "signed-version-token",
+      expires_at: "2026-12-30T12:05:00Z",
+    }
+    server.use(
+      http.get(API + "/models/" + modelId, () => HttpResponse.json(model)),
+      http.get(API + "/models/" + modelId + "/versions", () =>
+        HttpResponse.json({
+          items: currentVersions,
+          total: currentVersions.length,
+          limit: 100,
+          offset: 0,
+        })
+      ),
+      http.get(
+        API +
+          "/models/" +
+          modelId +
+          "/versions/" +
+          firstVersionId +
+          "/deletion-impact",
+        () => HttpResponse.json(impact)
+      ),
+      http.get(API + "/auth/csrf", () =>
+        HttpResponse.json({ csrf_token: "csrf-version-delete" })
+      ),
+      http.delete(
+        API + "/models/" + modelId + "/versions/" + firstVersionId,
+        ({ request }) => {
+          deleteUrl = request.url
+          csrfHeader = request.headers.get("X-CSRF-Token")
+          currentVersions = []
+          return HttpResponse.json(
+            {
+              resource_id: firstVersionId,
+              resource_type: "model_version",
+              status: "deletion_queued",
+              files_queued: 2,
+              total_bytes: 4608,
+              message: "Version deleted",
+            },
+            { status: 202 }
+          )
+        }
+      )
+    )
+
+    renderModels(`/models/${modelId}`)
+    await user.click(
+      await screen.findByRole("button", { name: "Delete model version 1" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Review version deletion",
+    })
+    expect(within(dialog).getByText("Model remains empty")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("Training run retained")
+    ).toBeInTheDocument()
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Permanently delete",
+    })
+    expect(confirmButton).toBeDisabled()
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /I understand this permanently deletes the selected resource/,
+      })
+    )
+    await user.click(confirmButton)
+
+    await waitFor(() =>
+      expect(deleteUrl).toContain("impact_token=signed-version-token")
+    )
+    expect(deleteUrl).toContain("cascade=true")
+    expect(csrfHeader).toBe("csrf-version-delete")
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
 })

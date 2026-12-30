@@ -167,6 +167,8 @@ export function DatasetDetailPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["datasets", "list"] }),
         queryClient.invalidateQueries({ queryKey: ["datasets", "limits"] }),
+        queryClient.invalidateQueries({ queryKey: ["training-jobs"] }),
+        queryClient.invalidateQueries({ queryKey: ["models"] }),
       ])
       navigate("/datasets")
     },
@@ -817,8 +819,10 @@ export function DatasetDetailPage() {
                       ? deletionImpactQuery.data.dataset.name
                       : dataset.name}
                   </strong>
-                  , every immutable version, and their stored files. Review the
-                  full impact before confirming.
+                  , every immutable version, every experiment and registered
+                  model version derived from it, and their stored files. Logical
+                  model entries may remain with no versions. Review the full
+                  impact.
                 </p>
               </div>
               <Button
@@ -989,6 +993,107 @@ export function DatasetDetailPage() {
                   </div>
                 </div>
 
+                {deletionImpactQuery.data.experiments.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold">
+                      Experiments included
+                    </h4>
+                    <div className="divide-y rounded-lg border">
+                      {deletionImpactQuery.data.experiments.map(
+                        (experiment) => (
+                          <div
+                            key={String(experiment.id)}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                          >
+                            <div>
+                              <p className="font-medium">
+                                {String(experiment.algorithm_id).replaceAll(
+                                  "_",
+                                  " "
+                                )}
+                              </p>
+                              <p className="text-xs text-muted-foreground capitalize">
+                                {String(experiment.task_type)} ·{" "}
+                                {String(experiment.status)}
+                              </p>
+                            </div>
+                            <span className="text-xs text-muted-foreground">
+                              Will be deleted
+                            </span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {deletionImpactQuery.data.model_versions.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold">
+                      Registered model versions included
+                    </h4>
+                    <div className="divide-y rounded-lg border">
+                      {deletionImpactQuery.data.model_versions.map(
+                        (version) => (
+                          <div
+                            key={String(version.id)}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                          >
+                            <div>
+                              <p className="font-medium">
+                                {String(version.model_name)} · v
+                                {String(version.version_number)}
+                              </p>
+                              <p className="text-xs text-muted-foreground capitalize">
+                                {String(version.algorithm_id).replaceAll(
+                                  "_",
+                                  " "
+                                )}{" "}
+                                · {String(version.task_type)}
+                              </p>
+                            </div>
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {formatBytes(
+                                Number(version.artifact_size_bytes ?? 0) +
+                                  Number(version.manifest_size_bytes ?? 0)
+                              )}
+                            </span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {deletionImpactQuery.data.models.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold">
+                      Logical models affected
+                    </h4>
+                    <div className="divide-y rounded-lg border">
+                      {deletionImpactQuery.data.models.map((model) => (
+                        <div
+                          key={String(model.id)}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                        >
+                          <div>
+                            <p className="font-medium">{String(model.name)}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {String(model.versions_removed)} versions removed
+                              · {String(model.versions_remaining)} remain
+                            </p>
+                          </div>
+                          <span className="text-xs text-muted-foreground">
+                            {model.will_be_empty === true
+                              ? "Model remains empty"
+                              : "Model remains with its other versions"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {deletionImpactQuery.data.blockers.length > 0 && (
                   <div className="space-y-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3">
                     <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
@@ -1050,8 +1155,8 @@ export function DatasetDetailPage() {
                       className="mt-0.5 size-4 accent-destructive"
                     />
                     <span>
-                      I understand this permanently deletes this dataset and all
-                      of its versions.
+                      I understand this permanently deletes this dataset, its
+                      experiments, registered versions and listed stored files.
                     </span>
                   </label>
                 )}

@@ -1,10 +1,10 @@
 # PROGRESS
 
 - Current phase: Phase 6, experiments, model registry and deletion.
-- Current checkpoint: P6-CP4 (bundle export and model registry UI) is implemented and verified locally;
-  awaiting owner review. P6-CP1 through P6-CP3 are owner-approved, committed and pushed. Latest
-  hosted CI run #111 passed all three jobs for the CP3 follow-up changes. P6-CP5 and P6-CP6 have not
-  started and remain gated by separate owner approval.
+- Current checkpoint: P6-CP5 (confirmed deletion and storage lifecycle) is owner-approved and being
+  committed/pushed. P6-CP1 through P6-CP4 are owner-approved, committed and pushed. Hosted CI run
+  #114 passed all three jobs on the final CP4 follow-up; CP5 hosted CI is pending its push. The owner
+  authorized proceeding to P6-CP6 in the next conversation; CP6 implementation has not started.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
   P5-CP6 are owner-approved and pushed. Phase 4 was owner-approved and closed on 2026-12-24; all six
   checkpoints are committed and pushed. See `docs/phase-4-experiment-plan.md` and
@@ -1690,10 +1690,9 @@ remain committed and pushed. CP4 has not been started.
 
 ## Phase 6 — P6-CP4 bundle export and model registry UI (2026-12-29)
 
-**Status:** implemented and verified locally; awaiting owner review. No CP4 files have been committed
-or pushed. P6-CP1 through P6-CP3 remain owner-approved, committed and pushed. Hosted CI run #111
-passed for the final CP3 follow-up at `01319a8`; CP4 hosted CI has not run because this checkpoint is
-still under review.
+**Status:** owner-approved, committed and pushed. P6-CP1 through P6-CP3 remain owner-approved,
+committed and pushed. Hosted CI run #111 passed the final CP3 follow-up at `01319a8`; the final CP4
+follow-up is `6e96f34`, and hosted CI run #114 passed all three jobs.
 
 ### Delivered
 
@@ -1743,7 +1742,71 @@ still under review.
   containers, volumes, network, images and temporary override were removed. The normal development
   stack and its volumes were not touched.
 - Production build retains the non-blocking Vite bundle-size advisory (main JavaScript 638.38 kB;
-  lazy evaluation-chart chunk 433.79 kB). No CP4 hosted CI result is claimed; it requires the
-  checkpoint to be approved, committed and pushed first.
+  lazy evaluation-chart chunk 433.79 kB). Hosted CI run #114 passed all required jobs for the final
+  CP4 follow-up.
 
-**Owner review:** pending. CP5 must not start until the owner reviews and approves CP4.
+**Owner review:** approved; P6-CP5 was authorized to begin on 2026-12-30.
+
+## Phase 6 — P6-CP5 confirmed deletion and storage lifecycle (2026-12-30)
+
+**Status:** owner-approved and being committed/pushed on 2026-12-30. P6-CP1 through P6-CP4 are
+owner-approved, committed and pushed. Hosted CI run #114 passed all three jobs on the final CP4
+follow-up. CP5 hosted CI will be recorded after the new push completes.
+
+### Delivered
+
+- Added owner-scoped deletion-impact and confirmed-delete endpoints for experiment runs, logical
+  models and individual model versions. Resource impact tokens use a dedicated HMAC key context and
+  bind the authenticated owner, resource type/id, canonical impact fingerprint and five-minute
+  expiry. Expired, forged, cross-owner and changed-impact confirmations are rejected; stale
+  confirmation returns `409` with a fresh impact and requires another review.
+- Experiment deletion reports the source dataset, run, dependent registered versions, parent model
+  entries, file counts/bytes and queued/running blockers. A confirmed cascade journals the run
+  artifact and each registered version artifact/manifest, deletes versions first to satisfy the
+  existing `ModelVersion.source_training_job_id` `RESTRICT` constraint, then deletes the run. The
+  logical model remains, including when it becomes empty.
+- Model deletion reports and removes all registered versions and their artifact/manifest files,
+  while preserving the source experiment runs. Model-version deletion removes only the selected
+  version and its files; its model and source run remain. All destructive routes use owner locking
+  and row locks consistent with registration and the existing worker lifecycle.
+- Extended dataset deletion preview and confirmation to include every registered version derived
+  from the dataset, its source experiments, affected logical models and any models left empty.
+  Dataset deletion now journals registered version artifacts/manifests and explicitly removes
+  those version rows before cascading through training jobs and dataset rows.
+- Added shared canonical storage-file collection, duplicate-key validation, impact aggregation and
+  transactional journal upsert. Existing retry/backoff purge worker, reconciliation scan and
+  owner-wide quota queries already included registry artifacts from CP3; CP5 reuses those paths so
+  deleting their owning rows releases quota and the worker removes the journaled files. Added the
+  ADR-0008 model-version invalidation seam; no inference cache exists until Phase 7.
+- Added a reusable confirmation dialog and wired deletion review into Experiments, Models and
+  model-version pages. Expanded the dataset dialog to list dependent experiments, registered
+  versions and logical models left empty. Stale impacts replace the preview and reset confirmation.
+  Dataset deletion now invalidates the cached training-run and model lists as well as dataset data.
+- Regenerated the OpenAPI TypeScript schema. No database migration, dependency or lockfile change
+  was required. Replaced the obsolete CP1-era root `HANDOFF.md` with a current P6-CP6 continuation
+  guide containing the CP5 evidence and the approved CP6 scope, workflow and acceptance checklist.
+
+### Verification evidence
+
+- Full `scripts/verify.ps1 -SkipE2E` passed: `550 passed, 26 deselected` Python tests; Ruff format
+  and lint; strict mypy (48 source files); frontend Prettier, ESLint, TypeScript, generated OpenAPI
+  consistency, `64 passed` Vitest tests across 12 files, production build, Compose configuration
+  and `git diff --check`.
+- Focused deletion UI suite passed `15 tests` across Experiments, Models and Datasets. The dataset
+  impact UI test verifies that dependent runs, model versions, and the empty parent model are shown
+  before confirmation.
+- Isolated PostgreSQL/Redis/worker integration: `26 passed in 46.11s`. The extended registry flow
+  covers stale confirmation, cross-owner not-found behavior, active-run blockers, individual
+  version deletion, run-to-version cascades, model deletion, dataset-to-model-version cascades,
+  empty logical model retention, concurrent model registration versus deletion, reconciler
+  protection for referenced model files, and real worker-backed file purge.
+- Live Chromium against the same isolated services: `1 passed in 36.1s`. Migration to
+  `0007_model_registry` and API readiness succeeded.
+- Disposable Compose project `mccarthy-stack-smoke-20261230-020558-4cb60b1d`, its containers,
+  three volumes, network and temporary override were removed and verified absent. The normal
+  development Compose project was not running and was not touched.
+- Production build retains the non-blocking Vite large-main-chunk advisory (main JavaScript
+  654.89 kB; lazy evaluation-chart chunk 433.79 kB). CP5 hosted CI is pending the approved push.
+
+**Owner review:** approved on 2026-12-30. P6-CP6 is the next checkpoint and requires its own
+explicit owner authorization after the work is handed off to the next conversation.

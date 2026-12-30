@@ -11,19 +11,21 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import httpx
 import pandas as pd
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError
 
 from mccarthy_api.accounts.models import User
 from mccarthy_api.accounts.passwords import hash_password
 from mccarthy_api.core.database import create_database_engine, create_session_factory
 from mccarthy_api.core.settings import get_settings
-from mccarthy_api.datasets.models import Dataset, DatasetVersion, TrainingJob
+from mccarthy_api.datasets.models import Dataset, DatasetVersion, StorageDeletion, TrainingJob
+from mccarthy_api.datasets.reconcile import _referenced_keys
 from mccarthy_api.datasets.storage import (
     StorageUnavailable,
     remove_storage_key,
@@ -108,6 +110,41 @@ def _wait_for_bundle_cleanup(storage_root: Path, timeout_seconds: float = 5.0) -
         time.sleep(0.01)
 
 
+def _delete_with_impact(client: httpx.Client, path: str, impact_token: str) -> httpx.Response:
+    """Send one CSRF-protected, explicitly confirmed resource cascade."""
+    csrf_token = client.get("/auth/csrf").json()["csrf_token"]
+    return client.delete(
+        path,
+        params={"cascade": "true", "impact_token": impact_token},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+
+
+def _wait_for_storage_purge(
+    factory,
+    settings,
+    storage_keys: list[str],
+    timeout_seconds: int = 45,
+) -> None:
+    """Wait for the real ingest worker to finish journaled artifact and source-file cleanup."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        with factory() as db:
+            entries = list(
+                db.scalars(
+                    select(StorageDeletion).where(StorageDeletion.storage_key.in_(storage_keys))
+                )
+            )
+            completed = {entry.storage_key for entry in entries if entry.status == "done"}
+        files_missing = all(
+            not resolve_storage_path(settings, key).exists() for key in storage_keys
+        )
+        if completed == set(storage_keys) and files_missing:
+            return
+        time.sleep(0.25)
+    raise AssertionError("The real ingest worker did not finish the confirmed deletion purge.")
+
+
 def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> None:
     settings = get_settings()
     api_url = os.environ.get("API_PROXY_TARGET")
@@ -124,6 +161,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
     model_id: UUID | None = None
     run_ids: list[UUID] = []
     failed_run_id: UUID | None = None
+    running_run_id: UUID | None = None
     owner_client: httpx.Client | None = None
     other_client: httpx.Client | None = None
     generated_storage_keys: list[str] = []
@@ -279,6 +317,31 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             )
             db.commit()
 
+        running_run_id = uuid4()
+        with factory() as db:
+            db.add(
+                TrainingJob(
+                    id=running_run_id,
+                    owner_id=owner_id,
+                    dataset_version_id=dataset_version_id,
+                    status="running",
+                    stage="fitting",
+                    task_type="classification",
+                    algorithm_id="logistic_regression",
+                    algorithm_parameters={"C": 1.0},
+                    experiment_config=experiment_config,
+                    matrix_format="dense",
+                    memory_estimate_bytes=16 * 1024 * 1024,
+                    memory_budget_bytes=512 * 1024 * 1024,
+                    train_rows=training_result.split_rows["train"],
+                    generated_feature_count=len(training_result.feature_names),
+                    attempt_count=1,
+                    started_at=now,
+                    heartbeat_at=now,
+                )
+            )
+            db.commit()
+
         limits_before = owner_client.get("/system/limits")
         assert limits_before.status_code == 200, limits_before.text
         storage_used_before = limits_before.json()["storage_used_bytes"]
@@ -329,6 +392,11 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             copied_artifact = resolve_storage_path(settings, first_model_key)
             source_artifact = resolve_storage_path(settings, generated_storage_keys[0])
             assert copied_artifact.read_bytes() == source_artifact.read_bytes()
+        first_manifest_key = f"{first_model_key}.manifest.json"
+        assert _referenced_keys(factory, [first_model_key, first_manifest_key]) == {
+            first_model_key,
+            first_manifest_key,
+        }
 
         duplicate_name = owner_client.post(
             "/models",
@@ -455,6 +523,323 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
                 len(list(db.scalars(select(ModelVersion).where(ModelVersion.id.in_(version_ids)))))
                 == 3
             )
+
+        # Deleting one model version must leave the logical model and its other versions intact.
+        versions_by_run = {
+            UUID(item["source_training_job_id"]): item for item in history.json()["items"]
+        }
+        version_to_delete = versions_by_run[run_ids[2]]
+        version_id_to_delete = UUID(version_to_delete["id"])
+        version_impact_response = owner_client.get(
+            f"/models/{model_id}/versions/{version_id_to_delete}/deletion-impact"
+        )
+        assert version_impact_response.status_code == 200, version_impact_response.text
+        version_impact = version_impact_response.json()
+        assert version_impact["resource_type"] == "model_version"
+        assert len(version_impact["model_versions"]) == 1
+        assert version_impact["models"][0]["versions_remaining"] == 2
+        assert not version_impact["models"][0]["will_be_empty"]
+        assert (
+            other_client.get(
+                f"/models/{model_id}/versions/{version_id_to_delete}/deletion-impact"
+            ).status_code
+            == 404
+        )
+        stale_version_delete = _delete_with_impact(
+            owner_client,
+            f"/models/{model_id}/versions/{version_id_to_delete}",
+            version_impact["impact_token"] + "x",
+        )
+        assert stale_version_delete.status_code == 409, stale_version_delete.text
+        assert stale_version_delete.json()["error"]["code"] == "deletion_impact_stale"
+        fresh_version_impact = stale_version_delete.json()["impact"]
+        version_delete = _delete_with_impact(
+            owner_client,
+            f"/models/{model_id}/versions/{version_id_to_delete}",
+            fresh_version_impact["impact_token"],
+        )
+        assert version_delete.status_code == 202, version_delete.text
+        assert version_delete.json()["files_queued"] == 2
+        assert version_delete.json()["total_bytes"] == (
+            version_to_delete["artifact_size_bytes"] + version_to_delete["manifest_size_bytes"]
+        )
+        with factory() as db:
+            assert db.get(ModelVersion, version_id_to_delete) is None
+            surviving_model = db.get(Model, model_id)
+            assert surviving_model is not None
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
+                )
+                == 2
+            )
+
+        # An active experiment blocks deletion until it reaches a terminal state.
+        assert running_run_id is not None
+        running_impact = owner_client.get(f"/experiments/{running_run_id}/deletion-impact")
+        assert running_impact.status_code == 200, running_impact.text
+        assert running_impact.json()["blockers"][0]["code"] == "running_training_job"
+        blocked_run_delete = _delete_with_impact(
+            owner_client,
+            f"/experiments/{running_run_id}",
+            running_impact.json()["impact_token"],
+        )
+        assert blocked_run_delete.status_code == 409, blocked_run_delete.text
+        assert blocked_run_delete.json()["error"]["code"] == "experiment_delete_blocked"
+        with factory() as db:
+            running_job = db.get(TrainingJob, running_run_id)
+            assert running_job is not None
+            running_job.status = "cancelled"
+            running_job.stage = "cancelled"
+            running_job.completed_at = datetime.now(UTC)
+            db.commit()
+        terminal_run_impact = owner_client.get(f"/experiments/{running_run_id}/deletion-impact")
+        assert terminal_run_impact.status_code == 200, terminal_run_impact.text
+        terminal_run_delete = _delete_with_impact(
+            owner_client,
+            f"/experiments/{running_run_id}",
+            terminal_run_impact.json()["impact_token"],
+        )
+        assert terminal_run_delete.status_code == 202, terminal_run_delete.text
+        assert terminal_run_delete.json()["files_queued"] == 0
+
+        # Deleting an experiment removes its registered version but leaves its model entry.
+        run_to_delete = run_ids[1]
+        run_impact_response = owner_client.get(f"/experiments/{run_to_delete}/deletion-impact")
+        assert run_impact_response.status_code == 200, run_impact_response.text
+        run_impact = run_impact_response.json()
+        assert len(run_impact["model_versions"]) == 1
+        assert run_impact["models"][0]["versions_remaining"] == 1
+        assert other_client.get(f"/experiments/{run_to_delete}/deletion-impact").status_code == 404
+        run_delete = _delete_with_impact(
+            owner_client, f"/experiments/{run_to_delete}", run_impact["impact_token"]
+        )
+        assert run_delete.status_code == 202, run_delete.text
+        with factory() as db:
+            assert db.get(TrainingJob, run_to_delete) is None
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(
+                        ModelVersion.source_training_job_id == run_to_delete
+                    )
+                )
+                == 0
+            )
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
+                )
+                == 1
+            )
+
+        # Deleting a model removes all remaining versions but retains source experiment runs.
+        model_impact_response = owner_client.get(f"/models/{model_id}/deletion-impact")
+        assert model_impact_response.status_code == 200, model_impact_response.text
+        model_impact = model_impact_response.json()
+        assert model_impact["models"][0]["will_be_deleted"] is True
+        assert len(model_impact["model_versions"]) == 1
+        assert model_impact["experiments"][0]["will_be_deleted"] is False
+        assert other_client.get(f"/models/{model_id}/deletion-impact").status_code == 404
+        model_delete = _delete_with_impact(
+            owner_client, f"/models/{model_id}", model_impact["impact_token"]
+        )
+        assert model_delete.status_code == 202, model_delete.text
+        with factory() as db:
+            assert db.get(Model, model_id) is None
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
+                )
+                == 0
+            )
+            assert db.get(TrainingJob, run_ids[0]) is not None
+
+        # Race a registration with deletion of its target model. The owner lock must
+        # serialize both operations: either deletion wins and registration sees 404,
+        # or registration wins and the deletion preview becomes stale before any row
+        # or artifact is removed.
+        concurrent_model_response = owner_client.post(
+            "/models",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={"name": "Concurrent Delete Model", "source_training_job_id": str(run_ids[2])},
+        )
+        assert concurrent_model_response.status_code == 201, concurrent_model_response.text
+        concurrent_model_id = UUID(concurrent_model_response.json()["model"]["id"])
+        initial_version_id = UUID(concurrent_model_response.json()["version"]["id"])
+        barrier = Barrier(2)
+
+        def register_during_delete() -> httpx.Response:
+            with httpx.Client(base_url=api_url, timeout=45) as client:
+                _login(client, email, password)
+                csrf_token = client.get("/auth/csrf").json()["csrf_token"]
+                barrier.wait(timeout=10)
+                return client.post(
+                    f"/models/{concurrent_model_id}/versions",
+                    headers={"X-CSRF-Token": csrf_token},
+                    json={"source_training_job_id": str(run_ids[0])},
+                )
+
+        def delete_during_registration() -> httpx.Response:
+            with httpx.Client(base_url=api_url, timeout=45) as client:
+                _login(client, email, password)
+                fresh_preview = client.get(f"/models/{concurrent_model_id}/deletion-impact")
+                assert fresh_preview.status_code == 200, fresh_preview.text
+                barrier.wait(timeout=10)
+                return _delete_with_impact(
+                    client,
+                    f"/models/{concurrent_model_id}",
+                    fresh_preview.json()["impact_token"],
+                )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            append_future = pool.submit(register_during_delete)
+            delete_future = pool.submit(delete_during_registration)
+            concurrent_append = append_future.result(timeout=60)
+            concurrent_delete = delete_future.result(timeout=60)
+
+        assert concurrent_append.status_code in {201, 404}, concurrent_append.text
+        if concurrent_delete.status_code == 409:
+            assert concurrent_delete.json()["error"]["code"] == "deletion_impact_stale"
+            with factory() as db:
+                current_versions = list(
+                    db.scalars(
+                        select(ModelVersion).where(ModelVersion.model_id == concurrent_model_id)
+                    )
+                )
+                concurrent_storage_keys = [
+                    key
+                    for version in current_versions
+                    for key in (
+                        version.artifact_storage_key,
+                        f"{version.artifact_storage_key}.manifest.json",
+                    )
+                ]
+            refreshed_delete = _delete_with_impact(
+                owner_client,
+                f"/models/{concurrent_model_id}",
+                concurrent_delete.json()["impact"]["impact_token"],
+            )
+            assert refreshed_delete.status_code == 202, refreshed_delete.text
+        else:
+            assert concurrent_delete.status_code == 202, concurrent_delete.text
+            with factory() as db:
+                concurrent_storage_keys = [
+                    key
+                    for version in [db.get(ModelVersion, initial_version_id)]
+                    if version is not None
+                    for key in (
+                        version.artifact_storage_key,
+                        f"{version.artifact_storage_key}.manifest.json",
+                    )
+                ]
+                if not concurrent_storage_keys:
+                    concurrent_storage_keys = [
+                        entry.storage_key
+                        for entry in db.scalars(
+                            select(StorageDeletion).where(
+                                StorageDeletion.source_type == "model_version"
+                            )
+                        )
+                        if entry.source_id == initial_version_id
+                    ]
+        with factory() as db:
+            assert db.get(Model, concurrent_model_id) is None
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(
+                        ModelVersion.model_id == concurrent_model_id
+                    )
+                )
+                == 0
+            )
+        _wait_for_storage_purge(factory, settings, concurrent_storage_keys)
+
+        # A fresh model tied to a remaining run proves dataset deletion cascades registered
+        # copies while leaving the logical registry entry present and empty.
+        recreate_response = owner_client.post(
+            "/models",
+            headers={"X-CSRF-Token": owner_client.get("/auth/csrf").json()["csrf_token"]},
+            json={"name": "Dataset Cascade Model", "source_training_job_id": str(run_ids[2])},
+        )
+        assert recreate_response.status_code == 201, recreate_response.text
+        dataset_cascade_model_id = UUID(recreate_response.json()["model"]["id"])
+        with factory() as db:
+            dataset_version_row = db.get(DatasetVersion, dataset_version_id)
+            assert dataset_version_row is not None
+            model_version_row = db.scalar(
+                select(ModelVersion).where(ModelVersion.model_id == dataset_cascade_model_id)
+            )
+            assert model_version_row is not None
+            dataset_cascade_model_key = model_version_row.artifact_storage_key
+            expected_dataset_keys = [dataset_version_row.raw_storage_key]
+            if dataset_version_row.parquet_storage_key:
+                expected_dataset_keys.append(dataset_version_row.parquet_storage_key)
+            remaining_training_jobs = list(
+                db.scalars(
+                    select(TrainingJob).where(
+                        TrainingJob.owner_id == owner_id,
+                        TrainingJob.dataset_version_id == dataset_version_id,
+                        TrainingJob.artifact_storage_key.is_not(None),
+                    )
+                )
+            )
+            for remaining_job in remaining_training_jobs:
+                assert remaining_job.artifact_storage_key is not None
+                expected_dataset_keys.extend(
+                    [
+                        remaining_job.artifact_storage_key,
+                        f"{remaining_job.artifact_storage_key}.manifest.json",
+                    ]
+                )
+            expected_dataset_keys.extend(
+                [dataset_cascade_model_key, f"{dataset_cascade_model_key}.manifest.json"]
+            )
+
+        dataset_impact_response = owner_client.get(f"/datasets/{dataset_id}/deletion-impact")
+        assert dataset_impact_response.status_code == 200, dataset_impact_response.text
+        dataset_impact = dataset_impact_response.json()
+        assert any(
+            item["id"] == str(dataset_cascade_model_id) and item["will_be_empty"]
+            for item in dataset_impact["models"]
+        )
+        assert any(
+            item["model_id"] == str(dataset_cascade_model_id)
+            for item in dataset_impact["model_versions"]
+        )
+        assert any(
+            item["id"] == str(run_ids[2]) and item["will_be_deleted"]
+            for item in dataset_impact["experiments"]
+        )
+        assert other_client.get(f"/datasets/{dataset_id}/deletion-impact").status_code == 404
+        dataset_delete = _delete_with_impact(
+            owner_client, f"/datasets/{dataset_id}", dataset_impact["impact_token"]
+        )
+        assert dataset_delete.status_code == 202, dataset_delete.text
+        assert dataset_delete.json()["files_queued"] == len(expected_dataset_keys)
+        with factory() as db:
+            assert db.get(Dataset, dataset_id) is None
+            assert db.get(TrainingJob, run_ids[0]) is None
+            assert db.get(TrainingJob, run_ids[2]) is None
+            assert db.get(TrainingJob, failed_run_id) is None
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(
+                        ModelVersion.model_id == dataset_cascade_model_id
+                    )
+                )
+                == 0
+            )
+            empty_model = db.get(Model, dataset_cascade_model_id)
+            assert empty_model is not None
+            assert (
+                db.scalar(
+                    select(func.count(ModelVersion.id)).where(
+                        ModelVersion.model_id == dataset_cascade_model_id
+                    )
+                )
+                == 0
+            )
+        _wait_for_storage_purge(factory, settings, expected_dataset_keys)
 
     finally:
         if owner_client is not None:

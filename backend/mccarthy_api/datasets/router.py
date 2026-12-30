@@ -40,7 +40,6 @@ from mccarthy_api.datasets.models import (
     Dataset,
     DatasetVersion,
     IngestionJob,
-    StorageDeletion,
     TrainingJob,
 )
 from mccarthy_api.datasets.preview import PreviewCell, read_parquet_preview
@@ -57,6 +56,13 @@ from mccarthy_api.datasets.storage import (
     resolve_storage_path,
     store_upload,
 )
+from mccarthy_api.deletion.service import (
+    dataset_file_specs,
+    invalidate_model_versions,
+    journal_storage_files,
+    storage_impact,
+)
+from mccarthy_api.registry.models import Model, ModelVersion
 from mccarthy_ml.algorithms import AlgorithmConfigurationError, validate_algorithm_configuration
 from mccarthy_ml.experiment_preview import (
     ExperimentPreviewConfig,
@@ -274,6 +280,9 @@ class DatasetDeletionImpactResponse(BaseModel):
     versions: list[DatasetDeletionVersionImpact]
     jobs: dict[str, int]
     training_jobs: dict[str, int]
+    experiments: list[dict[str, object]]
+    models: list[dict[str, object]]
+    model_versions: list[dict[str, object]]
     files_by_kind: list[DatasetDeletionFileKindImpact]
     total_file_count: int
     total_bytes: int
@@ -339,10 +348,13 @@ def _raise_error(
 
 
 def _dataset_deletion_impact(
+    db: Session,
     dataset: Dataset,
     versions: list[DatasetVersion],
     jobs: list[IngestionJob],
     training_jobs: list[TrainingJob],
+    model_versions: list[ModelVersion],
+    models: list[Model],
     settings: Settings,
 ) -> DatasetDeletionImpactResponse:
     """Build the exact owner-visible cascade summary and bind a short-lived token to it."""
@@ -374,25 +386,10 @@ def _dataset_deletion_impact(
         )
         for version in versions
     ]
-    raw_count = len(versions)
-    parquet_versions = [version for version in versions if version.parquet_storage_key]
-    model_artifacts = [job for job in training_jobs if job.artifact_storage_key]
+    files = dataset_file_specs(versions, training_jobs, model_versions)
+    files_by_kind_data, total_file_count, total_bytes = storage_impact(files)
     files_by_kind = [
-        DatasetDeletionFileKindImpact(
-            kind="raw_upload",
-            file_count=raw_count,
-            total_bytes=sum(version.raw_size_bytes for version in versions),
-        ),
-        DatasetDeletionFileKindImpact(
-            kind="parquet_snapshot",
-            file_count=len(parquet_versions),
-            total_bytes=sum(version.parquet_size_bytes or 0 for version in parquet_versions),
-        ),
-        DatasetDeletionFileKindImpact(
-            kind="model_artifact",
-            file_count=2 * len(model_artifacts),
-            total_bytes=sum(job.artifact_size_bytes or 0 for job in model_artifacts),
-        ),
+        DatasetDeletionFileKindImpact.model_validate(item) for item in files_by_kind_data
     ]
     blockers: list[dict[str, object]] = []
     if job_counts["queued"]:
@@ -428,14 +425,77 @@ def _dataset_deletion_impact(
             }
         )
 
+    model_ids = [model.id for model in models]
+    total_versions_by_model: dict[UUID, int] = {}
+    if model_ids:
+        total_versions_by_model = {
+            model_id: int(count)
+            for model_id, count in db.execute(
+                select(ModelVersion.model_id, func.count(ModelVersion.id))
+                .where(ModelVersion.model_id.in_(model_ids))
+                .group_by(ModelVersion.model_id)
+            ).all()
+        }
+    removed_by_model: dict[UUID, int] = {}
+    for version in model_versions:
+        removed_by_model[version.model_id] = removed_by_model.get(version.model_id, 0) + 1
+    model_impacts = [
+        {
+            "id": model.id,
+            "name": model.name,
+            "version_count": total_versions_by_model.get(model.id, 0),
+            "versions_removed": removed_by_model.get(model.id, 0),
+            "versions_remaining": max(
+                0,
+                total_versions_by_model.get(model.id, 0) - removed_by_model.get(model.id, 0),
+            ),
+            "will_be_empty": (
+                total_versions_by_model.get(model.id, 0) > 0
+                and total_versions_by_model.get(model.id, 0) == removed_by_model.get(model.id, 0)
+            ),
+            "will_be_deleted": False,
+        }
+        for model in models
+    ]
+    model_names = {model.id: model.name for model in models}
+    model_version_impacts = [
+        {
+            "id": version.id,
+            "model_id": version.model_id,
+            "model_name": model_names.get(version.model_id, "Model"),
+            "version_number": version.version_number,
+            "source_training_job_id": version.source_training_job_id,
+            "task_type": version.task_type,
+            "algorithm_id": version.algorithm_id,
+            "artifact_size_bytes": version.artifact_size_bytes,
+            "manifest_size_bytes": version.manifest_size_bytes,
+            "created_at": version.created_at.isoformat(),
+        }
+        for version in model_versions
+    ]
+    experiment_impacts = [
+        {
+            "id": job.id,
+            "status": job.status,
+            "task_type": job.task_type,
+            "algorithm_id": job.algorithm_id,
+            "created_at": job.created_at.isoformat(),
+            "will_be_deleted": True,
+        }
+        for job in training_jobs
+    ]
+
     impact_data: dict[str, object] = {
         "dataset": {"id": str(dataset.id), "name": dataset.name},
         "versions": [version.model_dump(mode="json") for version in version_impacts],
         "jobs": job_counts,
         "training_jobs": training_job_counts,
+        "experiments": experiment_impacts,
+        "models": model_impacts,
+        "model_versions": model_version_impacts,
         "files_by_kind": [item.model_dump(mode="json") for item in files_by_kind],
-        "total_file_count": raw_count + len(parquet_versions) + 2 * len(model_artifacts),
-        "total_bytes": sum(item.total_bytes for item in files_by_kind),
+        "total_file_count": total_file_count,
+        "total_bytes": total_bytes,
         "blockers": blockers,
     }
     fingerprint = impact_fingerprint(impact_data)
@@ -1199,8 +1259,29 @@ def get_dataset_deletion_impact(
         if version_ids
         else []
     )
+    model_versions = list(
+        db.scalars(
+            select(ModelVersion)
+            .where(ModelVersion.owner_id == user.id, ModelVersion.dataset_id == dataset.id)
+            .order_by(ModelVersion.model_id, ModelVersion.version_number)
+        )
+    )
+    model_ids = sorted({version.model_id for version in model_versions}, key=str)
+    models = (
+        list(
+            db.scalars(
+                select(Model)
+                .where(Model.owner_id == user.id, Model.id.in_(model_ids))
+                .order_by(Model.id)
+            )
+        )
+        if model_ids
+        else []
+    )
     response.headers["Cache-Control"] = "no-store"
-    return _dataset_deletion_impact(dataset, versions, jobs, training_jobs, _settings(request))
+    return _dataset_deletion_impact(
+        db, dataset, versions, jobs, training_jobs, model_versions, models, _settings(request)
+    )
 
 
 @router.delete(
@@ -1280,8 +1361,31 @@ def delete_dataset(
             .with_for_update()
         )
     )
+    model_versions = list(
+        db.scalars(
+            select(ModelVersion)
+            .where(ModelVersion.owner_id == user.id, ModelVersion.dataset_id == dataset.id)
+            .order_by(ModelVersion.model_id, ModelVersion.version_number)
+            .with_for_update()
+        )
+    )
+    model_ids = sorted({version.model_id for version in model_versions}, key=str)
+    models = (
+        list(
+            db.scalars(
+                select(Model)
+                .where(Model.owner_id == user.id, Model.id.in_(model_ids))
+                .order_by(Model.id)
+                .with_for_update()
+            )
+        )
+        if model_ids
+        else []
+    )
     settings = _settings(request)
-    impact = _dataset_deletion_impact(dataset, versions, jobs, training_jobs, settings)
+    impact = _dataset_deletion_impact(
+        db, dataset, versions, jobs, training_jobs, model_versions, models, settings
+    )
     response.headers["Cache-Control"] = "no-store"
 
     fingerprint_data = impact.model_dump(mode="json", exclude={"impact_token", "expires_at"})
@@ -1307,68 +1411,17 @@ def delete_dataset(
             message="Dataset ingestion and training jobs must finish before this dataset can be deleted.",
         )
 
-    file_specs: list[tuple[str, str, str, UUID]] = []
-    for version in versions:
-        file_specs.append((version.raw_storage_key, "raw_upload", "dataset_version", version.id))
-        if version.parquet_storage_key:
-            file_specs.append(
-                (version.parquet_storage_key, "parquet_snapshot", "dataset_version", version.id)
-            )
-    for training_job in training_jobs:
-        if training_job.artifact_storage_key:
-            file_specs.extend(
-                (
-                    (
-                        training_job.artifact_storage_key,
-                        "model_artifact",
-                        "training_job",
-                        training_job.id,
-                    ),
-                    (
-                        f"{training_job.artifact_storage_key}.manifest.json",
-                        "model_artifact",
-                        "training_job",
-                        training_job.id,
-                    ),
-                )
-            )
-
-    storage_keys = [storage_key for storage_key, _, _, _ in file_specs]
-    existing_entries = (
-        list(
-            db.scalars(
-                select(StorageDeletion)
-                .where(StorageDeletion.storage_key.in_(storage_keys))
-                .with_for_update()
-            )
-        )
-        if storage_keys
-        else []
+    file_specs = dataset_file_specs(versions, training_jobs, model_versions)
+    invalidate_model_versions(
+        db, _owner_id=user.id, _version_ids=[version.id for version in model_versions]
     )
-    existing_by_key = {entry.storage_key: entry for entry in existing_entries}
-    for storage_key, file_kind, source_type, source_id in file_specs:
-        entry = existing_by_key.get(storage_key)
-        if entry is None:
-            db.add(
-                StorageDeletion(
-                    storage_key=storage_key,
-                    file_kind=file_kind,
-                    source_type=source_type,
-                    source_id=source_id,
-                    status="pending",
-                )
-            )
-        else:
-            entry.file_kind = file_kind
-            entry.source_type = source_type
-            entry.source_id = source_id
-            entry.status = "pending"
-            entry.next_attempt_at = datetime.now(UTC)
-            entry.last_error_code = None
-            entry.completed_at = None
-
-    file_count = len(file_specs)
+    file_count = journal_storage_files(db, file_specs)
     total_bytes = impact.total_bytes
+    for model in models:
+        model.updated_at = datetime.now(UTC)
+    for model_version in model_versions:
+        db.delete(model_version)
+    db.flush()
     db.delete(dataset)
     db.commit()
 

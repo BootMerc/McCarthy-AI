@@ -1,8 +1,9 @@
 # Phase 6 — Experiments, model registry and deletion
 
-**Status:** P6-CP1 through P6-CP3 are owner-approved, committed and pushed. Hosted CI run #111 passed
-all three jobs for the final CP3 follow-up. P6-CP4 is implemented and locally verified; it is awaiting
-owner checkpoint review. P6-CP5 and P6-CP6 remain gated by individual owner approval.
+**Status:** P6-CP1 through P6-CP4 are owner-approved, committed and pushed. Hosted CI run #114 passed
+all three jobs for the final CP4 follow-up. P6-CP5 is owner-approved and being committed/pushed on
+2026-12-30; its hosted CI result will be recorded after the push. The owner authorized proceeding
+with P6-CP6 in the next conversation; implementation has not started.
 
 **Governing decisions:** [ADR-0004](adr/0004-artifact-format-skops.md) (safe model artifacts),
 [ADR-0005](adr/0005-preprocessing-contract-and-matrix-format.md) (preprocessing contract),
@@ -185,8 +186,8 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 | P6-CP1     | Experiment comparison contract and owner-scoped API         | Positive/negative comparison tests prove eligibility, fairness constraints, metric semantics, privacy and bounded response shape                                                                 | Approved, committed, pushed; CI passed          |
 | P6-CP2     | Experiment history and comparison UI                        | Browser can select compatible completed runs, compare classification/regression metrics and inspect configuration differences; loading/empty/error states are tested                             | Owner-approved, committed and pushed            |
 | P6-CP3     | Model registry persistence, registration and metadata API   | Migration, owner-safe Model/ModelVersion APIs, verified version-specific artifact copy, immutable metadata, quota and concurrent version allocation pass tests                                   | Owner-approved, committed and pushed; CI passed |
-| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Implemented locally; owner review pending       |
-| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Not started                                     |
+| P6-CP4     | Bundle export and model registry UI                         | A registered version can be inspected and downloaded; ZIP contents/hashes/pins/example prediction pass tests; browser registry/version flows pass                                                | Owner-approved, committed and pushed; CI passed |
+| P6-CP5     | Confirmed deletion for experiment runs, models and versions | Fresh/stale tokens, blockers, cascades, file journaling, retry purge, quota release, orphan protection and existing dataset deletion regressions pass                                            | Implemented locally; owner review pending       |
 | P6-CP6     | Full integration and Phase 6 exit                           | Real PostgreSQL/Redis/worker integration and live browser flow prove compare → register → version → download → confirmed deletion; local verification and hosted CI pass; owner approves closure | Not started                                     |
 
 ### P6-CP1 — Experiment comparison contract and API
@@ -460,6 +461,9 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
 
 ### P6-CP5 — Confirmed deletion and storage lifecycle
 
+**Implementation status:** implemented, locally verified and owner-approved on 2026-12-30; being
+committed/pushed. Hosted CI is pending the approved push.
+
 **Scope**
 
 - Add impact and confirmed-delete APIs for experiment runs, models and model versions. Reuse the
@@ -491,6 +495,61 @@ contracts must be recorded in an ADR before the affected implementation checkpoi
   concurrent training/registration. The deletion invalidation seam is called before references are
   removed.
 - Unit, real PostgreSQL/Redis worker integration, frontend and regression tests pass.
+
+**Implemented locally (2026-12-30)**
+
+- Added authenticated, owner-scoped impact and confirmed-delete APIs for experiment runs
+  (`/experiments/{job_id}`), models (`/models/{model_id}`) and individual model versions
+  (`/models/{model_id}/versions/{version_id}`). Their signed impact tokens use a separate
+  HMAC-derived key context bound to owner, resource type/id, full impact fingerprint and expiry.
+  Stale or expired tokens return `409` with a new impact; the caller must review and confirm again.
+- Experiment impact includes the source dataset, the selected run, all registered versions derived
+  from that run, affected models and exact artifact/manifest file totals. Queued/running runs block
+  deletion. Confirmation journals the training artifact and registered-version copies, deletes
+  version rows first to satisfy the existing source-run `RESTRICT` foreign key, then deletes the run.
+  Parent model records remain, including when the last version is removed.
+- Model impact lists all versions, source runs and files. Model deletion removes the logical model
+  and all its versions while retaining source runs. Individual version deletion removes only that
+  version and its artifact/manifest, retaining the model and source run.
+- Dataset impact now lists derived experiments, registered model versions and logical models that
+  may become empty. Dataset confirmation journals raw uploads, Parquet snapshots, training
+  artifacts/manifests and registered-version artifacts/manifests. Version rows are deleted before
+  the dataset cascade so the source-run `RESTRICT` constraint remains enforced.
+- Added shared canonical storage-file collection, duplicate-key validation, impact totals and
+  transactional journal upsert. The existing purge worker, reconciliation and owner storage
+  accounting already understand registered model versions from CP3; CP5 connects them to the new
+  deletion cascades. Added the ADR-0008 model-version cache invalidation seam; actual inference cache
+  eviction remains Phase 7 work.
+- Added a shared confirmation dialog and deletion actions to Experiments, Models and model-version
+  details. The dataset dialog now shows dependent experiments, registered versions and models left
+  empty. Stale impact replaces the preview and resets the user's confirmation. Dataset deletion
+  also invalidates experiment/model list caches.
+- Regenerated the typed OpenAPI client. No database migration, dependency or lockfile changes were
+  required.
+- Replaced the obsolete CP1-era root handoff with a current CP6 continuation guide, including CP5
+  evidence and CP6's accepted scope and acceptance checklist.
+
+**Observed verification**
+
+- Full `scripts/verify.ps1 -SkipE2E` passed: Python unit suite `550 passed, 26 deselected`; Ruff
+  format/lint; strict mypy (48 source files); frontend Prettier, ESLint, TypeScript, generated
+  OpenAPI consistency, Vitest (`64 passed` across 12 files), production build, Compose configuration
+  and `git diff --check`.
+- Focused deletion UI tests: `15 passed` across Experiments, Models and Datasets, including signed
+  confirmation and presentation of dependent registered resources.
+- Real PostgreSQL/Redis/worker integration: `26 passed in 46.11s`. The extended registry flow
+  covers stale confirmation, owner isolation, active-run blockers, version-only deletion, run/version
+  cascades, full model deletion, dataset cascades, empty parent-model retention, concurrent
+  registration-versus-deletion, reconciler protection for referenced model files and worker-backed
+  artifact purge.
+- Live Chromium against the same isolated services: `1 passed in 36.1s`. Migration to
+  `0007_model_registry` and API readiness succeeded.
+- Disposable Compose project `mccarthy-stack-smoke-20261230-020558-4cb60b1d`, its containers,
+  volumes, network and temporary override were removed and verified absent. The normal development
+  Compose project was not running and was not touched.
+- Production build retains the non-blocking Vite main-chunk advisory (main JavaScript 654.89 kB;
+  lazy evaluation-chart chunk 433.79 kB). CP5 hosted CI is pending the approved push and will be
+  recorded after its actual result is observed.
 
 ### P6-CP6 — Integration and Phase 6 exit
 
@@ -560,10 +619,9 @@ must receive an explicit decision and an updated ADR before implementation.
 4. Confirm that deleting an experiment run cascades its registered model versions, while the model
    entry remains visible with zero versions; model and dataset deletions follow the cascades above.
 
-The plan is approved. P6-CP1 through P6-CP3 are owner-approved, committed and pushed; hosted CI run
-#111 passed all three jobs for the final CP3 follow-up. P6-CP4 has passed local repository
-verification, mocked browser coverage, real PostgreSQL/Redis/worker integration and live Chromium
-verification. CP4 is awaiting owner review; hosted CI has not run for this uncommitted checkpoint.
-P6-CP5 and P6-CP6 remain individually gated by owner review. Work stops after each checkpoint until
-the owner approves the next one. Any change to the accepted plan decisions requires review before
-implementation.
+The plan is approved. P6-CP1 through P6-CP4 are owner-approved, committed and pushed; hosted CI run
+#114 passed all three jobs for the final CP4 follow-up. P6-CP5 has passed local repository
+verification, real PostgreSQL/Redis/worker integration and live Chromium verification. CP5 is
+awaiting owner review; hosted CI has not run for this uncommitted checkpoint. P6-CP6 remains gated by
+separate owner review. Work stops after each checkpoint until the owner approves the next one. Any
+change to the accepted plan decisions requires review before implementation.
