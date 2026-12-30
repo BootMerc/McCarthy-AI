@@ -634,6 +634,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deployments/{deployment_id}/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Deployment Api Keys
+         * @description List bounded, secret-free key history for an owned deployment.
+         */
+        get: operations["list_deployment_api_keys_deployments__deployment_id__api_keys_get"];
+        put?: never;
+        /**
+         * Create Deployment Api Key
+         * @description Create a key and disclose its plaintext exactly once in a non-cacheable response.
+         */
+        post: operations["create_deployment_api_key_deployments__deployment_id__api_keys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deployments/{deployment_id}/api-keys/{api_key_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Deployment Api Key
+         * @description Revoke a key immediately; repeating the operation is safe and idempotent.
+         */
+        post: operations["revoke_deployment_api_key_deployments__deployment_id__api_keys__api_key_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deployments/{deployment_id}/api-keys/{api_key_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Deployment Api Key
+         * @description Issue a successor and retain or revoke the previous key according to grace settings.
+         */
+        post: operations["rotate_deployment_api_key_deployments__deployment_id__api_keys__api_key_id__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments/{job_id}/deletion-impact": {
         parameters: {
             query?: never;
@@ -985,6 +1049,92 @@ export interface components {
             file_count: number;
             /** Total Bytes */
             total_bytes: number;
+        };
+        /**
+         * DeploymentAPIKeyCreateRequest
+         * @description Label metadata for a newly generated deployment key.
+         */
+        DeploymentAPIKeyCreateRequest: {
+            /**
+             * Label
+             * @default Default key
+             */
+            label: string;
+        };
+        /**
+         * DeploymentAPIKeyCreateResponse
+         * @description The only response schema that carries a plaintext API key.
+         */
+        DeploymentAPIKeyCreateResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Prefix */
+            prefix: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "grace" | "expired" | "revoked";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Rotated From Id */
+            rotated_from_id: string | null;
+            /** Key */
+            key: string;
+        };
+        /** DeploymentAPIKeyListResponse */
+        DeploymentAPIKeyListResponse: {
+            /** Items */
+            items: components["schemas"]["DeploymentAPIKeyResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * DeploymentAPIKeyResponse
+         * @description Safe key metadata; deliberately excludes the stored digest and plaintext token.
+         */
+        DeploymentAPIKeyResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Prefix */
+            prefix: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "grace" | "expired" | "revoked";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Rotated From Id */
+            rotated_from_id: string | null;
         };
         /**
          * DeploymentCreateRequest
@@ -3280,6 +3430,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeploymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_deployment_api_keys_deployments__deployment_id__api_keys_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentAPIKeyListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_deployment_api_key_deployments__deployment_id__api_keys_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentAPIKeyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentAPIKeyCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_deployment_api_key_deployments__deployment_id__api_keys__api_key_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deployment_id: string;
+                api_key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentAPIKeyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_deployment_api_key_deployments__deployment_id__api_keys__api_key_id__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deployment_id: string;
+                api_key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentAPIKeyCreateResponse"];
                 };
             };
             /** @description Validation Error */
