@@ -35,6 +35,7 @@ from mccarthy_api.deletion.service import (
     storage_impact,
     training_job_file_specs,
 )
+from mccarthy_api.deployments.inference_runtime import evict_cached_versions
 from mccarthy_api.registry.models import Model, ModelVersion
 
 experiment_router = APIRouter(prefix="/experiments", tags=["deletion"])
@@ -368,6 +369,10 @@ def delete_experiment(
     invalidate_model_versions(
         db, _owner_id=user.id, _version_ids=[version.id for version in versions]
     )
+    evict_cached_versions(
+        getattr(request.app.state, "inference_runtime", None),
+        [version.id for version in versions],
+    )
     files = training_job_file_specs([job]) + [
         item for version in versions for item in model_version_file_specs(version)
     ]
@@ -534,6 +539,10 @@ def delete_model(
     invalidate_model_versions(
         db, _owner_id=user.id, _version_ids=[version.id for version in versions]
     )
+    evict_cached_versions(
+        getattr(request.app.state, "inference_runtime", None),
+        [version.id for version in versions],
+    )
     files = _canonical_or_500(
         [item for version in versions for item in model_version_file_specs(version)]
     )
@@ -686,6 +695,7 @@ def delete_model_version(
             message="The deletion preview expired or the model version changed. Review the updated impact.",
         )
     invalidate_model_versions(db, _owner_id=user.id, _version_ids=[version.id])
+    evict_cached_versions(getattr(request.app.state, "inference_runtime", None), [version.id])
     files = _canonical_or_500(model_version_file_specs(version))
     file_count = journal_storage_files(db, files)
     total_bytes = impact.total_bytes
