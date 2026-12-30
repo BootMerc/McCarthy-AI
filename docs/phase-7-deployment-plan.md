@@ -1,6 +1,6 @@
 # Phase 7 — Deployments and inference API
 
-**Status:** P7-CP1 and P7-CP2 are owner-approved and pushed. P7-CP3 is the current checkpoint; Phase 7 is not complete.
+**Status:** P7-CP1 through P7-CP3 are owner-approved, pushed and CI-verified. P7-CP4 is implemented locally and awaiting owner review; Phase 7 is not complete.
 
 ## Goal
 
@@ -37,8 +37,8 @@ prediction deadlines.
 | ---------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | P7-CP1     | Deployment persistence and owner-scoped management API | Real PostgreSQL migration; owner-isolated create/list/detail; immutable version binding; inactive-by-default state; disclosed deletion cascades                  | Owner-approved 2026-12-30 |
 | P7-CP2     | Deployment API-key lifecycle                           | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests                                                          | Owner-approved 2026-12-31 |
-| P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Ready for owner review    |
-| P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Planned                   |
+| P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Owner-approved; CI green  |
+| P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Implemented; owner review |
 | P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Planned                   |
 | P7-CP6     | Integration and Phase 7 exit                           | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval                             | Planned                   |
 
@@ -172,10 +172,11 @@ training behavior or add the Deployments UI. Those are later checkpoints.
   Compose project `mccarthy-stack-smoke-20261231-004659-83d1dd4d` was removed; its containers,
   network, volumes, images and override file were verified absent. The regular development Compose
   project was not touched.
-- P7-CP3 is ready for owner review. It remains local, uncommitted and unpushed; no CP3 hosted CI run
-  is claimed. Activation and the public prediction route remain P7-CP4 work.
+- The owner approved P7-CP3 on 2026-12-31. Its 17 changed files were each committed and pushed
+  separately; final commit `556c6e7`. GitHub Actions run #187 passed Backend quality, Frontend
+  quality and Compose integration.
 
-## P7-CP3 — Inference runtime and resource guards
+### CP3 acceptance contract
 
 - Add an inference-only runtime boundary; it may import safe artifact and prediction primitives but
   must not import training workers or training execution code.
@@ -193,19 +194,45 @@ training behavior or add the Deployments UI. Those are later checkpoints.
 
 ## P7-CP4 — Activation and public prediction API
 
-- Activation validates that the model fits the configured cache budget, loads it through the safe
-  runtime and completes a schema-derived synthetic self-check that never reads a real dataset row.
-- Only a successful preflight makes a deployment active. Deactivation prevents new requests and
-  evicts its cached artifact safely.
-- Add a versioned public one-record prediction endpoint authenticated only by that deployment's
-  API key; browser session cookies are not a substitute for API-key authentication.
-- Reject unknown/missing feature names, unsupported JSON values, oversized body/string input and
-  inactive deployments with stable error envelopes.
-- Return finite JSON-safe predictions; classification scores are included only where the estimator
-  provides a supported score interface. Never emit NaN or Infinity.
-- Test active/inactive behavior, per-deployment key scope, unknown/revoked keys, strict features,
-  queue saturation (`503`), body size (`413`), queue/load/prediction deadlines, cache hits/eviction
-  and non-finite output handling.
+### Implementation evidence (2026-12-31)
+
+- Added owner-scoped activation and deactivation routes. Activation obtains the deployment lifecycle
+  lock, loads the immutable artifact through the CP3 verified runtime, and executes a synthetic
+  schema-derived row without reading a dataset row. The deployment becomes active only after the
+  self-check succeeds; permanent preflight failures mark it failed, while transient runtime failures
+  leave it inactive. Activation is idempotent. Deactivation commits the inactive state before cache
+  eviction.
+- Added `POST /v1/deployments/{id}/predict`. The route accepts a single JSON record and requires a
+  Bearer key belonging to that exact deployment. It deliberately bypasses browser-session/CSRF
+  checks only for this exact versioned POST route; every other route remains under the existing
+  browser security dependency. The key is checked before admission and rechecked while holding a
+  shared deployment lifecycle lock, closing the revoke/deactivate race before model loading.
+- The raw input schema is derived from the verified fitted preprocessor, not the manifest's
+  transformed output feature list. Validation requires the exact raw feature set, rejects nested
+  values and incompatible scalar types, rejects non-finite numeric values, enforces configured
+  string and body limits, and builds a single ordered prediction row. The lifecycle lock is released
+  before CPU prediction; already admitted work may finish, but later work sees deactivation or key
+  revocation.
+- Prediction and supported classification-score calculation execute in the same bounded worker
+  future and prediction deadline. Only finite JSON scalar predictions and finite, supported
+  `predict_proba` / `decision_function` scores are returned; unsupported scores are omitted.
+- Added OpenAPI route/authorization assertions, runtime and input-validation unit tests, plus
+  real-service coverage for cookie-only rejection, invalid/wrong/revoked keys, inactive deployment,
+  activation and repeated activation, successful prediction and probabilities, missing/unknown
+  features, bad types, overlong strings, oversized request bodies, deactivation and reactivation.
+- Verification: full backend + ML-engine unit suite **617 passed**; focused inference/runtime/app/
+  deployment tranche **49 passed**; Ruff, Python formatting and mypy (**56 source files**) passed.
+  Frontend OpenAPI generation/check, Prettier, ESLint, TypeScript, Vitest (**67 tests**) and production
+  build passed. The existing non-blocking Vite large-chunk advisory remains.
+- Against disposable PostgreSQL/Redis/API/worker services, migration downgrade to `0006` and upgrade
+  to `0009` preserved owner data; API readiness passed; the real-service integration suite passed
+  **26/26**, including the new activation and prediction cases; live Chromium passed **1/1**. The smoke
+  script could not receive its interactive cleanup confirmation, so the exact disposable project
+  `mccarthy-stack-smoke-20261231-011919-0d261f51` was manually removed. Zero project containers,
+  volumes and networks remained; both uniquely named images and the temporary override were removed.
+  The regular development Compose project was untouched.
+- P7-CP4 remains local and uncommitted/unpushed while awaiting owner review. No CP4 hosted CI result
+  is claimed. CP5 remains the deployment frontend; CP6 remains the final end-to-end/Phase 7 exit gate.
 
 ## P7-CP5 — Deployment frontend
 
