@@ -140,6 +140,10 @@ def test_deployment_management_api_is_present_in_openapi() -> None:
         ("post", "/deployments"),
         ("get", "/deployments"),
         ("get", "/deployments/{deployment_id}"),
+        ("post", "/deployments/{deployment_id}/api-keys"),
+        ("get", "/deployments/{deployment_id}/api-keys"),
+        ("post", "/deployments/{deployment_id}/api-keys/{api_key_id}/revoke"),
+        ("post", "/deployments/{deployment_id}/api-keys/{api_key_id}/rotate"),
     }
     actual = {
         (method, path)
@@ -157,6 +161,20 @@ def test_deployment_management_api_is_present_in_openapi() -> None:
         "active",
         "failed",
     ]
+
+    key_create = schema["paths"]["/deployments/{deployment_id}/api-keys"]["post"]
+    key_response_ref = key_create["responses"]["201"]["content"]["application/json"]["schema"][
+        "$ref"
+    ]
+    key_response = schema["components"]["schemas"][key_response_ref.rsplit("/", 1)[-1]]
+    assert "key" in key_response["properties"]
+    key_list = schema["paths"]["/deployments/{deployment_id}/api-keys"]["get"]
+    list_ref = key_list["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    list_schema = schema["components"]["schemas"][list_ref.rsplit("/", 1)[-1]]
+    item_ref = list_schema["properties"]["items"]["items"]["$ref"]
+    item_schema = schema["components"]["schemas"][item_ref.rsplit("/", 1)[-1]]
+    assert "key" not in item_schema["properties"]
+    assert "key_digest" not in item_schema["properties"]
 
 
 def test_confirmed_resource_deletion_apis_are_present_in_openapi() -> None:
