@@ -29,6 +29,7 @@ from mccarthy_api.datasets.router import router as datasets_router
 from mccarthy_api.datasets.router import system_router
 from mccarthy_api.deletion.router import experiment_router as experiment_deletion_router
 from mccarthy_api.deletion.router import model_deletion_router
+from mccarthy_api.deployments.api_keys_router import router as deployment_api_keys_router
 from mccarthy_api.deployments.router import router as deployments_router
 from mccarthy_api.registry.router import router as registry_router
 from mccarthy_api.training_router import router as training_router
@@ -167,6 +168,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
     application.include_router(training_router)
     application.include_router(registry_router)
     application.include_router(deployments_router)
+    application.include_router(deployment_api_keys_router)
     application.include_router(experiment_deletion_router)
     application.include_router(model_deletion_router)
 
