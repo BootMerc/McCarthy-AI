@@ -7,8 +7,11 @@
   pushed. Its final Playwright correction is `4b8ff01`; GitHub Actions run #152 passed all three jobs.
   P7-CP2 (deployment API-key lifecycle) is also complete, owner-approved and pushed as 18 separate
   one-file commits. Final commit `5008f76`; GitHub Actions run #170 passed Backend quality, Frontend
-  quality and Compose integration. Current checkpoint: P7-CP3 (inference runtime and resource
-  guards). Phase 7 remains in progress. See `docs/phase-7-deployment-plan.md` and ADR-0002.
+  quality and Compose integration. P7-CP3 (inference runtime and resource guards) is now complete,
+  owner-approved and pushed as 17 separate one-file commits. Final commit `556c6e7`;
+  GitHub Actions run #187 passed Backend quality, Frontend quality and Compose integration. Current
+  checkpoint: P7-CP4 (activation and public prediction API). Phase 7 remains in progress. See
+  `docs/phase-7-deployment-plan.md` and ADR-0002.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
@@ -37,7 +40,7 @@
   volumes or networks; its images and override file were also removed. The regular development
   Compose project was untouched. The 18 individual file commits are pushed; GitHub Actions run #170
   passed Backend quality, Frontend quality and Compose integration.
-- P7-CP3 is implemented locally and ready for owner review; it remains uncommitted/unpushed. Added a
+- P7-CP3 added a
   database-snapshot-bound verified artifact loader, schema-derived raw feature contract, byte/entry-
   bounded single-flight LRU, global/per-deployment admission control, deferred slot release after 504
   timeouts, separate load and prediction deadlines, pre-parse prediction body-size middleware,
@@ -48,8 +51,27 @@
   and live Chromium passed **1/1**. Disposable project `mccarthy-stack-smoke-20261231-004659-83d1dd4d`
   was cleaned and verified to have zero containers, volumes or networks; its images and override
   file were removed. The regular development Compose project was untouched. OpenAPI type consistency
-  and documentation formatting passed. CP3 has no hosted CI result yet; activation and the public
-  prediction route remain P7-CP4 scope.
+  and documentation formatting passed. The 17 one-file commits are pushed; final commit `556c6e7`;
+  GitHub Actions run #187 passed all three jobs.
+- P7-CP4 added owner-controlled activation and deactivation, with verified artifact loading and a
+  synthetic schema-derived self-check before the active state is committed. The versioned
+  `/v1/deployments/{id}/predict` endpoint authenticates only a deployment-scoped Bearer API key,
+  rechecks it while holding the deployment lifecycle lock, validates exactly one raw-feature record,
+  and returns finite JSON-safe predictions plus supported classification scores. Deactivation and
+  key lifecycle operations retain the cache invalidation guarantees.
+- P7-CP4 verification: full Python backend + ML-engine unit suite **617 passed**; focused inference,
+  runtime, application and deployment unit tranche **49 passed**; Ruff, Python formatting and mypy
+  (56 source files) passed. Frontend OpenAPI type generation/check, Prettier, ESLint, TypeScript,
+  Vitest (**67 tests**) and production build passed (existing Vite large-chunk advisory remains).
+  Against disposable PostgreSQL/Redis/API/worker services, migration downgrade/upgrade passed,
+  **26/26 real-service integration tests** passed, and live Chromium passed **1/1**. These integration
+  tests include activation, idempotent activation, successful prediction, browser-cookie-only and
+  wrong/revoked-key rejection, feature/type/string/body validation, deactivation and reactivation.
+  Disposable project `mccarthy-stack-smoke-20261231-011919-0d261f51` was manually removed after the
+  script could not receive its interactive cleanup confirmation; zero containers, volumes and
+  networks remained, both uniquely tagged images and the override file were removed, and the
+  regular development Compose project was not touched. CP4 is local and awaits owner review; it has
+  not been committed, pushed or run through hosted CI.
 - The latest Overview/sidebar frontend cleanup was pushed separately as `450995d` after Phase 6
   closure; it does not change Phase 6 or Phase 7 backend behavior.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
