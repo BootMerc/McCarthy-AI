@@ -34,6 +34,9 @@ it("shows live resource totals inside the existing application sidebar", async (
     ),
     http.get(`${API}/models`, () =>
       HttpResponse.json({ items: [], total: 2, limit: 50, offset: 0 })
+    ),
+    http.get(`${API}/deployments`, () =>
+      HttpResponse.json({ items: [], total: 1, limit: 25, offset: 0 })
     )
   )
 
@@ -55,4 +58,5 @@ it("shows live resource totals inside the existing application sidebar", async (
   expect(await findByLabelText("4 datasets")).toBeInTheDocument()
   expect(await findByLabelText("6 experiments")).toBeInTheDocument()
   expect(await findByLabelText("2 models")).toBeInTheDocument()
+  expect(await findByLabelText("1 deployment")).toBeInTheDocument()
 })
