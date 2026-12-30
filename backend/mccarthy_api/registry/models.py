@@ -89,6 +89,7 @@ class ModelVersion(Base):
         UniqueConstraint("model_id", "version_number", name="uq_model_versions_number"),
         UniqueConstraint("model_id", "source_training_job_id", name="uq_model_versions_source_run"),
         UniqueConstraint("artifact_storage_key", name="uq_model_versions_storage_key"),
+        UniqueConstraint("id", "owner_id", name="uq_model_versions_id_owner"),
         Index("ix_model_versions_model_history", "model_id", "version_number"),
         Index("ix_model_versions_owner_created", "owner_id", "created_at"),
     )
