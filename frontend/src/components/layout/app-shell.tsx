@@ -15,6 +15,7 @@ import { listDatasets } from "@/features/datasets/datasets-api"
 import { logoutCurrentSession } from "@/features/auth/auth-api"
 import { useCurrentUser } from "@/features/auth/auth-session"
 import { listModels } from "@/features/models/models-api"
+import { listDeployments } from "@/features/deployments/deployments-api"
 import { listTrainingJobs } from "@/features/training/training-api"
 import { cn } from "@/lib/utils"
 
@@ -83,6 +84,11 @@ export function AppShell() {
     queryFn: () => listModels(50, 0),
     enabled: isOverviewPage || isSidebarExpanded,
   })
+  const deploymentsQuery = useQuery({
+    queryKey: ["deployments", "list", 25, 0],
+    queryFn: () => listDeployments(25, 0),
+    enabled: isOverviewPage || isSidebarExpanded,
+  })
   const [signOutBusy, setSignOutBusy] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const initials = user?.display_name
@@ -102,7 +108,9 @@ export function AppShell() {
         ? "New experiment"
         : location.pathname.startsWith("/models/")
           ? "Model details"
-          : "Workspace")
+          : location.pathname.startsWith("/deployments/")
+            ? "Deployment details"
+            : "Workspace")
 
   async function handleSignOut() {
     setSignOutError(null)
@@ -196,7 +204,9 @@ export function AppShell() {
                     ? experimentsQuery.data?.total
                     : to === "/models"
                       ? modelsQuery.data?.total
-                      : undefined
+                      : to === "/deployments"
+                        ? deploymentsQuery.data?.total
+                        : undefined
               const resourceCountError =
                 to === "/datasets"
                   ? datasetsQuery.isError
@@ -204,9 +214,24 @@ export function AppShell() {
                     ? experimentsQuery.isError
                     : to === "/models"
                       ? modelsQuery.isError
-                      : false
+                      : to === "/deployments"
+                        ? deploymentsQuery.isError
+                        : false
               const isResource =
-                to === "/datasets" || to === "/experiments" || to === "/models"
+                to === "/datasets" ||
+                to === "/experiments" ||
+                to === "/models" ||
+                to === "/deployments"
+              const resourceNoun =
+                to === "/datasets"
+                  ? "dataset"
+                  : to === "/experiments"
+                    ? "experiment"
+                    : to === "/models"
+                      ? "model"
+                      : "deployment"
+              const resourceCountLabel =
+                resourceCount === 1 ? resourceNoun : `${resourceNoun}s`
 
               return (
                 <NavLink
@@ -240,7 +265,7 @@ export function AppShell() {
                       aria-label={
                         resourceCountError
                           ? `${label} count unavailable`
-                          : `${resourceCount ?? "Loading"} ${label.toLowerCase()}`
+                          : `${resourceCount ?? "Loading"} ${resourceCountLabel}`
                       }
                       className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
                     >
