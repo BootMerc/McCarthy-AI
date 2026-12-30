@@ -545,8 +545,8 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert first_version_detail.json()["version_number"] == 1
         assert "artifact_storage_key" not in first_version_detail.json()
 
-        # A deployment is bound to one exact immutable version, is owner-scoped, and
-        # remains inactive until the later inference activation preflight is implemented.
+        # A deployment is bound to one exact immutable version and remains inactive
+        # until its later, schema-derived activation preflight succeeds.
         deployment_version = next(
             item
             for item in history.json()["items"]
@@ -628,6 +628,83 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert first_key_body["label"] == "Release automation"
         assert first_key_body["prefix"] in first_key_token
         assert len(first_key_token.rsplit("_", maxsplit=1)[1]) == 64
+
+        prediction_path = f"/v1/deployments/{deployment_id}/predict"
+        # Browser cookies do not authenticate the public inference route. It requires
+        # the deployment-specific Bearer token, even for an already signed-in owner.
+        missing_prediction_key = owner_client.post(
+            prediction_path, json={"amount": 12.5, "region": "north"}
+        )
+        assert missing_prediction_key.status_code == 401, missing_prediction_key.text
+        assert missing_prediction_key.json()["error"]["code"] == "api_key_invalid"
+        invalid_prediction_key = owner_client.post(
+            prediction_path,
+            headers={"Authorization": "Bearer mk_invalid"},
+            json={"amount": 12.5, "region": "north"},
+        )
+        assert invalid_prediction_key.status_code == 401
+
+        inactive_prediction = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": 12.5, "region": "north"},
+        )
+        assert inactive_prediction.status_code == 409, inactive_prediction.text
+        assert inactive_prediction.json()["error"]["code"] == "deployment_inactive"
+
+        activated = _post_with_csrf(owner_client, f"/deployments/{deployment_id}/activate")
+        assert activated.status_code == 200, activated.text
+        assert activated.headers["cache-control"] == "private, no-store"
+        assert activated.json()["status"] == "active"
+        assert activated.json()["activated_at"] is not None
+        activated_again = _post_with_csrf(owner_client, f"/deployments/{deployment_id}/activate")
+        assert activated_again.status_code == 200, activated_again.text
+        assert activated_again.json()["status"] == "active"
+
+        prediction = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": 12.5, "region": "north"},
+        )
+        assert prediction.status_code == 200, prediction.text
+        assert prediction.headers["cache-control"] == "no-store"
+        prediction_body = prediction.json()
+        assert prediction_body["deployment_id"] == str(deployment_id)
+        assert prediction_body["model_version_id"] == deployment_version["id"]
+        assert prediction_body["prediction"] in {"no", "yes"}
+        assert prediction_body["score_type"] == "probability"
+        assert {score["label"] for score in prediction_body["scores"]} == {"no", "yes"}
+        assert all(0 <= score["score"] <= 1 for score in prediction_body["scores"])
+
+        invalid_feature_names = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": 12.5, "unknown": "north"},
+        )
+        assert invalid_feature_names.status_code == 422
+        assert invalid_feature_names.json()["error"]["code"] == "prediction_features_invalid"
+        invalid_feature_type = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": "12.5", "region": "north"},
+        )
+        assert invalid_feature_type.status_code == 422
+        assert invalid_feature_type.json()["error"]["code"] == "prediction_feature_type_invalid"
+        overlong_feature = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": 12.5, "region": "x" * 257},
+        )
+        assert overlong_feature.status_code == 422
+        assert overlong_feature.json()["error"]["code"] == "prediction_string_too_long"
+        oversized_body = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": 12.5, "region": "x" * 70_000},
+        )
+        assert oversized_body.status_code == 413
+        assert oversized_body.json()["error"]["code"] == "prediction_body_too_large"
+
         with factory() as db:
             stored_key = db.get(DeploymentAPIKey, first_key_id)
             assert stored_key is not None
@@ -670,6 +747,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         # Fill the configured active-key allowance and verify creation is bounded.
         remaining_key_ids: list[UUID] = []
         remaining_key_tokens: list[str] = []
+        usable_deployment_token: str | None = None
         for index in range(1, settings.api_keys_max_per_deployment):
             additional_key = _post_with_csrf(
                 owner_client,
@@ -708,6 +786,13 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert revoked.json()["status"] == "revoked"
         with factory() as db:
             assert authenticate_deployment_api_key(db, first_key_token, settings) is None
+        revoked_prediction_key = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {first_key_token}"},
+            json={"amount": 12.5, "region": "north"},
+        )
+        assert revoked_prediction_key.status_code == 401
+        assert revoked_prediction_key.json()["error"]["code"] == "api_key_invalid"
         repeated_revoke = _post_with_csrf(
             owner_client,
             f"/deployments/{deployment_id}/api-keys/{first_key_id}/revoke",
@@ -744,6 +829,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             api_key_ids.append(zero_grace_successor_id)
             assert zero_grace_successor["key"]
             assert zero_grace_rotation.headers["cache-control"] == "no-store"
+            usable_deployment_token = zero_grace_successor["key"]
             with factory() as db:
                 assert (
                     authenticate_deployment_api_key(db, zero_grace_target_token, settings) is None
@@ -763,6 +849,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             assert rotated.status_code == 201, rotated.text
             assert rotated.headers["cache-control"] == "no-store"
             rotated_body = rotated.json()
+            usable_deployment_token = rotated_body["key"]
             rotated_id = UUID(rotated_body["id"])
             api_key_ids.append(rotated_id)
             assert rotated_body["rotated_from_id"] == str(rotation_target_id)
@@ -787,6 +874,17 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
                     )
                     == 1
                 )
+
+        if usable_deployment_token is None:
+            # In a one-key configuration with grace enabled, revoking the first key
+            # leaves a free slot for a fresh token used by lifecycle checks below.
+            fresh_key = _post_with_csrf(
+                owner_client,
+                f"/deployments/{deployment_id}/api-keys",
+                {"label": "Lifecycle test"},
+            )
+            assert fresh_key.status_code == 201, fresh_key.text
+            usable_deployment_token = fresh_key.json()["key"]
 
         versions_by_source_run = {
             UUID(item["source_training_job_id"]): item for item in history.json()["items"]
@@ -821,6 +919,12 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             zero_grace_old_id = UUID(zero_grace_old["id"])
             retained_api_key_ids.append(zero_grace_old_id)
             zero_grace_old_token = zero_grace_old["key"]
+            wrong_deployment_key = zero_grace_client.post(
+                prediction_path,
+                headers={"Authorization": f"Bearer {zero_grace_old_token}"},
+                json={"amount": 12.5, "region": "north"},
+            )
+            assert wrong_deployment_key.status_code == 401, wrong_deployment_key.text
             zero_grace_rotate = _post_with_csrf(
                 zero_grace_client,
                 f"/deployments/{retained_deployment_id}/api-keys/{zero_grace_old_id}/rotate",
@@ -861,6 +965,22 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert updated.json()["name"] == "Customer Conversion Suite"
         assert updated.json()["description"] is None
         assert updated.headers["cache-control"] == "private, no-store"
+
+        deactivated = _post_with_csrf(owner_client, f"/deployments/{deployment_id}/deactivate")
+        assert deactivated.status_code == 200, deactivated.text
+        assert deactivated.json()["status"] == "inactive"
+        assert deactivated.json()["deactivated_at"] is not None
+        assert usable_deployment_token is not None
+        prediction_after_deactivation = owner_client.post(
+            prediction_path,
+            headers={"Authorization": f"Bearer {usable_deployment_token}"},
+            json={"amount": 12.5, "region": "north"},
+        )
+        assert prediction_after_deactivation.status_code == 409
+        assert prediction_after_deactivation.json()["error"]["code"] == "deployment_inactive"
+        reactivated = _post_with_csrf(owner_client, f"/deployments/{deployment_id}/activate")
+        assert reactivated.status_code == 200, reactivated.text
+        assert reactivated.json()["status"] == "active"
 
         foreign_list = other_client.get("/models")
         assert foreign_list.status_code == 200, foreign_list.text
