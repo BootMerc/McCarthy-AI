@@ -66,6 +66,7 @@ export function ResourceDeletionDialog({
   const experiments = impact?.experiments ?? []
   const models = impact?.models ?? []
   const versions = impact?.model_versions ?? []
+  const deployments = impact?.deployments ?? []
 
   function close() {
     if (isDeleting) return
@@ -257,6 +258,31 @@ export function ResourceDeletionDialog({
                           Number(version.artifact_size_bytes ?? 0) +
                             Number(version.manifest_size_bytes ?? 0)
                         )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {deployments.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="text-sm font-semibold">Deployments affected</h3>
+                <div className="divide-y rounded-lg border">
+                  {deployments.map((deployment) => (
+                    <div
+                      key={deployment.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
+                    >
+                      <div>
+                        <p className="font-medium">{deployment.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {deployment.model_name} · v{deployment.version_number}{" "}
+                          · {deployment.status}
+                        </p>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        Will be deleted
                       </span>
                     </div>
                   ))}
