@@ -14,6 +14,7 @@ from time import monotonic
 from typing import Literal, TypeVar
 from uuid import UUID
 
+import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 from sklearn.pipeline import Pipeline  # type: ignore[import-untyped]
 
@@ -78,6 +79,105 @@ class LoadedArtifact:
     input_features: tuple[InputFeature, ...]
     artifact_size_bytes: int
     estimated_memory_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionResult:
+    """One JSON-safe prediction and optional finite classification scores."""
+
+    prediction: object
+    score_type: Literal["probability", "decision"] | None = None
+    scores: tuple[dict[str, object], ...] = ()
+
+
+def _json_scalar(value: object) -> object:
+    """Convert one NumPy/Python scalar to JSON-safe data or reject it."""
+    if isinstance(value, np.generic):
+        value = value.item()
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    raise InferenceRuntimeError(
+        "prediction_output_invalid",
+        "The model produced a value that cannot be represented as finite JSON.",
+        status_code=502,
+    )
+
+
+def _classification_scores(
+    estimator: object, matrix: object
+) -> tuple[Literal["probability", "decision"] | None, tuple[dict[str, object], ...]]:
+    """Return supported finite class scores; omit optional scores when unavailable."""
+    raw_classes = getattr(estimator, "classes_", None)
+    if raw_classes is None:
+        return None, ()
+    classes = np.asarray(raw_classes).reshape(-1)
+    if classes.size < 2:
+        return None, ()
+
+    probability_method = getattr(estimator, "predict_proba", None)
+    if callable(probability_method):
+        try:
+            values = np.asarray(probability_method(matrix))
+        except Exception:
+            values = np.asarray([])
+        if (
+            values.shape == (1, classes.size)
+            and np.isfinite(values).all()
+            and np.all(values >= 0)
+            and np.all(values <= 1)
+        ):
+            try:
+                scores = tuple(
+                    {"label": _json_scalar(label), "score": float(score)}
+                    for label, score in zip(classes, values[0], strict=True)
+                )
+            except (InferenceRuntimeError, TypeError, ValueError):
+                scores = ()
+            if scores:
+                return "probability", scores
+
+    decision_method = getattr(estimator, "decision_function", None)
+    if callable(decision_method):
+        try:
+            values = np.asarray(decision_method(matrix))
+        except Exception:
+            values = np.asarray([])
+        if not np.isfinite(values).all():
+            return None, ()
+        if values.shape == (1,) and classes.size == 2:
+            try:
+                return "decision", ({"label": _json_scalar(classes[1]), "score": float(values[0])},)
+            except (InferenceRuntimeError, TypeError, ValueError):
+                return None, ()
+        if values.shape == (1, classes.size):
+            try:
+                scores = tuple(
+                    {"label": _json_scalar(label), "score": float(score)}
+                    for label, score in zip(classes, values[0], strict=True)
+                )
+            except (InferenceRuntimeError, TypeError, ValueError):
+                return None, ()
+            return ("decision", scores) if scores else (None, ())
+    return None, ()
+
+
+def _run_prediction(pipeline: Pipeline, features: pd.DataFrame) -> PredictionResult:
+    """Compute one prediction and optional scores inside the bounded worker task."""
+    preprocessing = pipeline[:-1]
+    matrix = preprocessing.transform(features) if preprocessing.steps else features
+    estimator = pipeline.named_steps["estimator"]
+    values = np.asarray(estimator.predict(matrix)).reshape(-1)
+    if values.size != 1:
+        raise InferenceRuntimeError(
+            "prediction_output_invalid",
+            "The model did not return exactly one prediction for the supplied record.",
+            status_code=502,
+        )
+    prediction = _json_scalar(values[0])
+    score_type, scores = _classification_scores(estimator, matrix)
+    return PredictionResult(prediction=prediction, score_type=score_type, scores=scores)
 
 
 def _input_features(pipeline: Pipeline) -> tuple[InputFeature, ...]:
@@ -549,10 +649,10 @@ class InferenceRuntime:
         features: pd.DataFrame,
         *,
         lease: InferenceLease,
-    ) -> object:
+    ) -> PredictionResult:
         """Run one fitted-pipeline prediction without releasing capacity on a 504."""
         try:
-            future = self._executor.submit(loaded.pipeline.predict, features)
+            future = self._executor.submit(_run_prediction, loaded.pipeline, features)
         except RuntimeError as exc:
             raise InferenceRuntimeError(
                 "inference_runtime_unavailable",
