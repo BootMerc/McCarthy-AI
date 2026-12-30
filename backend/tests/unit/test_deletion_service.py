@@ -4,21 +4,25 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from mccarthy_api.datasets.models import StorageDeletion
 from mccarthy_api.deletion.service import (
     StorageFile,
     canonical_storage_files,
     dataset_file_specs,
+    deployment_deletion_impacts,
     journal_storage_files,
     model_version_file_specs,
     storage_impact,
 )
+from mccarthy_api.deployments.models import Deployment
+from mccarthy_api.registry.models import Model, ModelVersion
 
 
 def test_dataset_file_specs_include_dataset_training_and_registered_version_files() -> None:
@@ -140,3 +144,74 @@ def test_model_version_file_specs_include_artifact_and_manifest_sizes() -> None:
     assert len(files) == 2
     assert sum(item.size_bytes for item in files) == 640
     assert {item.source_type for item in files} == {"model_version"}
+
+
+def test_deployment_deletion_impacts_return_safe_metadata_for_selected_versions() -> None:
+    owner_id = uuid4()
+    model_id = uuid4()
+    version_id = uuid4()
+    deployment_id = uuid4()
+    version = cast(ModelVersion, SimpleNamespace(id=version_id))
+    deployment = cast(
+        Deployment,
+        SimpleNamespace(
+            id=deployment_id,
+            name="Production",
+            status="active",
+            model_version_id=version_id,
+            owner_id=owner_id,
+        ),
+    )
+    model_version = cast(
+        ModelVersion,
+        SimpleNamespace(
+            id=version_id,
+            owner_id=owner_id,
+            model_id=model_id,
+            version_number=4,
+            artifact_storage_key="private/model.skops",
+        ),
+    )
+    model = cast(Model, SimpleNamespace(id=model_id, owner_id=owner_id, name="Conversion model"))
+
+    class _Rows:
+        def all(self) -> list[tuple[Deployment, ModelVersion, Model]]:
+            return [(deployment, model_version, model)]
+
+    class _Database:
+        def execute(self, _statement: object) -> _Rows:
+            return _Rows()
+
+    impacts = deployment_deletion_impacts(
+        cast(Session, _Database()),
+        owner_id=owner_id,
+        model_versions=[version],
+    )
+
+    assert impacts == [
+        {
+            "id": deployment_id,
+            "name": "Production",
+            "status": "active",
+            "model_version_id": version_id,
+            "model_name": "Conversion model",
+            "version_number": 4,
+            "will_be_deleted": True,
+        }
+    ]
+    assert "artifact_storage_key" not in str(impacts)
+
+
+def test_deployment_deletion_impacts_skip_database_lookup_without_versions() -> None:
+    class _Database:
+        def execute(self, _statement: object) -> None:
+            raise AssertionError("No query should be issued for an empty version set.")
+
+    assert (
+        deployment_deletion_impacts(
+            cast(Session, _Database()),
+            owner_id=uuid4(),
+            model_versions=[],
+        )
+        == []
+    )
