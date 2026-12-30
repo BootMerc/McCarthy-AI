@@ -167,6 +167,17 @@ const deletionImpact = {
       created_at: now,
     },
   ],
+  deployments: [
+    {
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      name: "Quarterly forecast production",
+      status: "active" as const,
+      model_version_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      model_name: "Quarterly forecast",
+      version_number: 1,
+      will_be_deleted: true as const,
+    },
+  ],
   files_by_kind: [
     { kind: "raw_upload" as const, file_count: 1, total_bytes: 128 },
     { kind: "parquet_snapshot" as const, file_count: 1, total_bytes: 512 },
@@ -454,6 +465,12 @@ describe("dataset details", () => {
       screen.getByText("Registered model versions included")
     ).toBeInTheDocument()
     expect(screen.getByText("Quarterly forecast")).toBeInTheDocument()
+    expect(
+      screen.getByText("Deployments that will be deleted")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Quarterly forecast production")
+    ).toBeInTheDocument()
     expect(screen.getByText("Logical models affected")).toBeInTheDocument()
     expect(screen.getByText("Model remains empty")).toBeInTheDocument()
 
