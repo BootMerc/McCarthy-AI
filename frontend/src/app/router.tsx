@@ -18,6 +18,10 @@ import { ExperimentComparisonPage } from "@/features/experiments/experiment-comp
 import { ExperimentsPage } from "@/features/experiments/experiments-page"
 import { TrainingJobPage } from "@/features/training/training-job-page"
 import { ModelDetailPage, ModelsPage } from "@/features/models/models-page"
+import {
+  DeploymentDetailPage,
+  DeploymentsPage,
+} from "@/features/deployments/deployments-page"
 import { SectionPage } from "@/features/shared/section-page"
 
 function RouteErrorPage() {
@@ -79,14 +83,10 @@ const router = createBrowserRouter([
           },
           { path: "models", element: <ModelsPage /> },
           { path: "models/:modelId", element: <ModelDetailPage /> },
+          { path: "deployments", element: <DeploymentsPage /> },
           {
-            path: "deployments",
-            element: (
-              <SectionPage
-                title="Deployments"
-                description="Manage model deployments and the prediction APIs they expose."
-              />
-            ),
+            path: "deployments/:deploymentId",
+            element: <DeploymentDetailPage />,
           },
           { path: "settings", element: <SettingsPage /> },
           {
