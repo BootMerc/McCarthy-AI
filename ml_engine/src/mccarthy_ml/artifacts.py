@@ -383,9 +383,18 @@ def save_model_artifact(
 
 
 def load_model_artifact(
-    artifact_path: str | Path, *, expected_algorithm_id: str | None = None
+    artifact_path: str | Path,
+    *,
+    expected_algorithm_id: str | None = None,
+    expected_artifact_sha256: str | None = None,
+    expected_artifact_size: int | None = None,
+    expected_manifest_metadata: dict[str, object] | None = None,
 ) -> Pipeline:
-    """Verify integrity, versions, fixed trust boundary and structure before loading."""
+    """Verify integrity, versions, fixed trust boundary and structure before loading.
+
+    Optional expected values bind a manifest to immutable metadata held outside the artifact
+    (for example, the digest and manifest snapshot persisted with a registered model version).
+    """
     source = Path(artifact_path)
     try:
         raw = json.loads(
@@ -460,6 +469,26 @@ def load_model_artifact(
             "artifact_algorithm_mismatch",
             "Artifact algorithm does not match the requested algorithm.",
         )
+    if expected_artifact_sha256 is not None and manifest.sha256 != expected_artifact_sha256:
+        raise ModelArtifactError(
+            "artifact_integrity_mismatch",
+            "Artifact digest does not match the immutable registered model version.",
+        )
+    if expected_artifact_size is not None and manifest.artifact_size != expected_artifact_size:
+        raise ModelArtifactError(
+            "artifact_integrity_mismatch",
+            "Artifact size does not match the immutable registered model version.",
+        )
+    if expected_manifest_metadata is not None:
+        actual_manifest = manifest.as_dict()
+        if any(
+            actual_manifest.get(name) != expected_value
+            for name, expected_value in expected_manifest_metadata.items()
+        ):
+            raise ModelArtifactError(
+                "artifact_metadata_mismatch",
+                "Artifact manifest does not match the immutable registered model version.",
+            )
     if manifest.library_versions != _library_versions():
         raise ModelArtifactError(
             "artifact_version_mismatch",
