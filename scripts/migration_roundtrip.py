@@ -1,8 +1,8 @@
-"""Prove registry and deployment migrations round-trip without losing owner data.
+"""Prove registry, deployment and API-key migrations round-trip without losing owner data.
 
 This script is run only inside the uniquely named disposable Compose smoke project.
-It seeds pre-registry records, downgrades the registry/deployment revisions, upgrades to
-head again, and checks that the old records and latest schema are intact.
+It seeds pre-registry records, downgrades the registry/deployment/API-key revisions, upgrades
+to head again, and checks that the old records and latest schema are intact.
 """
 
 from __future__ import annotations
@@ -124,9 +124,15 @@ def main() -> None:
         with engine.connect() as connection:
             inspector = inspect(connection)
             tables = set(inspector.get_table_names())
-            assert {"models", "model_versions", "deployments"}.issubset(tables)
+            assert {
+                "models",
+                "model_versions",
+                "deployments",
+                "deployment_api_keys",
+                "deployment_api_key_events",
+            }.issubset(tables)
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-                "0008_deployments"
+                "0009_deployment_api_keys"
             )
             unique_constraints = {
                 item["name"] for item in inspector.get_unique_constraints("training_jobs")
@@ -158,6 +164,65 @@ def main() -> None:
             assert deployment_version_fk["referred_table"] == "model_versions"
             assert deployment_version_fk["referred_columns"] == ["id", "owner_id"]
             assert deployment_version_fk["options"]["ondelete"] == "CASCADE"
+
+            api_key_checks = {
+                item["name"] for item in inspector.get_check_constraints("deployment_api_keys")
+            }
+            assert {
+                "ck_deployment_api_keys_prefix",
+                "ck_deployment_api_keys_digest_length",
+                "ck_deployment_api_keys_label_length",
+                "ck_deployment_api_keys_expiry_after_creation",
+                "ck_deployment_api_keys_revocation_after_creation",
+                "ck_deployment_api_keys_not_self_rotated",
+            } <= api_key_checks
+            api_key_unique_constraints = {
+                item["name"] for item in inspector.get_unique_constraints("deployment_api_keys")
+            }
+            assert {
+                "uq_deployment_api_keys_identity",
+                "uq_deployment_api_keys_prefix",
+                "uq_deployment_api_keys_successor",
+            } <= api_key_unique_constraints
+            api_key_foreign_keys = {
+                item["name"]: item for item in inspector.get_foreign_keys("deployment_api_keys")
+            }
+            assert (
+                api_key_foreign_keys["fk_deployment_api_keys_deployment_owner"]["options"][
+                    "ondelete"
+                ]
+                == "CASCADE"
+            )
+            assert (
+                api_key_foreign_keys["fk_deployment_api_keys_rotated_from_same_deployment"][
+                    "options"
+                ]["ondelete"]
+                == "CASCADE"
+            )
+            event_foreign_keys = {
+                item["name"]: item
+                for item in inspector.get_foreign_keys("deployment_api_key_events")
+            }
+            assert (
+                event_foreign_keys["fk_deployment_api_key_events_key_identity"]["options"][
+                    "ondelete"
+                ]
+                == "CASCADE"
+            )
+            assert (
+                event_foreign_keys["fk_deployment_api_key_events_related_key_identity"]["options"][
+                    "ondelete"
+                ]
+                == "CASCADE"
+            )
+            event_checks = {
+                item["name"]
+                for item in inspector.get_check_constraints("deployment_api_key_events")
+            }
+            assert {
+                "ck_deployment_api_key_events_type",
+                "ck_deployment_api_key_events_rotation_target",
+            } <= event_checks
             trigger_exists = connection.scalar(
                 text(
                     "SELECT EXISTS (SELECT 1 FROM pg_trigger "
@@ -178,7 +243,8 @@ def main() -> None:
             db.delete(owner)
             db.commit()
         print(
-            "PASS: upgrade to 0008 restored registry/deployment constraints and preserved owner data."
+            "PASS: upgrade to 0009 restored registry, deployment and API-key constraints "
+            "and preserved owner data."
         )
     finally:
         if downgraded:
