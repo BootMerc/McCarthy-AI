@@ -204,10 +204,17 @@ def test_confirmed_resource_deletion_apis_are_present_in_openapi() -> None:
 def test_startup_attaches_injected_settings() -> None:
     settings = make_settings()
     app = create_app(settings=settings)
+    inference_runtimes = []
 
-    run_lifespan(app, lambda: None)
+    def assert_started() -> None:
+        inference_runtimes.append(app.state.inference_runtime)
+        assert app.state.inference_runtime.settings is settings
+
+    run_lifespan(app, assert_started)
 
     assert app.state.settings is settings
+    assert len(inference_runtimes) == 1
+    assert inference_runtimes[0]._closed is True
 
 
 def test_startup_loads_process_settings_by_default(monkeypatch) -> None:
