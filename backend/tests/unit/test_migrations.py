@@ -13,6 +13,7 @@ INITIAL_REVISION = "0001_initial"
 ACCOUNTS_REVISION = "0002_accounts_sessions"
 MODEL_REGISTRY_REVISION = "0007_model_registry"
 DEPLOYMENTS_REVISION = "0008_deployments"
+DEPLOYMENT_API_KEYS_REVISION = "0009_deployment_api_keys"
 
 
 def test_alembic_scripts_live_in_the_approved_backend_migrations_directory() -> None:
@@ -43,11 +44,11 @@ def test_accounts_revision_follows_the_initial_baseline() -> None:
     assert revision.down_revision == INITIAL_REVISION
 
 
-def test_deployments_revision_follows_registry_and_is_the_only_head() -> None:
+def test_deployment_api_keys_revision_follows_deployments_and_is_the_only_head() -> None:
     config = Config(str(MIGRATIONS_DIR / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_heads() == [DEPLOYMENTS_REVISION]
-    revision = scripts.get_revision(DEPLOYMENTS_REVISION)
+    assert scripts.get_heads() == [DEPLOYMENT_API_KEYS_REVISION]
+    revision = scripts.get_revision(DEPLOYMENT_API_KEYS_REVISION)
     assert revision is not None
-    assert revision.down_revision == MODEL_REGISTRY_REVISION
+    assert revision.down_revision == DEPLOYMENTS_REVISION
