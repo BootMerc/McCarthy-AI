@@ -134,6 +134,31 @@ def test_model_registry_api_is_present_and_version_paths_are_not_exposed() -> No
     assert "artifact_storage_key" not in version_schema["properties"]
 
 
+def test_deployment_management_api_is_present_in_openapi() -> None:
+    schema = create_app(settings=make_settings()).openapi()
+    expected = {
+        ("post", "/deployments"),
+        ("get", "/deployments"),
+        ("get", "/deployments/{deployment_id}"),
+    }
+    actual = {
+        (method, path)
+        for path, operations in schema["paths"].items()
+        for method in operations
+        if method in {"get", "post"}
+    }
+
+    assert expected <= actual
+    deployment_schema = schema["components"]["schemas"]["DeploymentResponse"]
+    assert "model_version_id" in deployment_schema["properties"]
+    assert "artifact_storage_key" not in deployment_schema["properties"]
+    assert deployment_schema["properties"]["status"]["enum"] == [
+        "inactive",
+        "active",
+        "failed",
+    ]
+
+
 def test_confirmed_resource_deletion_apis_are_present_in_openapi() -> None:
     schema = create_app(settings=make_settings()).openapi()
 
