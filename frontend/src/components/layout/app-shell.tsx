@@ -1,6 +1,5 @@
 import { useState } from "react"
 import {
-  Activity,
   Boxes,
   Database,
   LayoutDashboard,
@@ -9,12 +8,14 @@ import {
   Workflow,
 } from "lucide-react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { AmbientAscii } from "@/components/layout/ambient-ascii"
-import { ApiStatus } from "@/components/layout/api-status"
+import { listDatasets } from "@/features/datasets/datasets-api"
 import { logoutCurrentSession } from "@/features/auth/auth-api"
 import { useCurrentUser } from "@/features/auth/auth-session"
+import { listModels } from "@/features/models/models-api"
+import { listTrainingJobs } from "@/features/training/training-api"
 import { cn } from "@/lib/utils"
 
 const primaryNavigation = [
@@ -66,6 +67,22 @@ export function AppShell() {
   const { data: user } = useCurrentUser()
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false)
   const isSidebarCollapsed = !isSidebarExpanded
+  const isOverviewPage = location.pathname === "/"
+  const datasetsQuery = useQuery({
+    queryKey: ["datasets", "list", 0],
+    queryFn: () => listDatasets(25, 0),
+    enabled: isOverviewPage || isSidebarExpanded,
+  })
+  const experimentsQuery = useQuery({
+    queryKey: ["training-jobs", "list"],
+    queryFn: () => listTrainingJobs(25, 0),
+    enabled: isOverviewPage || isSidebarExpanded,
+  })
+  const modelsQuery = useQuery({
+    queryKey: ["models", "list"],
+    queryFn: () => listModels(50, 0),
+    enabled: isOverviewPage || isSidebarExpanded,
+  })
   const [signOutBusy, setSignOutBusy] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
   const initials = user?.display_name
@@ -109,6 +126,7 @@ export function AppShell() {
     <div className="relative isolate min-h-svh bg-muted/30 text-foreground">
       <AmbientAscii />
       <aside
+        aria-label="Application sidebar"
         className={cn(
           "fixed inset-y-0 left-0 z-20 hidden flex-col border-r bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-in-out motion-reduce:transition-none lg:flex",
           isSidebarCollapsed ? "w-[4.5rem]" : "w-64"
@@ -170,34 +188,75 @@ export function AppShell() {
             Workspace
           </p>
           {primaryNavigation.map(
-            ({ label, to, icon: Icon, end, description }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                title={`${label} — ${description}`}
-                className={({ isActive }) =>
-                  cn(
-                    "flex h-10 items-center rounded-lg text-sm font-medium text-muted-foreground transition-[background-color,color,padding] duration-200 ease-out hover:bg-sidebar-accent hover:text-sidebar-accent-foreground motion-reduce:transition-none",
-                    isSidebarCollapsed ? "justify-center px-0" : "gap-3 px-3",
-                    isActive &&
-                      "bg-sidebar-accent text-sidebar-accent-foreground"
-                  )
-                }
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span
-                  className={cn(
-                    "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 motion-reduce:transition-none",
-                    isSidebarCollapsed ? "w-0 opacity-0" : "w-auto opacity-100"
-                  )}
-                  aria-hidden={isSidebarCollapsed}
+            ({ label, to, icon: Icon, end, description }) => {
+              const resourceCount =
+                to === "/datasets"
+                  ? datasetsQuery.data?.total
+                  : to === "/experiments"
+                    ? experimentsQuery.data?.total
+                    : to === "/models"
+                      ? modelsQuery.data?.total
+                      : undefined
+              const resourceCountError =
+                to === "/datasets"
+                  ? datasetsQuery.isError
+                  : to === "/experiments"
+                    ? experimentsQuery.isError
+                    : to === "/models"
+                      ? modelsQuery.isError
+                      : false
+              const isResource =
+                to === "/datasets" || to === "/experiments" || to === "/models"
+
+              return (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  title={`${label} — ${description}`}
+                  className={({ isActive }) =>
+                    cn(
+                      "flex h-10 items-center rounded-lg text-sm font-medium text-muted-foreground transition-[background-color,color,padding] duration-200 ease-out hover:bg-sidebar-accent hover:text-sidebar-accent-foreground motion-reduce:transition-none",
+                      isSidebarCollapsed ? "justify-center px-0" : "gap-3 px-3",
+                      isActive &&
+                        "bg-sidebar-accent text-sidebar-accent-foreground"
+                    )
+                  }
                 >
-                  {label}
-                </span>
-                {isSidebarCollapsed && <span className="sr-only">{label}</span>}
-              </NavLink>
-            )
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
+                  <span
+                    className={cn(
+                      "overflow-hidden whitespace-nowrap transition-[width,opacity] duration-200 motion-reduce:transition-none",
+                      isSidebarCollapsed
+                        ? "w-0 opacity-0"
+                        : "w-auto opacity-100"
+                    )}
+                    aria-hidden={isSidebarCollapsed}
+                  >
+                    {label}
+                  </span>
+                  {isResource && !isSidebarCollapsed && (
+                    <span
+                      aria-label={
+                        resourceCountError
+                          ? `${label} count unavailable`
+                          : `${resourceCount ?? "Loading"} ${label.toLowerCase()}`
+                      }
+                      className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+                    >
+                      {resourceCountError
+                        ? "—"
+                        : resourceCount === undefined
+                          ? "…"
+                          : resourceCount.toLocaleString()}
+                    </span>
+                  )}
+                  {isSidebarCollapsed && (
+                    <span className="sr-only">{label}</span>
+                  )}
+                </NavLink>
+              )
+            }
           )}
         </nav>
 
@@ -310,24 +369,6 @@ export function AppShell() {
                 >
                   {signOutBusy ? "Signing out…" : "Sign out"}
                 </button>
-              </div>
-            </details>
-            <details className="relative shrink-0">
-              <summary
-                aria-label="System status"
-                title="System status"
-                className="grid size-9 cursor-pointer list-none place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
-              >
-                <Activity className="size-4" aria-hidden="true" />
-              </summary>
-              <div className="absolute top-11 right-0 z-30 w-72 origin-top-right animate-in rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg duration-150 fade-in-0 zoom-in-95 motion-reduce:animate-none">
-                <p className="text-sm font-semibold">System status</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  Live connection to the McCarthy AI backend.
-                </p>
-                <div className="mt-3">
-                  <ApiStatus />
-                </div>
               </div>
             </details>
           </div>

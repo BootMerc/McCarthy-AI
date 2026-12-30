@@ -1,149 +1,213 @@
-import {
-  ArrowUpRight,
-  Database,
-  FlaskConical,
-  PackageCheck,
-  Plus,
-} from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { ArrowRight, Plus, RefreshCw } from "lucide-react"
 import { Link } from "react-router"
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { formatDate, listDatasets } from "@/features/datasets/datasets-api"
+import {
+  listTrainingJobs,
+  type TrainingJobList,
+} from "@/features/training/training-api"
 
-const workspaceAreas = [
-  {
-    title: "Datasets",
-    description: "Your uploaded data will appear here.",
-    icon: Database,
-  },
-  {
-    title: "Experiments",
-    description: "Track preprocessing and training runs.",
-    icon: FlaskConical,
-  },
-  {
-    title: "Registered models",
-    description: "Review evaluated model versions.",
-    icon: PackageCheck,
-  },
-]
+const DATASET_PAGE_SIZE = 25
+const TRAINING_JOB_PAGE_SIZE = 25
+const RECENT_ACTIVITY_LIMIT = 5
+
+function algorithmLabel(value: string) {
+  return value
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
+function statusTone(status: TrainingJobList["items"][number]["status"]) {
+  if (status === "succeeded") return "bg-emerald-500"
+  if (status === "failed") return "bg-destructive"
+  if (status === "cancelled") return "bg-muted-foreground"
+  if (status === "running") return "bg-sky-500"
+  return "bg-amber-500"
+}
+
+function statusLabel(status: TrainingJobList["items"][number]["status"]) {
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}
 
 export function DashboardPage() {
+  const datasetsQuery = useQuery({
+    queryKey: ["datasets", "list", 0],
+    queryFn: () => listDatasets(DATASET_PAGE_SIZE, 0),
+  })
+  const experimentsQuery = useQuery({
+    queryKey: ["training-jobs", "list"],
+    queryFn: () => listTrainingJobs(TRAINING_JOB_PAGE_SIZE, 0),
+    refetchInterval: (query) =>
+      query.state.data?.items.some(
+        (job) => job.status === "queued" || job.status === "running"
+      )
+        ? 3_000
+        : false,
+  })
+
+  const recentJobs =
+    experimentsQuery.data?.items.slice(0, RECENT_ACTIVITY_LIMIT) ?? []
+  const hasDatasets = (datasetsQuery.data?.total ?? 0) > 0
+  const emptyActivityAction = datasetsQuery.isPending
+    ? null
+    : {
+        to: datasetsQuery.isError
+          ? "/datasets"
+          : hasDatasets
+            ? "/experiments/new"
+            : "/datasets",
+        label: datasetsQuery.isError
+          ? "Open datasets"
+          : hasDatasets
+            ? "Create an experiment"
+            : "Upload a dataset",
+      }
+
   return (
-    <div className="space-y-8">
-      <section className="space-y-2">
-        <p className="text-sm font-medium text-primary">Workspace overview</p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2
-              title="Explore datasets, prepare experiments, train models and manage deployments from one workspace."
-              className="w-fit cursor-help text-3xl font-semibold tracking-tight decoration-dotted underline-offset-4 hover:underline"
-            >
+    <div className="mx-auto w-full max-w-6xl space-y-12">
+      <section className="space-y-3">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <p className="text-xs font-medium tracking-[0.12em] text-primary uppercase">
+              Workspace overview
+            </p>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">
               Build something intelligent.
             </h2>
+            <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+              Your datasets, experiments and models, all in one place.
+            </p>
           </div>
-          <Button asChild>
+          <Button asChild className="shrink-0">
             <Link to="/experiments/new">
-              <Plus aria-hidden="true" /> Create New Project
+              <Plus aria-hidden="true" /> New experiment
             </Link>
           </Button>
         </div>
       </section>
 
-      <section
-        aria-label="Workspace areas"
-        className="grid gap-4 md:grid-cols-3"
-      >
-        {workspaceAreas.map(({ title, description, icon: Icon }) => (
-          <Card key={title}>
-            <CardHeader className="flex flex-row items-start justify-between space-y-0">
-              <div className="space-y-1">
-                <CardDescription title={description} className="cursor-help">
-                  {title}
-                </CardDescription>
-                <CardTitle className="text-2xl">—</CardTitle>
-              </div>
-              <div className="grid size-9 place-items-center rounded-lg bg-muted text-muted-foreground">
-                <Icon className="size-4" aria-hidden="true" />
-              </div>
-            </CardHeader>
-          </Card>
-        ))}
-      </section>
-
-      <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle
-              title="The workflow is designed to take you from raw data to a deployable model."
-              className="cursor-help"
+      <section aria-labelledby="recent-activity-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-3">
+          <div className="space-y-1">
+            <h3
+              id="recent-activity-heading"
+              className="text-lg font-semibold tracking-tight"
             >
-              Start with a dataset
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ol className="grid gap-4 sm:grid-cols-2">
-              {[
-                ["01", "Upload", "Bring in a CSV, XLSX, or XLS dataset."],
-                [
-                  "02",
-                  "Explore",
-                  "Inspect columns, distributions, and data quality.",
-                ],
-                [
-                  "03",
-                  "Prepare",
-                  "Choose a target and configure preprocessing.",
-                ],
-                ["04", "Train", "Run an experiment and evaluate its results."],
-              ].map(([number, title, description]) => (
-                <li key={number} className="flex gap-3">
-                  <span className="mt-0.5 font-mono text-xs text-muted-foreground">
-                    {number}
-                  </span>
-                  <div className="space-y-1">
-                    <p
-                      title={description}
-                      className="w-fit cursor-help text-sm font-medium decoration-dotted underline-offset-4 hover:underline"
-                    >
-                      {title}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle
-              title="Your experiment preparation is available now; saved runs and model results will appear as later workflows are completed."
-              className="flex cursor-help items-center gap-2"
+              Recent activity
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              The latest experiment runs in your workspace.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Refresh recent activity"
+              onClick={() => void experimentsQuery.refetch()}
+              disabled={experimentsQuery.isFetching}
             >
-              Your workspace is ready
-              <ArrowUpRight
-                className="size-4 text-muted-foreground"
+              <RefreshCw
+                className={experimentsQuery.isFetching ? "animate-spin" : ""}
                 aria-hidden="true"
               />
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="rounded-lg border border-dashed bg-muted/30 p-4">
-              <p className="text-sm font-medium">Nothing to show yet</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Your recent activity and saved experiment summaries will appear
-                here as you build your workspace.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+            </Button>
+            <Link
+              to="/experiments"
+              className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              All experiments{" "}
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+
+        {experimentsQuery.isPending ? (
+          <p className="py-6 text-sm text-muted-foreground" role="status">
+            Loading recent activity…
+          </p>
+        ) : experimentsQuery.isError ? (
+          <div className="flex flex-wrap items-center gap-3 py-6">
+            <p className="text-sm text-destructive" role="alert">
+              Recent activity could not be loaded.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void experimentsQuery.refetch()}
+              disabled={experimentsQuery.isFetching}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : recentJobs.length === 0 ? (
+          <div className="py-8">
+            <p className="text-base font-medium">No experiment activity yet</p>
+            <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">
+              {datasetsQuery.isPending
+                ? "Checking your datasets so we can suggest the next step."
+                : datasetsQuery.isError
+                  ? "Your dataset count could not be checked. Open the dataset library to continue."
+                  : hasDatasets
+                    ? "Your datasets are ready. Create an experiment to see its training progress and results here."
+                    : "Upload a dataset to begin preparing experiments and training models."}
+            </p>
+            {emptyActivityAction && (
+              <Link
+                to={emptyActivityAction.to}
+                className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"
+              >
+                {emptyActivityAction.label}
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        ) : (
+          <ul className="divide-y divide-border/70">
+            {recentJobs.map((job) => (
+              <li key={job.id}>
+                <Link
+                  to={`/training-jobs/${job.id}`}
+                  className="group flex flex-col gap-2 py-4 transition-colors outline-none hover:bg-muted/20 focus-visible:bg-muted/20 sm:flex-row sm:items-center sm:justify-between sm:px-2"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p className="truncate text-sm font-medium transition-colors group-hover:text-primary">
+                      {algorithmLabel(job.algorithm_id)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {job.task_type === "classification"
+                        ? "Classification"
+                        : "Regression"}
+                      {" · "}
+                      <time dateTime={job.created_at}>
+                        {formatDate(job.created_at)}
+                      </time>
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                    <span
+                      className={`size-1.5 rounded-full ${statusTone(job.status)}`}
+                      aria-hidden="true"
+                    />
+                    {statusLabel(job.status)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {experimentsQuery.data &&
+          experimentsQuery.data.total > recentJobs.length && (
+            <p className="pt-1 text-xs text-muted-foreground">
+              Showing the {recentJobs.length} most recent runs.
+            </p>
+          )}
       </section>
     </div>
   )

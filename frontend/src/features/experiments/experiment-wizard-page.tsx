@@ -10,7 +10,7 @@ import {
   LoaderCircle,
   Target,
 } from "lucide-react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "react-router"
 
 import { Button } from "@/components/ui/button"
@@ -170,6 +170,7 @@ function FieldLabel({
 export function ExperimentWizardPage() {
   const location = useLocation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const restoredLocationState =
     location.state as ExperimentWizardLocationState | null
   const restoredDraft = restoredLocationState?.experimentDraft
@@ -421,7 +422,10 @@ export function ExperimentWizardPage() {
         algorithm_parameters: parameters,
       })
     },
-    onSuccess: (job) =>
+    onSuccess: async (job) => {
+      await queryClient.invalidateQueries({
+        queryKey: ["training-jobs", "list"],
+      })
       navigate(`/training-jobs/${job.id}`, {
         state: {
           experimentDraft: {
@@ -439,7 +443,8 @@ export function ExperimentWizardPage() {
             preview: preview as ExperimentPreview,
           },
         } satisfies ExperimentWizardLocationState,
-      }),
+      })
+    },
   })
 
   function resetExperimentPreview() {
