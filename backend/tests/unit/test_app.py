@@ -140,11 +140,14 @@ def test_deployment_management_api_is_present_in_openapi() -> None:
         ("post", "/deployments"),
         ("get", "/deployments"),
         ("get", "/deployments/{deployment_id}"),
+        ("post", "/deployments/{deployment_id}/activate"),
+        ("post", "/deployments/{deployment_id}/deactivate"),
         ("post", "/deployments/{deployment_id}/api-keys"),
         ("get", "/deployments/{deployment_id}/api-keys"),
         ("post", "/deployments/{deployment_id}/api-keys/{api_key_id}/revoke"),
         ("post", "/deployments/{deployment_id}/api-keys/{api_key_id}/rotate"),
     }
+    expected.add(("post", "/v1/deployments/{deployment_id}/predict"))
     actual = {
         (method, path)
         for path, operations in schema["paths"].items()
@@ -175,6 +178,13 @@ def test_deployment_management_api_is_present_in_openapi() -> None:
     item_schema = schema["components"]["schemas"][item_ref.rsplit("/", 1)[-1]]
     assert "key" not in item_schema["properties"]
     assert "key_digest" not in item_schema["properties"]
+
+    prediction = schema["paths"]["/v1/deployments/{deployment_id}/predict"]["post"]
+    assert "authorization" in {
+        parameter["name"].casefold()
+        for parameter in prediction.get("parameters", [])
+        if parameter.get("in") == "header"
+    }
 
 
 def test_confirmed_resource_deletion_apis_are_present_in_openapi() -> None:
