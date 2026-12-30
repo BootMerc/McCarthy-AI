@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -25,6 +26,20 @@ UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 HEALTH_ENDPOINTS = frozenset({("GET", "/health/live"), ("GET", "/health/ready")})
 
 
+def _is_public_inference_request(method: str, path: str) -> bool:
+    """Match only the versioned prediction route; its handler authenticates an API key."""
+    if method.upper() != "POST":
+        return False
+    parts = path.strip("/").split("/")
+    if len(parts) != 4 or parts[0] != "v1" or parts[1] != "deployments" or parts[3] != "predict":
+        return False
+    try:
+        UUID(parts[2])
+    except ValueError:
+        return False
+    return True
+
+
 def _csrf_invalid() -> HTTPException:
     return HTTPException(
         status_code=403,
@@ -45,6 +60,11 @@ def enforce_request_security(
     # Health checks must remain usable when PostgreSQL is unavailable; readiness
     # performs its own dependency probes and liveness does not contact dependencies.
     if endpoint in HEALTH_ENDPOINTS:
+        return
+
+    # This single public endpoint deliberately ignores browser cookies and CSRF state. The
+    # route itself requires a deployment-scoped Bearer API key on every request.
+    if _is_public_inference_request(*endpoint):
         return
 
     is_public = endpoint in PUBLIC_ENDPOINTS
