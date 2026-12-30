@@ -28,6 +28,7 @@ from mccarthy_api.deletion.schemas import (
 )
 from mccarthy_api.deletion.service import (
     StorageFile,
+    deployment_deletion_impacts,
     invalidate_model_versions,
     journal_storage_files,
     model_version_file_specs,
@@ -129,6 +130,7 @@ def _resource_impact(
     experiments: list[dict[str, object]] | None = None,
     models: list[dict[str, object]] | None = None,
     model_versions: list[dict[str, object]] | None = None,
+    deployments: list[dict[str, object]] | None = None,
     dataset: dict[str, object] | None = None,
     blockers: list[dict[str, object]] | None = None,
 ) -> ResourceDeletionImpactResponse:
@@ -140,6 +142,7 @@ def _resource_impact(
         "experiments": experiments or [],
         "models": models or [],
         "model_versions": model_versions or [],
+        "deployments": deployments or [],
         "files_by_kind": files_by_kind,
         "total_file_count": total_file_count,
         "total_bytes": total_bytes,
@@ -281,6 +284,7 @@ def _experiment_deletion_impact(
         experiments=experiments,
         models=_model_impacts(db, models, versions),
         model_versions=_version_impacts(versions, models),
+        deployments=deployment_deletion_impacts(db, owner_id=job.owner_id, model_versions=versions),
         dataset=dataset,
         blockers=blockers,
     )
@@ -450,6 +454,9 @@ def _model_deletion_impact(
         experiments=experiments,
         models=[model_item],
         model_versions=_version_impacts(versions, [model]),
+        deployments=deployment_deletion_impacts(
+            db, owner_id=model.owner_id, model_versions=versions
+        ),
     )
 
 
@@ -593,6 +600,9 @@ def _model_version_deletion_impact(
             }
         ],
         model_versions=_version_impacts([version], [model]),
+        deployments=deployment_deletion_impacts(
+            db, owner_id=model.owner_id, model_versions=[version]
+        ),
     )
 
 
