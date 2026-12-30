@@ -12,6 +12,7 @@ MIGRATIONS_DIR = REPOSITORY_ROOT / "backend" / "migrations"
 INITIAL_REVISION = "0001_initial"
 ACCOUNTS_REVISION = "0002_accounts_sessions"
 MODEL_REGISTRY_REVISION = "0007_model_registry"
+DEPLOYMENTS_REVISION = "0008_deployments"
 
 
 def test_alembic_scripts_live_in_the_approved_backend_migrations_directory() -> None:
@@ -42,11 +43,11 @@ def test_accounts_revision_follows_the_initial_baseline() -> None:
     assert revision.down_revision == INITIAL_REVISION
 
 
-def test_model_registry_revision_follows_training_lifecycle_and_is_the_only_head() -> None:
+def test_deployments_revision_follows_registry_and_is_the_only_head() -> None:
     config = Config(str(MIGRATIONS_DIR / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_heads() == [MODEL_REGISTRY_REVISION]
-    revision = scripts.get_revision(MODEL_REGISTRY_REVISION)
+    assert scripts.get_heads() == [DEPLOYMENTS_REVISION]
+    revision = scripts.get_revision(DEPLOYMENTS_REVISION)
     assert revision is not None
-    assert revision.down_revision == "0006_training_lifecycle"
+    assert revision.down_revision == MODEL_REGISTRY_REVISION
