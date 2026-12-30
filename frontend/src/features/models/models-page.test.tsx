@@ -295,6 +295,17 @@ describe("model registry", () => {
           manifest_size_bytes: 512,
         },
       ],
+      deployments: [
+        {
+          id: "99999999-9999-4999-8999-999999999999",
+          name: "Conversion production",
+          status: "inactive",
+          model_version_id: firstVersionId,
+          model_name: model.name,
+          version_number: 1,
+          will_be_deleted: true,
+        },
+      ],
       files_by_kind: [
         { kind: "model_artifact", file_count: 2, total_bytes: 4608 },
         { kind: "raw_upload", file_count: 0, total_bytes: 0 },
@@ -357,6 +368,10 @@ describe("model registry", () => {
       name: "Review version deletion",
     })
     expect(within(dialog).getByText("Model remains empty")).toBeInTheDocument()
+    expect(within(dialog).getByText("Deployments affected")).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("Conversion production")
+    ).toBeInTheDocument()
     expect(
       within(dialog).getByText("Training run retained")
     ).toBeInTheDocument()
