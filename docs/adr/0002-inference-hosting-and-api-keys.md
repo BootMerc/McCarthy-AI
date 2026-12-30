@@ -2,11 +2,13 @@
 
 - Status: Accepted, with the owner's additional requirements recorded below
 - Implemented in: Phase 7
-- Implementation status: inference/deployment/key behavior is not implemented. The configuration
-  groundwork (`INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
+- Implementation status: P7-CP1 deployment persistence and owner-scoped management are complete
+  and owner-approved. P7-CP2 API-key lifecycle is implemented locally and ready for owner review;
+  inference execution, activation and prediction serving are not implemented. The configuration groundwork
+  (`INFERENCE_*`, `API_KEY_PEPPER`, `API_KEY_ROTATION_GRACE_HOURS` and
   `API_KEYS_MAX_PER_DEPLOYMENT`) and its validation already exist from the earlier project
-  foundation. Phase 7 adds the runtime behavior described here. See
-  [PROGRESS.md](../../PROGRESS.md) and the [Phase 7 deployment plan](../phase-7-deployment-plan.md).
+  foundation. See [PROGRESS.md](../../PROGRESS.md) and the
+  [Phase 7 deployment plan](../phase-7-deployment-plan.md).
 
 ## Context
 
@@ -30,6 +32,7 @@ and returns `413`. Unknown or missing fields return `422`. Strings are capped at
 `INFERENCE_MAX_STRING_LEN` (default 256). The MVP accepts a single record, not batches.
 
 **Timeouts.** A request passes through three phases, and each has its own deadline:
+
 - Queue wait (`INFERENCE_QUEUE_WAIT_MS`, default 250) expires with `503` and `Retry-After`.
 - Artifact load, on a cache miss only (`INFERENCE_LOAD_TIMEOUT_S`, default 10), expires with
   `504` and the code `artifact_load_timeout`.
@@ -57,6 +60,7 @@ feature schema, never from a real data row. The MVP runs one API process, so bud
 process.
 
 **API keys.**
+
 - Format `mk_<prefix>_<secret>` with 256 random bits. Postgres stores the prefix and an
   HMAC-SHA-256 of the key, keyed with `API_KEY_PEPPER`. The stored value is never the secret
   and is never keyed with `SECRET_KEY`.
@@ -70,10 +74,13 @@ process.
   grace period needs one free slot and returns `409` (`api_key_limit_reached`) when the
   deployment is at the limit. A rotation with grace 0 replaces the old key at once and never
   needs a free slot.
-- `deployment_api_keys` has `label`, `expires_at` and `rotated_from_id` columns. Key events go
-  to the activity log without secrets.
+- `deployment_api_keys` has `label`, `expires_at` and `rotated_from_id` columns. Secret-free key
+  lifecycle events (`created`, `revoked`, `rotated`) are persisted in
+  `deployment_api_key_events`; the records contain identifiers and timestamps, never key tokens
+  or digests.
 
 **Secret rotation.**
+
 - Changing `API_KEY_PEPPER` invalidates every API key. Only hashes are stored, and the MVP has
   no window in which two peppers are accepted, so all keys must be re-issued when the pepper
   has to change.
@@ -94,6 +101,7 @@ Phase 7 tests cover saturation (`503`), oversize (`413`), the two deadlines (`50
 distinct codes `artifact_load_timeout` and `prediction_timeout`), cache eviction, immediate
 revocation, rotation with grace, rotation at the key limit (`409`), and show-once behaviour. For
 the key hashing, the deadline codes and the key limit, they must show that:
+
 - the stored value is the HMAC-SHA-256 of the key keyed with `API_KEY_PEPPER`, and never the
   secret;
 - changing `API_KEY_PEPPER` invalidates every API key, and changing `SECRET_KEY` does not;
