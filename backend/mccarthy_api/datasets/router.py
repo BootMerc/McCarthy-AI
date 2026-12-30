@@ -64,6 +64,7 @@ from mccarthy_api.deletion.service import (
     journal_storage_files,
     storage_impact,
 )
+from mccarthy_api.deployments.inference_runtime import evict_cached_versions
 from mccarthy_api.registry.models import Model, ModelVersion
 from mccarthy_ml.algorithms import AlgorithmConfigurationError, validate_algorithm_configuration
 from mccarthy_ml.experiment_preview import (
@@ -1421,6 +1422,10 @@ def delete_dataset(
     file_specs = dataset_file_specs(versions, training_jobs, model_versions)
     invalidate_model_versions(
         db, _owner_id=user.id, _version_ids=[version.id for version in model_versions]
+    )
+    evict_cached_versions(
+        getattr(request.app.state, "inference_runtime", None),
+        [version.id for version in model_versions],
     )
     file_count = journal_storage_files(db, file_specs)
     total_bytes = impact.total_bytes
