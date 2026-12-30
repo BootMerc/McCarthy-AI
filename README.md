@@ -17,9 +17,9 @@
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose" />
 </p>
 
-McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, and export verified model bundles. Phase 7 adds deployment management and API-key lifecycle controls; activation and online inference are still under development.
+McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, export verified model bundles, and serve bounded one-record predictions from activated deployments.
 
-> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1 deployment records and CP2 API-key lifecycle are owner-approved and pushed; CP3 inference runtime and resource guards are implemented and awaiting owner review. Activation and online prediction remain CP4 work. The project remains in active development and is not yet a production-ready hosted service.
+> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1 deployment management, CP2 API-key lifecycle, and CP3 bounded inference runtime are owner-approved, pushed, and CI-verified. CP4 now implements activation preflight, deployment-key-authenticated prediction, strict one-record validation, and deactivation; it is undergoing owner review. The project remains in active development and is not yet a production-ready hosted service.
 
 ---
 
@@ -31,8 +31,8 @@ McCarthy AI brings the tabular machine-learning workflow into one self-hosted wo
 | Accounts and sessions      | Registration, login, protected routes, session handling, CSRF protection, and account settings implemented                                                          |
 | Dataset lifecycle          | CSV/XLS/XLSX upload, background ingestion, profiling, Parquet snapshots, preview, and confirmed deletion implemented                                                |
 | Machine-learning workflows | 14-estimator catalog, reproducible training/evaluation, durable workers, monitoring, run comparison, model registry, immutable versions, and verified bundle export |
-| Deployment management      | Owner-scoped deployment records; API-key creation, listing, revocation and rotation in Phase 7                                                                      |
-| Activation and inference   | Phase 7 roadmap work; activation preflight and online prediction are not implemented yet                                                                            |
+| Deployment management      | Owner-scoped deployments; API-key creation, listing, revocation and rotation; activate/deactivate lifecycle                                                         |
+| Activation and inference   | Verified activation preflight; deployment-scoped Bearer keys; bounded one-record inference; finite JSON-safe predictions and classification scores                  |
 
 ## Development timeline
 
