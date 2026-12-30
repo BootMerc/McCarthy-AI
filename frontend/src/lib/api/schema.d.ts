@@ -590,6 +590,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deployments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Deployments
+         * @description List a bounded page of deployments owned by the authenticated user.
+         */
+        get: operations["list_deployments_deployments_get"];
+        put?: never;
+        /**
+         * Create Deployment
+         * @description Create a deployment that remains inactive until its artifact passes preflight.
+         */
+        post: operations["create_deployment_deployments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deployments/{deployment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Deployment
+         * @description Return deployment metadata only when the authenticated owner matches.
+         */
+        get: operations["get_deployment_deployments__deployment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments/{job_id}/deletion-impact": {
         parameters: {
             query?: never;
@@ -707,6 +751,8 @@ export interface components {
             model_versions: {
                 [key: string]: unknown;
             }[];
+            /** Deployments */
+            deployments?: components["schemas"]["DeploymentDeletionImpact"][];
             /** Files By Kind */
             files_by_kind: components["schemas"]["DatasetDeletionFileKindImpact"][];
             /** Total File Count */
@@ -939,6 +985,106 @@ export interface components {
             file_count: number;
             /** Total Bytes */
             total_bytes: number;
+        };
+        /**
+         * DeploymentCreateRequest
+         * @description Create an inactive deployment for one registered immutable model version.
+         */
+        DeploymentCreateRequest: {
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /** Name */
+            name: string;
+        };
+        /** DeploymentDeletionImpact */
+        DeploymentDeletionImpact: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "inactive" | "active" | "failed";
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /** Model Name */
+            model_name: string;
+            /** Version Number */
+            version_number: number;
+            /**
+             * Will Be Deleted
+             * @default true
+             * @constant
+             */
+            will_be_deleted: true;
+        };
+        /** DeploymentListResponse */
+        DeploymentListResponse: {
+            /** Items */
+            items: components["schemas"]["DeploymentResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * DeploymentResponse
+         * @description Public deployment metadata without artifact storage details or secrets.
+         */
+        DeploymentResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Model Id
+             * Format: uuid
+             */
+            model_id: string;
+            /** Model Name */
+            model_name: string;
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /** Model Version Number */
+            model_version_number: number;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "inactive" | "active" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Activated At */
+            activated_at: string | null;
+            /** Deactivated At */
+            deactivated_at: string | null;
         };
         /**
          * ExperimentComparisonContextResponse
@@ -1446,6 +1592,8 @@ export interface components {
             model_versions: {
                 [key: string]: unknown;
             }[];
+            /** Deployments */
+            deployments?: components["schemas"]["DeploymentDeletionImpact"][];
             /** Files By Kind */
             files_by_kind: components["schemas"]["DeletionFileKindImpact"][];
             /** Total File Count */
@@ -3036,6 +3184,102 @@ export interface operations {
                 };
                 content: {
                     "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_deployments_deployments_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_deployment_deployments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_deployment_deployments__deployment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deployment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentResponse"];
                 };
             };
             /** @description Validation Error */
