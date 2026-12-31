@@ -177,6 +177,7 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
     deployment_id: UUID | None = None
     api_key_ids: list[UUID] = []
     retained_api_key_ids: list[UUID] = []
+    experiment_api_key_ids: list[UUID] = []
     run_ids: list[UUID] = []
     failed_run_id: UUID | None = None
     running_run_id: UUID | None = None
@@ -900,6 +901,26 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
         assert retained_deployment_response.status_code == 201, retained_deployment_response.text
         retained_deployment_id = UUID(retained_deployment_response.json()["id"])
 
+        # A deployment must not activate when its registered artifact is missing.
+        # Restore the exact bytes even when the assertion fails so later cascade
+        # checks operate on a valid disposable artifact set.
+        with factory() as db:
+            retained_version = db.get(ModelVersion, UUID(versions_by_source_run[run_ids[0]]["id"]))
+            assert retained_version is not None
+            missing_artifact_path = resolve_storage_path(
+                settings, retained_version.artifact_storage_key
+            )
+        retained_artifact_bytes = missing_artifact_path.read_bytes()
+        missing_artifact_path.unlink()
+        try:
+            missing_artifact_activation = _post_with_csrf(
+                owner_client, f"/deployments/{retained_deployment_id}/activate"
+            )
+            assert missing_artifact_activation.status_code == 409, missing_artifact_activation.text
+            assert missing_artifact_activation.json()["error"]["code"] == "artifact_missing"
+        finally:
+            missing_artifact_path.write_bytes(retained_artifact_bytes)
+
         # Exercise zero-grace replacement at a one-key limit using the same real services.
         # The in-process app changes only this test instance's approved settings.
         zero_grace_settings = settings.model_copy(
@@ -955,6 +976,118 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
             experiment_deployment_response.text
         )
         experiment_deployment_id = UUID(experiment_deployment_response.json()["id"])
+
+        # A same-size artifact mutation must fail the database-bound digest check
+        # during activation, before the deployment can become active.
+        with factory() as db:
+            experiment_version = db.get(
+                ModelVersion, UUID(versions_by_source_run[run_ids[1]]["id"])
+            )
+            assert experiment_version is not None
+            tampered_artifact_path = resolve_storage_path(
+                settings, experiment_version.artifact_storage_key
+            )
+        original_artifact_bytes = tampered_artifact_path.read_bytes()
+        corrupted_artifact_bytes = bytearray(original_artifact_bytes)
+        corrupted_artifact_bytes[0] ^= 1
+        tampered_artifact_path.write_bytes(corrupted_artifact_bytes)
+        try:
+            tampered_artifact_activation = _post_with_csrf(
+                owner_client, f"/deployments/{experiment_deployment_id}/activate"
+            )
+            assert tampered_artifact_activation.status_code == 409, (
+                tampered_artifact_activation.text
+            )
+            assert (
+                tampered_artifact_activation.json()["error"]["code"]
+                == "artifact_integrity_mismatch"
+            )
+        finally:
+            tampered_artifact_path.write_bytes(original_artifact_bytes)
+
+        # Race two key creations against a one-key deployment allowance. The
+        # deployment row lock must serialize the count-and-insert transaction so
+        # exactly one caller receives a secret and the other receives the limit.
+        limited_key_settings = settings.model_copy(update={"api_keys_max_per_deployment": 1})
+        key_creation_barrier = Barrier(2)
+
+        def create_key_concurrently(index: int) -> httpx.Response:
+            with TestClient(
+                create_app(settings=limited_key_settings),
+                client=("127.0.0.1", 50100 + index),
+            ) as concurrent_client:
+                _login(concurrent_client, email, password)
+                key_creation_barrier.wait(timeout=10)
+                return _post_with_csrf(
+                    concurrent_client,
+                    f"/deployments/{experiment_deployment_id}/api-keys",
+                    {"label": f"Concurrent contender {index}"},
+                )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            concurrent_key_responses = list(pool.map(create_key_concurrently, range(2)))
+        successful_key_responses = [
+            response for response in concurrent_key_responses if response.status_code == 201
+        ]
+        limited_key_responses = [
+            response for response in concurrent_key_responses if response.status_code == 409
+        ]
+        assert len(successful_key_responses) == 1
+        assert len(limited_key_responses) == 1
+        assert limited_key_responses[0].json()["error"]["code"] == "api_key_limit_reached"
+        experiment_api_key_ids.append(UUID(successful_key_responses[0].json()["id"]))
+        with factory() as db:
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKey.id)).where(
+                        DeploymentAPIKey.deployment_id == experiment_deployment_id,
+                        DeploymentAPIKey.revoked_at.is_(None),
+                    )
+                )
+                == 1
+            )
+
+        # Concurrent idempotent lifecycle requests must serialize cleanly around
+        # the deployment row lock and leave a state consistent with both responses.
+        def run_lifecycle_concurrently(index: int, action: str) -> httpx.Response:
+            with TestClient(
+                create_app(settings=settings),
+                client=("127.0.0.1", 50200 + index),
+            ) as concurrent_client:
+                _login(concurrent_client, email, password)
+                lifecycle_barrier.wait(timeout=10)
+                return _post_with_csrf(
+                    concurrent_client,
+                    f"/deployments/{experiment_deployment_id}/{action}",
+                )
+
+        lifecycle_barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            concurrent_activations = list(
+                pool.map(lambda index: run_lifecycle_concurrently(index, "activate"), range(2))
+            )
+        assert all(response.status_code == 200 for response in concurrent_activations), [
+            response.text for response in concurrent_activations
+        ]
+        assert all(response.json()["status"] == "active" for response in concurrent_activations)
+        assert (
+            owner_client.get(f"/deployments/{experiment_deployment_id}").json()["status"]
+            == "active"
+        )
+
+        lifecycle_barrier = Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            concurrent_deactivations = list(
+                pool.map(lambda index: run_lifecycle_concurrently(index, "deactivate"), range(2))
+            )
+        assert all(response.status_code == 200 for response in concurrent_deactivations), [
+            response.text for response in concurrent_deactivations
+        ]
+        assert all(response.json()["status"] == "inactive" for response in concurrent_deactivations)
+        assert (
+            owner_client.get(f"/deployments/{experiment_deployment_id}").json()["status"]
+            == "inactive"
+        )
 
         updated = owner_client.patch(
             f"/models/{model_id}",
@@ -1152,6 +1285,22 @@ def test_model_registry_registration_is_owner_scoped_and_concurrency_safe() -> N
                 == 0
             )
             assert db.get(Deployment, experiment_deployment_id) is None
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKey.id)).where(
+                        DeploymentAPIKey.id.in_(experiment_api_key_ids)
+                    )
+                )
+                == 0
+            )
+            assert (
+                db.scalar(
+                    select(func.count(DeploymentAPIKeyEvent.id)).where(
+                        DeploymentAPIKeyEvent.api_key_id.in_(experiment_api_key_ids)
+                    )
+                )
+                == 0
+            )
             assert (
                 db.scalar(
                     select(func.count(ModelVersion.id)).where(ModelVersion.model_id == model_id)
