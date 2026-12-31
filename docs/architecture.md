@@ -1,15 +1,15 @@
 # Architecture
 
-This document describes the repository after Phase 2 and during P3-CP6. Accepted architecture
-decisions describe the intended MVP, not proof that those features already exist.
-The implementation status and its evidence are tracked in [PROGRESS.md](../PROGRESS.md).
+This document describes the current runtime after Phase 7. Accepted architecture decisions describe
+the governing contracts; implementation status and verification evidence are tracked in
+[PROGRESS.md](../PROGRESS.md) and the phase plans.
 
 ## Runtime at a glance
 
 ```mermaid
 flowchart LR
     Browser[Browser]
-    Frontend[React SPA / Vite dev server]
+    Frontend[Nginx / React SPA]
     API[FastAPI application]
     DB[(PostgreSQL 18)]
     Redis[(Redis 8)]
@@ -18,8 +18,8 @@ flowchart LR
     Train[Celery training worker]
     Storage[(Shared storage volume)]
 
-    Browser --> Frontend
-    Frontend -->|/api proxy| API
+    Browser -->|HTML, JS and same-origin /api requests| Frontend
+    Frontend -->|strip /api and proxy| API
     API --> DB
     API --> Redis
     API -->|ingest and training queues| Redis
@@ -31,29 +31,27 @@ flowchart LR
     Train --> Storage
 ```
 
-The diagram shows configured runtime connections. P3-CP1 adds dataset lifecycle persistence; P3-CP2
-adds the authenticated HTTP API and private raw-file storage on the shared volume. P3-CP3 adds the
-Celery Beat dispatcher/reconciler and dataset-processing task. The ingest worker reads the original
-file from shared storage, validates/parses CSV or the first Excel worksheet, profiles columns and
-atomically publishes a Parquet snapshot. It also runs startup orphan reconciliation before the
-worker starts. Beat dispatches due ingestion jobs, purges the storage-deletion journal every 30
-seconds and schedules daily orphan reconciliation. PostgreSQL remains authoritative for dataset,
-job and deletion-journal state; Redis/Celery is only the delivery transport. P3-CP6 integration
-evidence exercises the real browser-to-API-to-worker lifecycle and confirms that API-triggered
-dataset deletion is consumed by the running ingest worker, which completes the raw/Parquet storage
-deletion journal. The detailed scope and observed results are in the
-[Phase 3 dataset plan](phase-3-dataset-plan.md) and [PROGRESS.md](../PROGRESS.md).
+The production frontend image builds the Vite application and serves its static assets from an
+unprivileged Nginx process. The browser uses one origin for the SPA and API. Nginx forwards `/api/*`
+to FastAPI after removing the `/api` prefix, matching the Vite development proxy. Session cookies
+therefore remain host-only and same-origin; the frontend does not need a separate API origin.
+
+The Nginx-to-API connection uses a dedicated Compose network and a fixed proxy address. Compose
+configures only that address as a trusted proxy for `X-Forwarded-For`, so authentication rate limits
+can distinguish browser client addresses without trusting arbitrary forwarded headers. PostgreSQL
+remains authoritative for application, job and deletion-journal state; Redis/Celery is delivery
+transport for the isolated ingestion and training queues.
 
 ## Repository boundaries
 
-| Area                         | Responsibility                    | Current implementation                                                                                                                                                                                                         |
-| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `frontend/`                  | Browser user interface            | React 19 / TypeScript SPA, authentication and account settings, dataset library/detail/upload/preview/deletion-review screens, theme and UI foundation, typed API client, unit and browser tests                               |
-| `backend/mccarthy_api/`      | HTTP API and application services | FastAPI app factory, account/session services, owner-scoped dataset API, bounded upload/preview, private raw/Parquet storage, CSV/Excel parser and profiler, signed deletion-impact tokens, storage journal and reconciliation |
-| `backend/migrations/`        | Database schema evolution         | Alembic baseline, user/session tables, dataset lifecycle tables and ingestion dispatch/retry metadata                                                                                                                          |
-| `ml_engine/src/mccarthy_ml/` | Framework-independent ML code     | Package boundary and import restrictions; algorithms and pipeline implementation are future work                                                                                                                               |
-| `compose.yaml`               | Local service orchestration       | PostgreSQL, Redis, migration gate, API, ingest worker and training worker                                                                                                                                                      |
-| `docs/adr/`                  | Accepted architectural decisions  | ADR-0001 through ADR-0014; acceptance does not imply implementation                                                                                                                                                            |
+| Area                         | Responsibility                      | Current implementation                                                                                                                                                                                                         |
+| ---------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `frontend/`                  | Browser user interface and delivery | React 19 / TypeScript SPA, typed API client, unit/browser tests, multi-stage production Docker build and Nginx reverse-proxy configuration                                                                                     |
+| `backend/mccarthy_api/`      | HTTP API and application services   | FastAPI app factory, account/session services, owner-scoped dataset API, bounded upload/preview, private raw/Parquet storage, CSV/Excel parser and profiler, signed deletion-impact tokens, storage journal and reconciliation |
+| `backend/migrations/`        | Database schema evolution           | Alembic migrations for accounts/sessions, dataset ingestion, training jobs, model registry, deployments and deployment API keys                                                                                                |
+| `ml_engine/src/mccarthy_ml/` | Framework-independent ML code       | Tabular preprocessing, scikit-learn and optional XGBoost estimators, task-specific evaluation, and safe skops artifact serialization                                                                                           |
+| `compose.yaml`               | Self-hosted service orchestration   | PostgreSQL, Redis, migration gate, API, frontend proxy, ingest worker and training worker                                                                                                                                      |
+| `docs/adr/`                  | Accepted architectural decisions    | ADR-0001 through ADR-0014; acceptance does not imply implementation                                                                                                                                                            |
 
 The dependency direction is deliberate: the backend may depend on `mccarthy_ml`, but the ML
 engine must not import FastAPI, SQLAlchemy, Celery or Redis. This keeps model preparation and
@@ -61,69 +59,68 @@ execution independent of the web and task-queue layers.
 
 ## Request and service flow
 
-1. The browser loads the React single-page application. During local development Vite listens on
-   `127.0.0.1:5173` and proxies `/api` requests to the FastAPI service at `127.0.0.1:8000`.
+1. In the self-hosted Compose runtime, the browser loads the React single-page application from
+   Nginx at `127.0.0.1:3000`. Nginx proxies same-origin `/api/*` requests to FastAPI after stripping
+   the `/api` prefix. During source development, Vite listens on `127.0.0.1:5173` and uses the same
+   proxy-path behavior against the host API at `127.0.0.1:8000`.
 2. React Router owns navigation, TanStack Query owns server-state fetching and polling, and the
    generated OpenAPI types plus `openapi-fetch` provide a typed API boundary.
 3. The FastAPI app factory configures request correlation and error handling. Its lifespan loads
    validated settings and creates the synchronous SQLAlchemy engine and session factory.
-4. `/health/live` reports process liveness. `/health/ready` checks PostgreSQL and Redis and only
-   reports ready when both dependencies respond.
+4. The FastAPI app enforces account/session authentication, CSRF protection for cookie-authenticated
+   writes, owner-scoped resource access and bounded request handling. `/health/live` reports process
+   liveness; `/health/ready` checks PostgreSQL and Redis.
 5. Compose starts PostgreSQL and Redis first. The one-shot `migrate` service must complete
-   successfully before the API or either worker starts.
-6. The Celery application publishes to separate `ingest` and `training` queues. Each worker
-   subscribes only to its assigned queue. Celery result storage is disabled; the eventual job
-   lifecycle uses PostgreSQL as its source of truth. P3-CP1 persists datasets, immutable versions,
-   ingestion-job state and storage-deletion journal entries. P3-CP2 adds owner-scoped dataset routes,
-   raw upload storage and queued-job persistence. P3-CP3 claims due jobs, runs content validation,
-   parsing and profiling on the ingest worker, then writes a private Parquet snapshot and marks the
-   version ready. Heartbeat leases, bounded retries and stale-job reconciliation recover worker loss.
-   P3-CP4 adds the dataset library, detail, immutable-version, profile and bounded preview UI. P3-CP5
-   previews deletion impact, requires a short-lived owner-bound HMAC token, blocks active ingestion,
-   and atomically writes file keys to the storage-deletion journal before cascading database rows.
-   The ingest queue purges those keys idempotently with retries; startup and daily reconciliation
-   remove old unreferenced raw/Parquet files after a grace period.
+   successfully before the API or either worker starts. PostgreSQL is the durable source of truth;
+   Redis/Celery transports asynchronous work and does not own job lifecycle state.
+6. Upload requests stream private raw files to shared storage and persist dataset/version and ingest
+   job state. The ingestion worker validates and profiles CSV or Excel content, writes an immutable
+   Parquet snapshot, and reconciles failed or orphaned storage operations. Confirmed deletion uses a
+   short-lived owner-bound HMAC confirmation and a transactional storage-deletion journal; the
+   worker purges files idempotently with retries.
+7. Training jobs consume ready Parquet snapshots and saved experiment configuration from PostgreSQL.
+   Preprocessing is fitted on training rows only, task-specific evaluation is computed from actual
+   predictions, and the fitted pipeline plus estimator are stored as verified skops artifacts with
+   manifests and digests. Ingestion and training use separate Celery queues and workers.
+8. Model registry entries retain immutable, numbered versions and source-run provenance. A deployment
+   binds to one immutable version. Activation verifies the artifact and runs a schema-derived
+   self-check; the prediction endpoint accepts a deployment-scoped Bearer API key and one raw-feature
+   record, with bounded artifact caching, concurrency, request size and execution deadlines.
 
 ## Compose services and persistence
 
-| Service         | Role                      | Current configuration                                                                                                                                  |
-| --------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `postgres`      | Relational database       | PostgreSQL 18, health check, `postgres_data` volume, host binding on loopback port 5432                                                                |
-| `redis`         | Celery broker             | Redis 8 Alpine, AOF enabled, bounded memory, `noeviction`, `redis_data` volume, loopback port 6379                                                     |
-| `migrate`       | One-shot schema migration | Runs `alembic upgrade head`; API and workers wait for successful completion                                                                            |
-| `api`           | HTTP application          | Shared backend image, port 8000 bound to loopback, readiness health check, shared `storage_data` volume                                                |
-| `worker-ingest` | Ingest queue consumer     | Shared backend image; performs startup storage reconciliation, then consumes the `ingest` queue and runs Beat maintenance tasks; shared storage volume |
-| `worker-train`  | Training queue consumer   | Shared backend image, dedicated `training` queue, shared storage volume                                                                                |
+| Service         | Role                         | Current configuration                                                                                                                                  |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `postgres`      | Relational database          | PostgreSQL 18, health check, `postgres_data` volume, host binding on loopback port 5432                                                                |
+| `redis`         | Celery broker                | Redis 8 Alpine, AOF enabled, bounded memory, `noeviction`, `redis_data` volume, loopback port 6379                                                     |
+| `migrate`       | One-shot schema migration    | Runs `alembic upgrade head`; API and workers wait for successful completion                                                                            |
+| `api`           | HTTP application             | Shared backend image, port 8000 bound to loopback, readiness health check, shared `storage_data` volume, dedicated frontend-proxy network              |
+| `frontend`      | Browser UI and reverse proxy | Multi-stage Vite build, unprivileged Nginx, port 3000 bound to loopback, `/api` reverse proxy, dedicated proxy identity for client-IP trust            |
+| `worker-ingest` | Ingest queue consumer        | Shared backend image; performs startup storage reconciliation, then consumes the `ingest` queue and runs Beat maintenance tasks; shared storage volume |
+| `worker-train`  | Training queue consumer      | Shared backend image, dedicated `training` queue, shared storage volume                                                                                |
 
 The named volumes are persistent across ordinary `docker compose down` / `up` cycles. Removing
 them requires an explicit destructive operation. The stack-smoke script uses a unique Compose
-project name so its volumes and network are separate from the normal development stack.
+project name so its volumes, networks and containers are separate from the normal development stack.
 
-The frontend is currently run as a host development process; it is not a Compose service and is
-not served by the backend container. There is no production reverse-proxy or production deployment
-configuration yet.
+Only the frontend port is intended for browser access. It binds to loopback by default; the API,
+PostgreSQL and Redis host ports are also loopback-only for local diagnostics and development. The
+dedicated proxy subnet and address are configurable in `.env` in case they overlap with another
+Docker network. When changing them, keep `FRONTEND_PROXY_IP` inside `FRONTEND_PROXY_SUBNET`.
 
-## Data and job flows planned for the MVP
+## Data and job flows
 
-The intended end-to-end workflow is: authenticate, upload a dataset, create an experiment, inspect
-and prepare the data, submit a training job, monitor it, evaluate and compare results, register a
-model version, then deploy it and make guarded predictions. The relevant domain services and
-user-facing flows are delivered phase by phase; most are not yet implemented.
+The main workflow now covers account creation and login, dataset ingestion and exploration,
+experiment preparation, asynchronous training and monitoring, evaluation and comparison, model
+registration and export, deployment activation and guarded single-record prediction. Phase 8 prepares
+the self-hosted `v0.9.0-beta` and resolves the deferred model-framework decision; Phase 9 is the stable
+`v1.0.0` acceptance and operational-hardening gate. See the [development roadmap](development_roadmap.md).
 
-The design separates slow or memory-intensive work from HTTP requests. P3-CP2 streams raw files to
-private storage, hashes and atomically publishes them, then persists a dataset version and queued
-job in PostgreSQL. Upload admission uses per-owner row locking and a transaction-scoped advisory
-lock for the global queue cap. P3-CP3's Beat dispatcher reserves due PostgreSQL jobs before
-publishing Celery messages; periodic reconciliation retries missed dispatches and requeues expired
-worker leases. Atomic claims and task-ID-bound heartbeats prevent duplicate or stale workers from
-finalizing a version. The parser writes batched Parquet to a staging path, checks the original raw
-digest again, and atomically publishes the snapshot. The per-user quota covers both raw and Parquet
-bytes. CP5 adds a reviewable deletion-impact snapshot and a five-minute owner/dataset-bound HMAC
-token. Database rows and storage-deletion journal entries commit atomically; the worker removes
-files after commit and retries failures. A daily reconciler catches old unreferenced staging/raw/
-Parquet files without touching fresh staging data or active database references. All 21 isolated
-PostgreSQL/Redis integration tests and one live Chromium test pass. CP5 is owner-approved and pushed;
-hosted CI remains pending.
+The design separates slow or memory-intensive work from HTTP requests. Upload admission, worker
+dispatch, leases, bounded retries, artifact verification, owner isolation and confirmed deletion
+are enforced at their relevant API/database/worker boundaries. PostgreSQL owns durable lifecycle
+state, while Redis/Celery transports work to dedicated ingestion and training queues. The phase plans
+and [PROGRESS.md](../PROGRESS.md) contain the checkpoint-level contracts and test evidence.
 
 ## Related decisions
 
