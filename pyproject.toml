@@ -2,6 +2,7 @@
 name = "mccarthy-ai"
 version = "0.1.0"
 description = "McCarthy AI: custom AI model training and deployment platform (uv workspace root)"
+license = "Apache-2.0"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [

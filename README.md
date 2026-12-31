@@ -174,12 +174,17 @@ The `ml_engine/` package is intentionally independent of FastAPI, SQLAlchemy, Ce
 │   ├── src/mccarthy_ml/    Framework-independent ML package
 │   └── tests/
 ├── frontend/              React and TypeScript single-page application
+│   └── public/licenses/   Third-party dependency notices and Geist OFL license
 ├── docs/
 │   ├── adr/                Architecture decision records
 │   ├── assets/             README illustrations
-│   └── ...                 Architecture, security, and phase plans
-├── scripts/                Verification and isolated stack-smoke scripts
+│   └── ...                 Architecture, security, phase plans, and license inventory
+├── scripts/                Verification, stack-smoke, and license-notice scripts
 ├── .github/workflows/      GitHub Actions CI
+├── LICENSE                 Apache License 2.0 for original project work
+├── CONTRIBUTING.md         Contributor setup and pull-request workflow
+├── CODE_OF_CONDUCT.md      Community standards
+├── SECURITY.md             Private vulnerability reporting policy
 ├── compose.yaml            Local service topology
 ├── pyproject.toml          uv workspace and Python tooling
 └── PROGRESS.md             Checkpoint implementation and verification record
@@ -283,22 +288,36 @@ This script requires Docker Compose 2.24.4 or newer and a configured `.env`. It 
 
 ## Project documentation
 
-| Document                                                   | Description                                                                     |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [Development roadmap](docs/development_roadmap.md)         | Phase-level goals and acceptance direction                                      |
-| [Phase 7 deployment plan](docs/phase-7-deployment-plan.md) | Closed deployment, API-key, inference and frontend checkpoint contracts         |
-| [Phase 4 experiment plan](docs/phase-4-experiment-plan.md) | Experiment-preparation checkpoints and data contracts                           |
-| [Phase 5 training plan](docs/phase-5-training-plan.md)     | Training, evaluation, job monitoring, and artifact checkpoint contracts         |
-| [Architecture](docs/architecture.md)                       | Runtime topology, package boundaries, and data flow                             |
-| [Security](docs/security.md)                               | Implemented controls, known boundaries, and production-readiness considerations |
-| [Architecture decision records](docs/adr/README.md)        | Accepted design decisions and their implementation phases                       |
-| [Progress record](PROGRESS.md)                             | Checkpoint status, verification evidence, and implementation history            |
+| Document                                                      | Description                                                                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [Development roadmap](docs/development_roadmap.md)            | Phase-level goals and acceptance direction                                      |
+| [Phase 7 deployment plan](docs/phase-7-deployment-plan.md)    | Closed deployment, API-key, inference and frontend checkpoint contracts         |
+| [Phase 4 experiment plan](docs/phase-4-experiment-plan.md)    | Experiment-preparation checkpoints and data contracts                           |
+| [Phase 5 training plan](docs/phase-5-training-plan.md)        | Training, evaluation, job monitoring, and artifact checkpoint contracts         |
+| [Architecture](docs/architecture.md)                          | Runtime topology, package boundaries, and data flow                             |
+| [Security](docs/security.md)                                  | Implemented controls, known boundaries, and production-readiness considerations |
+| [Architecture decision records](docs/adr/README.md)           | Accepted design decisions and their implementation phases                       |
+| [Progress record](PROGRESS.md)                                | Checkpoint status, verification evidence, and implementation history            |
+| [Contributing](CONTRIBUTING.md)                               | Development setup, verification requirements, and pull-request expectations     |
+| [Code of Conduct](CODE_OF_CONDUCT.md)                         | Community behavior and reporting process                                        |
+| [Security policy](SECURITY.md)                                | Supported versions and private vulnerability reporting                          |
+| [Third-party license inventory](docs/third-party-licenses.md) | Third-party dependency license review and frontend notices                      |
+
+## License
+
+Unless a file or component states otherwise, McCarthy AI's original project code and documentation
+are licensed under the [Apache License, Version 2.0](LICENSE). The license does not replace or
+change the separate licenses and terms that apply to third-party dependencies, datasets, pretrained
+models, fonts or other external assets. Review those terms before redistributing them.
+
+The production frontend serves its generated third-party dependency notices at
+`/licenses/THIRD_PARTY_NOTICES.txt` and the Geist font license at `/licenses/OFL-1.1.txt`.
 
 ## Security and project maturity
 
 McCarthy AI is an active development project, not a managed hosted service or a production security certification. Its implemented baseline includes server-side sessions, CSRF protection, owner-scoped data and model lifecycles, bounded ingestion and training, verified model artifacts, deployment-scoped API keys and guarded inference. Operators remain responsible for host security, HTTPS ingress when exposing the app beyond loopback, backups, monitoring, capacity and incident response.
 
-Please do not include secrets, private datasets, or production credentials in issues or pull requests. Report security concerns privately to the repository owner rather than publishing exploit details.
+Please do not include secrets, private datasets, or production credentials in issues or pull requests. Report security concerns through the private process in [SECURITY.md](SECURITY.md), not public issues.
 
 ## Development approach
 

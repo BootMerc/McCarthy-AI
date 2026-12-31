@@ -40,9 +40,47 @@
   metadata step did not return in the local smoke-script invocation, so the already-exported images
   were started and verified directly with the script's isolated Compose configuration. The smoke
   script's frontend health probe now uses `curl.exe` for Windows PowerShell 5.1 compatibility.
-- P8-CP2 license decision: the owner selected and approved Apache License 2.0 on 2026-12-31. The
-  `LICENSE` file and remaining contribution/security/community governance work are still pending
-  P8-CP2 implementation; this selection does not mean the repository is already licensed under it.
+- P8-CP2 local implementation (awaiting owner review, commit and push): added the official
+  Apache-2.0 `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and root `SECURITY.md`; the README
+  links to these policies and distinguishes the project's original code from separately licensed
+  dependencies and assets. The root, backend and ML Python project metadata and frontend package
+  metadata declare Apache-2.0. `docs/third-party-licenses.md` records the dependency review, and
+  `frontend/public/licenses/` contains the generated 387-package production notices plus the Geist
+  OFL-1.1 license. `scripts/generate-frontend-third-party-notices.ps1` regenerates the inventory.
+- P8-CP2 security audit: GitHub private vulnerability reporting is enabled. Gitleaks v8.30.1 scanned
+  **319 commits**, including the **21 formerly unreachable local commits**. It identified four
+  generic-api-key heuristic matches: three environment-variable-name lists and one deterministic
+  fake API-key test fixture. Each was reviewed and recorded as a false positive using an exact
+  fingerprint in `.gitleaksignore`, with inline allow annotations on the two current-source matches.
+  A repeat scan reported **zero unresolved historical findings**; a separate scan of all tracked
+  and untracked source files reported **zero findings**. Temporary audit refs were removed.
+  The Python inventory covered 76 distributions; `psycopg` packages retain LGPL-3.0-only terms,
+  SciPy's bundled GCC runtime is GPL-3.0-or-later WITH GCC-exception-3.1, and skops' MIT LICENSE
+  was checked directly because its package metadata is not SPDX-specific. The frontend inventory
+  covered 387 package instances; no GPL/AGPL expression was found there. The only frontend font
+  asset is Geist under OFL-1.1 and its license is shipped in the built frontend. See
+  `docs/third-party-licenses.md` for scope and limitations.
+- P8-CP2 GitHub security settings: public-repository secret scanning, repository push protection,
+  Dependabot alerts and Dependabot security updates are enabled. The first Dependabot query returned
+  zero alerts while indexing was incomplete; a later query surfaced four npm advisory records, three
+  auto-dismissed and one open medium-severity `minimatch` alert. The local lockfile was updated to
+  patched semver-compatible `minimatch@11.0.31` and
+  `@isaacs/nonrecursive-glob-match@1.1.15`, plus the compatible `brace-expansion` update. A fresh
+  `npm ci` succeeded and `npm audit` reported **zero vulnerabilities**. The remote Dependabot alert
+  remains open until this lockfile fix is pushed and GitHub refreshes the dependency graph.
+  Generic/non-provider secret patterns and validity checks remain disabled; they are outside the
+  free public-repository feature subset or not required for this checkpoint. Private vulnerability
+  reporting is enabled as well.
+- P8-CP2 validation so far: `uv sync --locked --all-packages`, `uv lock --check`, Python format,
+  Ruff, mypy and **617 Python tests** passed. Frontend format, ESLint, TypeScript, OpenAPI type
+  consistency and **69 Vitest tests** passed again after a clean `npm ci`. `npm audit` reported
+  zero vulnerabilities. The production frontend build passed and confirmed
+  that both license files are copied into `frontend/dist/licenses/`; `docker compose config --quiet`,
+  Markdown formatting, PowerShell parser checks and `git diff --check` passed. The existing Vite
+  large-chunk advisory remains non-blocking. Main branch protection and required CI checks have
+  not yet been enabled; they remain the final GitHub-side P8-CP2 task to apply after the code is
+  pushed. Code/documentation changes remain local; GitHub private reporting, secret scanning,
+  push protection, Dependabot alerts and Dependabot security updates are already enabled.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail

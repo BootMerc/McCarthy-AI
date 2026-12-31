@@ -260,7 +260,7 @@ services:
     Write-Host "PASS: The production frontend container is serving HTTP." -ForegroundColor Green
 
     $previousEnvironment = @{}
-    foreach ($name in @("APP_ENV", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E", "MCCARTHY_BASE_URL")) {
+    foreach ($name in @("APP_ENV", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E", "MCCARTHY_BASE_URL")) { # gitleaks:allow - environment variable names, not credential values
         $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
     }
 

@@ -305,18 +305,34 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 
 ### Checkpoint sequence
 
-| Checkpoint | Scope                                                                                     | Current state                         |
-| ---------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
-| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved and pushed; CI pending |
-| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Planned; Apache-2.0 selected          |
-| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Planned                               |
-| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                               |
+| Checkpoint | Scope                                                                                     | Current state                            |
+| ---------- | ----------------------------------------------------------------------------------------- | ---------------------------------------- |
+| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green      |
+| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Local implementation; protection pending |
+| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Planned                                  |
+| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                                  |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
 operator path is `docker compose up --detach --build`; compute, database and storage are supplied by
 the operator. The frontend binds to loopback by default. Its implementation and local verification
 are recorded in [PROGRESS.md](../PROGRESS.md); it is not part of the already-closed Phase 7 exit gate.
+
+P8-CP2 has the Apache-2.0 license and the root contribution, conduct and security policies drafted
+locally. GitHub private vulnerability reporting, public-repository secret scanning and push
+protection, Dependabot alerts and Dependabot security updates are enabled; Dependabot reported zero
+alerts on its initial check, then surfaced four npm advisory records as dependency indexing
+completed. Three are auto-dismissed; one medium-severity `minimatch` alert remains open remotely
+until this local lockfile fix is pushed and GitHub refreshes the dependency graph. The updated local
+lockfile uses patched semver-compatible versions, `npm ci` succeeds, and `npm audit` reports zero
+vulnerabilities. Generic/non-provider secret patterns remain disabled because they are not included
+in the free public-repository feature set. The third-party dependency inventory and redistributable
+frontend notices are recorded in
+[third-party-licenses.md](third-party-licenses.md). Gitleaks v8.30.1 scanned 319 commits, including
+21 previously unreachable local commits; four findings were reviewed as synthetic test/configuration
+false positives and fingerprint-allowlisted. A repeat history scan and a separate tracked/untracked
+working-tree scan reported no unresolved findings. Main branch protection and required CI checks
+remain to be applied after the reviewed changes are pushed. See [PROGRESS.md](../PROGRESS.md).
 
 **Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
 complete app through documented Compose commands; persistence, backup/restore and upgrade paths are

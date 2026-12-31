@@ -255,7 +255,7 @@ function installDetailHandlers(options?: {
           id: "88888888-8888-4888-8888-888888888888",
           label: initialKey.label,
           prefix: "fedcba0987654321",
-          key: "mk_fedcba0987654321_ROTATED_SECRET",
+          key: "mk_fedcba0987654321_ROTATED_SECRET", // gitleaks:allow — deterministic test fixture, not a real key
           rotated_from_id: keyId,
         }
         const safeRotated: DeploymentAPIKey = {

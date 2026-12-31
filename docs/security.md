@@ -11,6 +11,8 @@ These controls are not a production security certification. The exact implementa
 verification evidence are tracked in
 [PROGRESS.md](../PROGRESS.md).
 
+For vulnerability disclosure, use the repository's private process in [SECURITY.md](../SECURITY.md).
+
 ## Current controls
 
 | Area                      | Implemented control                                                                                                                                                                                                                                                                                                                                                                                                       | Boundary / limitation                                                                                                                                                                                                |
