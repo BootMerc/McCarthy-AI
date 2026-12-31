@@ -19,7 +19,7 @@
 
 McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, export verified model bundles, and serve bounded one-record predictions from activated deployments.
 
-> **Development status:** Phases 1–6 are complete. Phase 5 delivered the 14-estimator catalog, reproducible training/evaluation, durable worker execution, monitoring, and verified artifacts. Phase 6 delivered compatible-run comparison, model registration and immutable versions, portable bundle export, and confirmed deletion with storage cleanup. Phase 7 is in progress: CP1–CP4 deployment management, API-key lifecycle, bounded inference, activation and prediction are owner-approved, pushed and CI-verified. CP5 now implements the deployment list/detail experience and API-key management UI; it is undergoing owner review. The project remains in active development and is not yet a production-ready hosted service.
+> **Development status:** Phases 1–7 are complete; Phase 7 was formally closed on 2026-12-31 after all six checkpoints were pushed and CI-verified. Phase 8 targets the `v0.9.0-beta` self-hosted beta, and Phase 9 targets the `v1.0.0` stable release. The project is self-hosted: each operator runs an independent copy and supplies their own compute, database and storage. It is under active development and is not presented as a managed or production-hosted service.
 
 ---
 
@@ -38,17 +38,17 @@ McCarthy AI brings the tabular machine-learning workflow into one self-hosted wo
 
 The project is being delivered in reviewable phases. This timeline highlights the major milestones and current progression; checkpoint-level implementation evidence is tracked separately.
 
-| Phase | Milestone                                  | Status          |
-| ----- | ------------------------------------------ | --------------- |
-| 01    | Project foundation                         | **Complete**    |
-| 02    | Accounts and sessions                      | **Complete**    |
-| 03    | Dataset ingestion and lifecycle            | **Complete**    |
-| 04    | Exploration and experiment preparation     | **Complete**    |
-| 05    | Training, monitoring, and safe artifacts   | **Complete**    |
-| 06    | Experiments, model registry, and lifecycle | **Complete**    |
-| 07    | Deployments and inference API              | **In progress** |
-| 08    | Deferred framework decision                | On roadmap      |
-| 09    | End-to-end MVP acceptance and hardening    | On roadmap      |
+| Phase | Milestone                                  | Release target | Status       |
+| ----- | ------------------------------------------ | -------------- | ------------ |
+| 01    | Project foundation                         | —              | **Complete** |
+| 02    | Accounts and sessions                      | —              | **Complete** |
+| 03    | Dataset ingestion and lifecycle            | —              | **Complete** |
+| 04    | Exploration and experiment preparation     | —              | **Complete** |
+| 05    | Training, monitoring, and safe artifacts   | —              | **Complete** |
+| 06    | Experiments, model registry, and lifecycle | —              | **Complete** |
+| 07    | Deployments and inference API              | —              | **Closed**   |
+| 08    | Self-hosted beta and open-source readiness | `v0.9.0-beta`  | Active       |
+| 09    | Stable 1.0 release and MVP hardening       | `v1.0.0`       | On roadmap   |
 
 Each phase is broken into smaller checkpoints with implementation, verification, and owner-review gates. The [development roadmap](docs/development_roadmap.md) describes each phase and its checkpoint outcomes; the dedicated phase plans retain the detailed technical contracts and test evidence.
 
@@ -76,6 +76,31 @@ Phase 6, closed on 2026-12-30, completed the workflow after a model has been tra
 
 All six Phase 6 checkpoints are owner-approved, committed and pushed. The final integration checkpoint passed the local verification suite, migration downgrade/upgrade round-trip, isolated PostgreSQL/Redis/worker tests and live Chromium workflow. GitHub Actions run #116 passed Backend quality, Frontend quality and Compose integration for CP6 commit [`2d618e4`](https://github.com/BootMerc/McCarthy-AI/commit/2d618e46b3f2480b55240b81846f4f196c231110). The closure record is in the [Phase 6 model-registry plan](docs/phase-6-model-registry-plan.md).
 
+### Phase 7 — Deployments and inference API (closed 2026-12-31)
+
+Phase 7 completed the path from an immutable registered model version to a managed, API-accessible
+deployment. All six checkpoints are owner-approved, committed, pushed and CI-verified. The phase
+closed after GitHub Actions run #216 passed Backend quality, Frontend quality and Compose integration.
+Phase 7 has **no separate release version**; the next planned release is the Phase 8 beta.
+
+It delivered:
+
+- Owner-scoped deployment records tied to immutable model versions, with safe creation, listing,
+  inspection and confirmed-deletion cascades.
+- Deployment-scoped API keys generated with 256-bit secrets, stored only as pepper-keyed HMAC
+  digests, shown only once, and supporting rotation, grace periods and immediate revocation.
+- Verified inference loading with artifact-integrity checks, a bounded single-flight cache, global
+  and per-deployment concurrency limits, request-size/string limits and distinct execution deadlines.
+- Activation preflight and a schema-derived self-check, followed by authenticated single-record
+  prediction using deployment-scoped Bearer keys.
+- A deployment management UI for creating deployments, activation/deactivation, one-time key
+  delivery, rotation/revocation and copyable prediction examples.
+
+The final local exit evidence included 617 backend and ML-engine unit tests, 26 real-service
+integration tests, 69 frontend tests and a live Chromium lifecycle test. Hosted CI run #216 passed
+all three jobs. See the [Phase 7 deployment plan](docs/phase-7-deployment-plan.md) and
+[PROGRESS.md](PROGRESS.md) for the full checkpoint history and evidence.
+
 ## What is implemented
 
 | Capability               | Included today                                                                                                                      |
@@ -100,8 +125,8 @@ McCarthy AI keeps the browser/API boundary separate from background processing a
 
 ```mermaid
 flowchart LR
-    Browser[Browser] --> UI[React and TypeScript]
-    UI -->|Typed API requests| API[FastAPI]
+    Browser[Browser] --> UI[Nginx and React SPA]
+    UI -->|Same-origin /api proxy| API[FastAPI]
     API --> DB[(PostgreSQL)]
     API --> Redis[(Redis)]
     API --> Files[(Shared storage)]
@@ -117,6 +142,12 @@ flowchart LR
 ```
 
 The training worker is part of the isolated service topology. The authenticated experiment-to-training workflow now submits jobs to that worker and presents live status, evaluation metrics and verified artifact availability.
+
+In the self-hosted production Compose topology, Nginx serves the built React application and proxies
+same-origin `/api/*` requests to FastAPI. The proxy uses a dedicated Compose network and fixed address;
+the API trusts forwarded client addresses only from that proxy. This keeps browser session and CSRF
+requests on one origin without trusting arbitrary forwarded headers. See
+[Architecture](docs/architecture.md) for the complete runtime topology.
 
 ### Technology
 
@@ -154,54 +185,77 @@ The `ml_engine/` package is intentionally independent of FastAPI, SQLAlchemy, Ce
 └── PROGRESS.md             Checkpoint implementation and verification record
 ```
 
-## Getting started
+## Run the self-hosted application
 
 ### Prerequisites
 
-- Windows 11 with PowerShell, or a compatible development environment
+- Windows, macOS or Linux
 - [Git](https://git-scm.com/)
-- [Python 3.12](https://www.python.org/) managed through [uv](https://docs.astral.sh/uv/)
-- [Node.js 24](https://nodejs.org/) and npm
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) with Docker Compose
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) or Docker Engine with the Compose plugin
 
-### 1. Clone and install dependencies
+The normal run path needs Docker only. Python, Node.js, uv and npm are needed only for development and verification.
 
-```powershell
+### 1. Clone the repository
+
+```shell
 git clone https://github.com/BootMerc/McCarthy-AI.git
-Set-Location McCarthy-AI
-uv sync --all-packages
-Set-Location frontend
-npm ci
-Set-Location ..
+cd McCarthy-AI
 ```
 
 ### 2. Configure the environment
 
-```powershell
-Copy-Item .env.example .env
+```shell
+cp .env.example .env
 ```
 
-Edit `.env` before starting the stack. Set distinct, randomly generated values for `SECRET_KEY`, `AUTH_RATE_LIMIT_PEPPER`, `API_KEY_PEPPER`, and `POSTGRES_PASSWORD`. The password in `DATABASE_URL` must match `POSTGRES_PASSWORD`. Keep `.env` private; it is intentionally excluded from version control and the Docker build context.
+In Windows PowerShell, use `Copy-Item .env.example .env` instead.
 
-### 3. Start the backend services
+Before starting the application, edit `.env` and replace the placeholder values for `SECRET_KEY`,
+`AUTH_RATE_LIMIT_PEPPER`, `API_KEY_PEPPER` and `POSTGRES_PASSWORD` with four distinct,
+cryptographically random values. The password in `DATABASE_URL` must match `POSTGRES_PASSWORD`.
+Keep `.env` private; it is excluded from version control and the Docker build context.
 
-```powershell
-docker compose up -d --build
+### 3. Build and start the complete application
+
+```shell
+docker compose up --detach --build
 docker compose ps
 ```
 
-The migration service must finish successfully before the API and workers start. The API is available locally at `http://127.0.0.1:8000`; its readiness endpoint is `http://127.0.0.1:8000/health/ready`.
+Compose builds the frontend and backend images, starts PostgreSQL and Redis, applies database
+migrations, then starts the API, ingestion worker, training worker and frontend reverse proxy. Open
+`http://127.0.0.1:3000` in your browser. The API readiness endpoint is available to the local host
+at `http://127.0.0.1:8000/health/ready`.
 
-### 4. Start the frontend
+### Stop and update
 
-In a second PowerShell window, from the repository root:
+Stop the containers without deleting application data:
 
-```powershell
-Set-Location frontend
-npm run dev
+```shell
+docker compose down
 ```
 
-Open `http://127.0.0.1:5173`. During local development, Vite proxies `/api` requests to the FastAPI service.
+To update an existing clone after pulling changes:
+
+```shell
+git pull
+docker compose up --detach --build
+```
+
+PostgreSQL, Redis and uploaded/model files are held in named Docker volumes and survive ordinary
+`docker compose down` operations. **Do not run `docker compose down --volumes` unless you intend to
+permanently delete that instance's database, Redis state and stored files.**
+
+The default frontend binding is `127.0.0.1:3000`, so it is accessible only from the host machine.
+Do not change it to a public or LAN-facing address without putting the app behind HTTPS and reviewing
+the production settings in [Security](docs/security.md).
+
+## Development setup
+
+For source development, install Python 3.12, [uv](https://docs.astral.sh/uv/), Node.js 24 and npm.
+Then run `uv sync --all-packages` from the repository root and `npm ci` from `frontend/`. Start the
+backend services with `docker compose up --detach --build api worker-ingest worker-train`, then run
+`npm run dev` from `frontend/`; Vite serves `http://127.0.0.1:5173` and proxies `/api` to the API.
 
 ## Verification
 
@@ -232,6 +286,7 @@ This script requires Docker Compose 2.24.4 or newer and a configured `.env`. It 
 | Document                                                   | Description                                                                     |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [Development roadmap](docs/development_roadmap.md)         | Phase-level goals and acceptance direction                                      |
+| [Phase 7 deployment plan](docs/phase-7-deployment-plan.md) | Closed deployment, API-key, inference and frontend checkpoint contracts         |
 | [Phase 4 experiment plan](docs/phase-4-experiment-plan.md) | Experiment-preparation checkpoints and data contracts                           |
 | [Phase 5 training plan](docs/phase-5-training-plan.md)     | Training, evaluation, job monitoring, and artifact checkpoint contracts         |
 | [Architecture](docs/architecture.md)                       | Runtime topology, package boundaries, and data flow                             |
@@ -241,7 +296,7 @@ This script requires Docker Compose 2.24.4 or newer and a configured `.env`. It 
 
 ## Security and project maturity
 
-McCarthy AI is an active development project, not a production-ready hosted service. The local security baseline includes server-side sessions, CSRF protection, owner-scoped dataset access, bounded ingestion, and guarded file lifecycle operations. Production deployment still requires environment-specific security review, operational controls, and completion of the product capabilities shown in the roadmap.
+McCarthy AI is an active development project, not a managed hosted service or a production security certification. Its implemented baseline includes server-side sessions, CSRF protection, owner-scoped data and model lifecycles, bounded ingestion and training, verified model artifacts, deployment-scoped API keys and guarded inference. Operators remain responsible for host security, HTTPS ingress when exposing the app beyond loopback, backups, monitoring, capacity and incident response.
 
 Please do not include secrets, private datasets, or production credentials in issues or pull requests. Report security concerns privately to the repository owner rather than publishing exploit details.
 
