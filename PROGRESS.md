@@ -20,8 +20,8 @@
   Frontend quality and Compose integration. See `docs/phase-7-deployment-plan.md` and ADR-0002.
   Phase 7 has no separate release version. The release sequence is Phase 8 `v0.9.0-beta`, followed
   by Phase 9 `v1.0.0`; neither release is tagged or published yet.
-- P8-CP1 self-hosted runtime checkpoint (owner-approved on 2026-12-31; commits and push in progress):
-  Compose builds and starts the production React frontend in an unprivileged Nginx
+- P8-CP1 self-hosted runtime checkpoint (owner-approved and pushed to `origin/main` on 2026-12-31
+  in 13 one-file commits; series tip `ba6a606`): Compose builds and starts the production React frontend in an unprivileged Nginx
   container on `127.0.0.1:3000` by default. Nginx serves the SPA and proxies same-origin `/api/*`
   requests to FastAPI while stripping the `/api` prefix. The API trusts forwarded client addresses
   only from the frontend's fixed IP on a dedicated Compose bridge subnet; database, Redis and
