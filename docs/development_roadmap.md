@@ -305,12 +305,12 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 
 ### Checkpoint sequence
 
-| Checkpoint | Scope                                                                                     | Current state                |
-| ---------- | ----------------------------------------------------------------------------------------- | ---------------------------- |
-| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved; pushing      |
-| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Planned; Apache-2.0 selected |
-| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Planned                      |
-| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                      |
+| Checkpoint | Scope                                                                                     | Current state                         |
+| ---------- | ----------------------------------------------------------------------------------------- | ------------------------------------- |
+| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved and pushed; CI pending |
+| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Planned; Apache-2.0 selected          |
+| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Planned                               |
+| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                               |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
