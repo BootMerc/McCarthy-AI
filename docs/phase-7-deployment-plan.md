@@ -266,8 +266,9 @@ training behavior or add the Deployments UI. Those are later checkpoints.
   large-chunk advisory. Playwright passed **11 tests**; the single `@live` service-dependent test was
   skipped by design because this frontend verification was run outside the disposable real-service
   stack.
-- P7-CP5 remains local and uncommitted/unpushed while awaiting owner review. No CP5 hosted CI result
-  is claimed. CP6 remains the final end-to-end/Phase 7 exit gate.
+- The owner approved P7-CP5 on 2026-12-31. Its 11 files were each committed and pushed separately;
+  final commit `f1d663c`. GitHub Actions run #211 passed Backend quality, Frontend quality and
+  Compose integration.
 
 ### Acceptance contract
 
@@ -281,19 +282,58 @@ training behavior or add the Deployments UI. Those are later checkpoints.
 
 ## P7-CP6 — Integration and Phase 7 exit
 
-- Exercise registration of a dataset, training, model registration, deployment creation, activation,
-  key creation, real one-record prediction, key rotation/revocation, deactivation and deletion.
-- Include negative and concurrency coverage: cross-owner access, wrong deployment key, unknown or
-  revoked key, tampered/missing artifact, cache capacity, same-key single-flight load, queue
-  saturation, separate timeout codes, oversized requests, key-limit/grace semantics and concurrent
-  deployment/key lifecycle operations.
-- Extend deletion impact and cascade behavior for deployments and keys while retaining the existing
-  signed-confirmation, owner-isolation and storage-journal guarantees.
+- Exercise one continuous real-browser lifecycle using real services: account registration, dataset
+  upload/ingestion, experiment setup, worker-backed training, model registration, deployment creation
+  from an immutable version, activation, one-time API-key display, real one-record Bearer prediction,
+  key rotation and revocation, deactivation/reactivation, and confirmed dataset deletion.
+- Verify the deployment UI's one-time key reveal remains transient, key-list responses remain
+  secret-free, and the deletion preview names the deployment before its confirmed cascade removes
+  both deployment and API-key access.
+- Extend real-service inference activation coverage for missing and same-size tampered model artifacts;
+  each must be rejected before the deployment can become active, and test artifacts must be restored
+  in `finally` cleanup even when an assertion fails.
+- Exercise concurrent key creation at a one-key limit and concurrent activation/deactivation calls
+  against the same deployment. Assert serialized outcomes, bounded key count, and consistent final
+  deployment state.
+- Retain the existing unit/integration coverage for cross-owner access, wrong/unknown/revoked keys,
+  cache byte/entry capacity, same-key single-flight loading, queue saturation, separate load and
+  prediction timeout codes, oversized inputs, key-limit/grace semantics, and registration/deletion
+  races. Add real-service coverage only where the existing tests do not already prove the contract.
+- Preserve confirmed deletion impact fingerprints, owner isolation, deployment/API-key/event cascades,
+  cache eviction, storage-journal guarantees and eventual file purge.
 - Run full repository verification, migration downgrade/upgrade round-trip, real PostgreSQL/
   Redis/worker integration where relevant, the live Chromium workflow and hosted GitHub Actions.
 - Remove only the uniquely identified disposable test stack and verify cleanup. Do not disturb the
   normal development stack or volumes.
 - Record actual evidence in `PROGRESS.md`; Phase 7 closes only after explicit owner approval.
+
+### Implementation and verification evidence (2026-12-31)
+
+- Extended `frontend/e2e/auth-live.spec.ts` from the real dataset/training flow through the
+  deployment UI. The browser creates an inactive deployment from the registered immutable version,
+  creates and dismisses a one-time key, reloads to prove the plaintext is not recoverable, activates
+  the deployment, and makes an actual authenticated prediction. It then rotates/revokes keys,
+  verifies secret-free key-list responses and token behavior, deactivates/reactivates while checking
+  prediction availability, and confirms dataset deletion after reviewing the deployment impact.
+  The final checks confirm both deployment detail and its key-list endpoint return `404` after the
+  confirmed cascade.
+- Extended the real-service API integration test with missing-artifact and same-size tampered-
+  artifact activation rejection. Original artifact bytes are restored in `finally`. Added a
+  two-client key-creation race at a one-key limit and concurrent idempotent activation/deactivation
+  requests against one deployment. Confirmed deletion also checks API-key and key-event rows cascade.
+- Verification: backend + ML-engine unit tests **617 passed**; mypy checked **56 source files**;
+  Ruff and Python formatting passed. The disposable PostgreSQL/Redis/API/worker stack passed the
+  Alembic `0006` downgrade / `0009` upgrade round-trip and **26/26** real-service integration tests.
+  The expanded live Chromium lifecycle passed **1/1** against those services. Frontend OpenAPI type
+  consistency, Prettier, ESLint, TypeScript, **69 Vitest tests**, standard Playwright (**11 passed,
+  1 live-service test skipped outside the stack**) and production build passed. The separate live
+  Chromium test is the one end-to-end live result; the Vite large-chunk warning remains non-blocking.
+- Disposable Compose project `mccarthy-stack-smoke-20261231-022140-27a0f42b` was removed. Verification
+  found zero project containers, volumes, networks, tagged images, or retained override file. The
+  regular development Compose project was not started or modified.
+- CP6 is locally implemented and verified, but remains uncommitted/unpushed pending owner review.
+  Hosted CP6 CI has not run. Phase 7 does not close until the owner approves CP6, its files are pushed,
+  hosted CI passes, and closure is explicitly approved.
 
 ## Change control
 
