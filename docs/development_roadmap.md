@@ -4,6 +4,21 @@ This roadmap follows the accepted decisions in [docs/adr/](adr/README.md). A pha
 only when its implementation, acceptance checks and owner review are recorded in
 [PROGRESS.md](../PROGRESS.md). A planned feature or an accepted ADR is not a completed feature.
 
+## Release mapping
+
+| Phase | Intended release | Release state                            |
+| ----- | ---------------- | ---------------------------------------- |
+| 7     | —                | Complete and formally closed; no release |
+| 8     | `v0.9.0-beta`    | Planned self-hosted beta                 |
+| 9     | `v1.0.0`         | Planned stable release                   |
+
+Phase 7 is a completed product milestone, not a release version. It was formally closed on
+2026-12-31 after all six checkpoints were pushed and CI-verified. Phase 8 prepares the self-hosted
+application and repository for a `v0.9.0-beta` release. Phase 9 is the stable `v1.0.0` release gate.
+Neither release has been tagged or published. The license, security, history and governance checks
+must be completed before publishing the beta; the stable release also requires the full end-to-end
+acceptance and operational hardening described in Phase 9.
+
 ## Phase 1 — Project foundation
 
 **Goal:** establish the repository, backend and ML package boundaries, local service stack,
@@ -241,56 +256,89 @@ management or online inference; those remain Phase 7. Governing decisions includ
 
 ## Phase 7 — Deployments and inference API
 
+**Status:** **Complete and formally closed on 2026-12-31.** P7-CP1 through P7-CP6 are owner-approved,
+committed, pushed and CI-verified. Phase 7 has no separate release version; the next planned release
+is the Phase 8 `v0.9.0-beta`.
+
 **Goal:** turn an immutable registered model version into a managed, API-accessible deployment.
 The MVP serves single-record predictions inside the FastAPI process, protected by deployment-scoped
 API keys, a bounded verified-artifact cache, bounded concurrency, request limits and independent
-queue/load/prediction deadlines. The existing inference/API-key settings are configuration
-groundwork from the earlier foundation; they are not deployed inference functionality.
+queue/load/prediction deadlines.
 
 ### Checkpoint sequence
 
-| Checkpoint | Scope                                                                               | Current state                           |
-| ---------- | ----------------------------------------------------------------------------------- | --------------------------------------- |
-| P7-CP1     | Deployment persistence and owner-scoped management API                              | Owner-approved                          |
-| P7-CP2     | API-key generation, HMAC storage, show-once delivery, revocation and grace rotation | Owner-approved                          |
-| P7-CP3     | Safe inference runtime, verified artifact cache and resource guards                 | Owner-approved and CI-green (`556c6e7`) |
-| P7-CP4     | Deployment activation and public one-record prediction API                          | Owner-approved and CI-green (`f7a7483`) |
-| P7-CP5     | Deployment and API-key frontend                                                     | Implemented; owner review pending       |
-| P7-CP6     | Real-service integration, security/negative coverage and Phase 7 exit               | Planned                                 |
+| Checkpoint | Scope                                                                               | Current state                          |
+| ---------- | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| P7-CP1     | Deployment persistence and owner-scoped management API                              | Owner-approved, pushed and CI-verified |
+| P7-CP2     | API-key generation, HMAC storage, show-once delivery, revocation and grace rotation | Owner-approved, pushed and CI-verified |
+| P7-CP3     | Safe inference runtime, verified artifact cache and resource guards                 | Owner-approved, pushed and CI-verified |
+| P7-CP4     | Deployment activation and public one-record prediction API                          | Owner-approved, pushed and CI-verified |
+| P7-CP5     | Deployment and API-key frontend                                                     | Owner-approved, pushed and CI-verified |
+| P7-CP6     | Real-service integration, security/negative coverage and Phase 7 exit               | Owner-approved, pushed and CI-verified |
 
 The checkpoint contracts and verification gates are in the
-[Phase 7 deployment plan](phase-7-deployment-plan.md). Each checkpoint is implemented and
-reviewed separately; approval of the plan does not mark later checkpoints complete.
+[Phase 7 deployment plan](phase-7-deployment-plan.md). Phase 7 was formally closed by the owner on
+2026-12-31. Final integration work passed the local isolated real-service and browser checks; hosted
+CI run #216 passed Backend quality, Frontend quality and Compose integration, and documentation-only
+run #217 passed all three jobs for the Phase 7 closure record.
 
 **Acceptance:** tests cover key secrecy and HMAC derivation, rotation and grace-period capacity,
 revocation, owner/deployment key isolation, request size, concurrency saturation, cache behavior,
 activation self-check, artifact-load timeout and prediction timeout with their distinct error codes.
-The full lifecycle and deletion cascades must pass against real services before Phase 7 closes.
+The full lifecycle and deletion cascades passed against real services before Phase 7 closed.
 See [ADR-0002](adr/0002-inference-hosting-and-api-keys.md) and
 [ADR-0008](adr/0008-deletion-by-confirmed-cascade.md).
 
-## Phase 8 — Deferred framework decision
+## Phase 8 — Self-hosted beta and open-source readiness
 
-Do not add PyTorch or Hugging Face dependencies as speculative infrastructure. At the Phase 8
-checkpoint, define the exact task types, input formats, model constraints and CPU/GPU requirements
-before deciding whether to add a tabular PyTorch MLP, Hugging Face text classification, both or
-neither. The scikit-learn + optional XGBoost MVP does not depend on this expansion.
+**Release target:** `v0.9.0-beta`.
 
-**Acceptance:** a new owner-approved ADR specifies the supported tasks and tests before any
-framework adapter or heavyweight dependency is implemented. See
+Prepare the self-hosted application and repository for a public beta. The beta should be straightforward
+to clone, configure and run with Docker Compose, with accurate quickstart and operator documentation,
+persistent data, backup/restore guidance, migration/update instructions, security and dependency
+review, an explicit open-source license, contribution/security/community policy, a clean secret/history
+audit, protected contribution workflow and tagged release process. Phase 8 also resolves the deferred
+ML framework decision; do not add PyTorch or Hugging Face dependencies as speculative infrastructure.
+Define the exact task types, input formats, model constraints and CPU/GPU requirements before deciding
+whether to add a tabular PyTorch MLP, Hugging Face text classification, both or neither. The
+scikit-learn + optional XGBoost MVP does not depend on this expansion.
+
+### Checkpoint sequence
+
+| Checkpoint | Scope                                                                                     | Current state                |
+| ---------- | ----------------------------------------------------------------------------------------- | ---------------------------- |
+| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved; pushing      |
+| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Planned; Apache-2.0 selected |
+| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Planned                      |
+| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                      |
+
+P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
+proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
+operator path is `docker compose up --detach --build`; compute, database and storage are supplied by
+the operator. The frontend binds to loopback by default. Its implementation and local verification
+are recorded in [PROGRESS.md](../PROGRESS.md); it is not part of the already-closed Phase 7 exit gate.
+
+**Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
+complete app through documented Compose commands; persistence, backup/restore and upgrade paths are
+verified; licensing, security, governance and history checks are reviewed; all beta release CI gates
+pass; and the owner explicitly approves `v0.9.0-beta`. The framework decision is recorded in an
+owner-approved ADR before any adapter or heavyweight dependency is implemented. See
 [ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md).
 
-## Phase 9 — End-to-end MVP acceptance and hardening
+## Phase 9 — Stable 1.0 release and MVP hardening
 
-Prove the full 16-step workflow against real services and the browser: account creation and login,
-dataset upload and exploration, target/preprocessing/algorithm selection, asynchronous training
-and monitoring, evaluation and comparison, model registration/download, deployment and prediction.
-Close operational gaps, verify resource limits and backup/recovery procedures, and review the
-security and deployment posture before calling the MVP ready.
+**Release target:** `v1.0.0`.
+
+Promote the beta to the first stable self-hosted release. This phase completes the agreed end-to-end
+MVP acceptance and hardening work: prove the full 16-step workflow against real services and the
+browser, review resource limits on representative host hardware, exercise backup and recovery,
+and address the prioritized security and usability gaps found during beta use. New model frameworks
+remain conditional on the Phase 8 decision and must not be added merely to increase the dependency list.
 
 **Acceptance:** one automated end-to-end path covers the agreed workflow, negative cases and
-ownership boundaries. See [ADR-0014](adr/0014-mvp-scope.md). Passing Phase 1 or CI alone is not
-production readiness.
+ownership boundaries; stable-release security, backup/recovery and operational checks are owner-
+reviewed; all release CI gates pass; and the owner explicitly approves `v1.0.0`. See
+[ADR-0014](adr/0014-mvp-scope.md). Passing Phase 1 or CI alone is not production readiness.
 
 ## Change control
 
