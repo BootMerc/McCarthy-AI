@@ -18,6 +18,31 @@
   and CI-verified. Phase 7 (deployments and inference API) was formally closed on 2026-12-31. Final
   commit: `006f6485f3301817ca0c5b4d9a6642a3e803b19a`; GitHub Actions run #216 passed Backend quality,
   Frontend quality and Compose integration. See `docs/phase-7-deployment-plan.md` and ADR-0002.
+  Phase 7 has no separate release version. The release sequence is Phase 8 `v0.9.0-beta`, followed
+  by Phase 9 `v1.0.0`; neither release is tagged or published yet.
+- P8-CP1 self-hosted runtime checkpoint (owner-approved on 2026-12-31; commits and push in progress):
+  Compose builds and starts the production React frontend in an unprivileged Nginx
+  container on `127.0.0.1:3000` by default. Nginx serves the SPA and proxies same-origin `/api/*`
+  requests to FastAPI while stripping the `/api` prefix. The API trusts forwarded client addresses
+  only from the frontend's fixed IP on a dedicated Compose bridge subnet; database, Redis and
+  application storage remain in persistent named volumes. README quickstart, architecture, security
+  notes and the Phase 8/9 release mapping have been updated for the self-hosted model.
+- Self-hosted runtime verification: frontend TypeScript, ESLint and **69 Vitest tests** passed; the
+  production frontend Docker image built; `docker compose config --quiet` and PowerShell parsing
+  passed. An isolated stack using the built API, test and frontend images started with PostgreSQL,
+  Redis, migrations, API, both workers and Nginx healthy. The migration downgrade/upgrade round-trip
+  passed; the real-service integration suite passed **26/26**; the live Chromium dataset, training and
+  artifact lifecycle passed **1/1** through the Nginx same-origin proxy. Direct HTTP checks returned
+  200 for the frontend health endpoint and SPA, and the proxied API returned `{"status":"live"}`.
+  All containers, networks, volumes, tagged images and the temporary Compose override for isolated
+  project `mccarthy-stack-smoke-20261231-060901-615995b8` were removed and cleanup was verified. The
+  regular development Compose project was not started or modified. BuildKit's final API provenance
+  metadata step did not return in the local smoke-script invocation, so the already-exported images
+  were started and verified directly with the script's isolated Compose configuration. The smoke
+  script's frontend health probe now uses `curl.exe` for Windows PowerShell 5.1 compatibility.
+- P8-CP2 license decision: the owner selected and approved Apache License 2.0 on 2026-12-31. The
+  `LICENSE` file and remaining contribution/security/community governance work are still pending
+  P8-CP2 implementation; this selection does not mean the repository is already licensed under it.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
