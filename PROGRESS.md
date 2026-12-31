@@ -11,9 +11,11 @@
   owner-approved and pushed as 17 separate one-file commits. Final commit `556c6e7`;
   GitHub Actions run #187 passed Backend quality, Frontend quality and Compose integration. P7-CP4
   (activation and public prediction API) is complete, owner-approved and pushed as 13 separate
-  one-file commits. Final commit `f7a7483`; GitHub Actions run #200 passed all three jobs. Current
-  checkpoint: P7-CP5 (deployment frontend). Phase 7 remains in progress. See
-  `docs/phase-7-deployment-plan.md` and ADR-0002.
+  one-file commits. Final commit `f7a7483`; GitHub Actions run #200 passed all three jobs. P7-CP5
+  (deployment frontend) is complete, owner-approved and pushed as 11 separate one-file commits.
+  Final commit `f1d663c`; GitHub Actions run #211 passed Backend quality, Frontend quality and
+  Compose integration. Current checkpoint: P7-CP6 (integration and Phase 7 exit). Phase 7 remains
+  in progress. See `docs/phase-7-deployment-plan.md` and ADR-0002.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
@@ -89,8 +91,35 @@
   one-time secret handling, rotation/revocation, prediction guidance and sidebar totals. The
   production build passed with the existing non-blocking Vite large-chunk advisory. Playwright
   passed **11 tests** with the one `@live` service-dependent test skipped by design outside the
-  isolated real-service stack. CP5 is local and awaits owner review; it has not been committed,
-  pushed or run through hosted CI.
+  isolated real-service stack. The owner approved CP5 on 2026-12-31; its 11 files were committed and
+  pushed separately, final commit `f1d663c`. Hosted GitHub Actions run #211 passed all three jobs.
+- P7-CP6 implementation and local verification are complete and awaiting owner review. The live
+  Chromium flow now runs the full dataset-ingest, worker-training, model-registration, deployment,
+  one-time API-key, real Bearer prediction, key rotation/revocation, deactivation/reactivation and
+  confirmed deletion lifecycle. The deletion preview must disclose the deployment, and the test
+  verifies the deployment and its API-key endpoint are no longer available after the confirmed
+  dataset cascade. The browser test also proves that a dismissed plaintext key is not restored by
+  reload and that key-list responses do not expose either current or predecessor secrets.
+- P7-CP6 added real PostgreSQL-backed activation checks for missing artifacts (`artifact_missing`)
+  and same-size modified artifacts (`artifact_integrity_mismatch`); both are rejected before the
+  deployment can activate, with exact artifact bytes restored in `finally`. It also races two key
+  creations against a one-key deployment limit (exactly one succeeds) and two concurrent activation
+  requests followed by two deactivation requests (all idempotent responses and persisted final state
+  agree). Confirmed deletion now asserts that deployment API-key and lifecycle-event rows cascade.
+- P7-CP6 verification: full backend + ML-engine unit suite **617 passed**; Ruff, Python formatting,
+  and production-code mypy (**56 source files**) passed. Against disposable PostgreSQL/Redis/API/
+  worker services, Alembic downgrade to `0006` and upgrade to `0009` preserved owner data, and the
+  real-service integration suite passed **26/26** including the new artifact and concurrency cases.
+  The expanded live Chromium workflow passed **1/1** against the same real services. Frontend
+  OpenAPI generated-type consistency, Prettier, ESLint, TypeScript, Vitest (**69 tests across 14
+  files**), standard Playwright (**11 passed, 1 live-service test skipped by design outside the
+  stack**) and production build passed. The separate real-services live browser test passed 1/1.
+  The build retains the existing non-blocking Vite large-chunk advisory.
+- Disposable project `mccarthy-stack-smoke-20261231-022140-27a0f42b` was removed and verified to
+  have zero containers, volumes, networks or tagged images; its temporary override file was also
+  removed. The regular development Compose project was not started or modified. CP6 changes remain
+  local and uncommitted; hosted CP6 CI has not run. Phase 7 remains open pending owner review,
+  approval, push and green hosted CI.
 - The latest Overview/sidebar frontend cleanup was pushed separately as `450995d` after Phase 6
   closure; it does not change Phase 6 or Phase 7 backend behavior.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
