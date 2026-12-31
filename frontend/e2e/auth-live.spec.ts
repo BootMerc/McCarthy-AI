@@ -10,7 +10,7 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   )
   // This scenario covers account setup, ingestion, training, artifact deletion
   // and account security against real services rather than a mocked API.
-  test.setTimeout(360_000)
+  test.setTimeout(480_000)
 
   const email = `mccarthy-live-${randomUUID()}@example.test`
   const initialPassword = "a sufficiently long live password 2026"
@@ -335,6 +335,141 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   const bundleDownload = await downloadPromise
   expect(bundleDownload.suggestedFilename()).toMatch(/\.zip$/)
 
+  // Continue the same real-worker model through the deployment UI, including
+  // a one-time API key, activation and an actual authenticated prediction.
+  const deploymentName = "Live Churn Production"
+  await page.goto("/deployments")
+  await expect(
+    page.getByRole("heading", { name: "Deployments", level: 2 })
+  ).toBeVisible()
+  await page.getByRole("button", { name: "Create deployment" }).first().click()
+  const deploymentDialog = page.getByRole("dialog", {
+    name: "Create deployment",
+  })
+  await expect(deploymentDialog.getByLabel("Registered model")).not.toHaveValue(
+    ""
+  )
+  await deploymentDialog.getByLabel("Deployment name").fill(deploymentName)
+  await deploymentDialog
+    .getByRole("button", { name: "Create inactive deployment" })
+    .click()
+  await expect(page).toHaveURL(/\/deployments\/[0-9a-f-]{36}$/)
+  const deploymentId = new URL(page.url()).pathname.split("/").at(-1)
+  expect(deploymentId).toBeTruthy()
+  await expect(
+    page.getByRole("heading", { name: deploymentName, level: 2 })
+  ).toBeVisible()
+  await expect(page.getByText("inactive", { exact: true })).toBeVisible()
+
+  await page.getByLabel("Key label").fill("Live browser key")
+  await page.getByRole("button", { name: "Create key", exact: true }).click()
+  const createdKeyText = await page.getByLabel("One-time API key").textContent()
+  const deploymentKey = createdKeyText?.trim() ?? ""
+  expect(deploymentKey).toMatch(/^mk_[a-zA-Z0-9]+_/)
+  await page.getByRole("button", { name: "Done — hide secret" }).click()
+  await expect(page.getByLabel("One-time API key")).toHaveCount(0)
+  await page.reload()
+  await expect(
+    page.getByText("Live browser key", { exact: true })
+  ).toBeVisible()
+  await expect(page.locator("body")).not.toContainText(deploymentKey)
+
+  const predictionUrl = `${origin}/api/v1/deployments/${deploymentId}/predict`
+  const predictionRecord = { amount: 22, region: "north" }
+  const missingBearer = await page.request.post(predictionUrl, {
+    data: predictionRecord,
+  })
+  expect(missingBearer.status()).toBe(401)
+
+  await page.getByRole("button", { name: "Activate deployment" }).click()
+  await expect(page.getByText("active", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  })
+  const firstPrediction = await page.request.post(predictionUrl, {
+    headers: { Authorization: `Bearer ${deploymentKey}` },
+    data: predictionRecord,
+  })
+  expect(firstPrediction.status()).toBe(200)
+  const firstPredictionBody = await firstPrediction.json()
+  expect(firstPredictionBody.deployment_id).toBe(deploymentId)
+  expect(typeof firstPredictionBody.prediction).toBe("boolean")
+
+  // Rotation returns a new one-time secret. The key-list response must remain
+  // secret-free, while the predecessor follows the configured grace policy.
+  await page.getByRole("button", { name: "Rotate", exact: true }).click()
+  const rotatedKeyText = await page.getByLabel("One-time API key").textContent()
+  const rotatedDeploymentKey = rotatedKeyText?.trim() ?? ""
+  expect(rotatedDeploymentKey).toMatch(/^mk_[a-zA-Z0-9]+_/)
+  expect(rotatedDeploymentKey).not.toBe(deploymentKey)
+  await page.getByRole("button", { name: "Done — hide secret" }).click()
+
+  const keyListResponse = await page.request.get(
+    `${origin}/api/deployments/${deploymentId}/api-keys`
+  )
+  expect(keyListResponse.status()).toBe(200)
+  const keyListBody = await keyListResponse.json()
+  expect(JSON.stringify(keyListBody)).not.toContain(deploymentKey)
+  expect(JSON.stringify(keyListBody)).not.toContain(rotatedDeploymentKey)
+  const predecessor = keyListBody.items.find(
+    (item: { prefix: string }) => item.prefix === deploymentKey.split("_")[1]
+  ) as { status: string } | undefined
+  expect(predecessor?.status).toMatch(/^(grace|revoked)$/)
+
+  const predecessorPrediction = await page.request.post(predictionUrl, {
+    headers: { Authorization: `Bearer ${deploymentKey}` },
+    data: predictionRecord,
+  })
+  expect(predecessorPrediction.status()).toBe(
+    predecessor?.status === "grace" ? 200 : 401
+  )
+  const rotatedPrediction = await page.request.post(predictionUrl, {
+    headers: { Authorization: `Bearer ${rotatedDeploymentKey}` },
+    data: predictionRecord,
+  })
+  expect(rotatedPrediction.status()).toBe(200)
+
+  // When grace is enabled, revoke the old key from the UI and prove it stops
+  // authenticating immediately without invalidating the successor.
+  if (predecessor?.status === "grace") {
+    await page
+      .getByRole("button", { name: "Revoke", exact: true })
+      .last()
+      .click()
+    await page.getByRole("button", { name: "Confirm", exact: true }).click()
+    const revokedPredecessorPrediction = await page.request.post(
+      predictionUrl,
+      {
+        headers: { Authorization: `Bearer ${deploymentKey}` },
+        data: predictionRecord,
+      }
+    )
+    expect(revokedPredecessorPrediction.status()).toBe(401)
+  }
+
+  await page.getByRole("button", { name: "Deactivate", exact: true }).click()
+  await expect(page.getByText("inactive", { exact: true })).toBeVisible()
+  const inactivePrediction = await page.request.post(predictionUrl, {
+    headers: { Authorization: `Bearer ${rotatedDeploymentKey}` },
+    data: predictionRecord,
+  })
+  expect(inactivePrediction.status()).toBe(409)
+
+  await page.getByRole("button", { name: "Activate deployment" }).click()
+  await expect(page.getByText("active", { exact: true })).toBeVisible()
+  const reactivatedPrediction = await page.request.post(predictionUrl, {
+    headers: { Authorization: `Bearer ${rotatedDeploymentKey}` },
+    data: predictionRecord,
+  })
+  expect(reactivatedPrediction.status()).toBe(200)
+
+  await page.getByRole("button", { name: "Revoke", exact: true }).click()
+  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  const revokedSuccessorPrediction = await page.request.post(predictionUrl, {
+    headers: { Authorization: `Bearer ${rotatedDeploymentKey}` },
+    data: predictionRecord,
+  })
+  expect(revokedSuccessorPrediction.status()).toBe(401)
+
   await page.getByRole("link", { name: "Datasets" }).click()
   await expect(
     page.getByRole("heading", { name: "Datasets", level: 2 })
@@ -348,6 +483,9 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
     deletionDialog.getByRole("heading", { name: "Review dataset deletion" })
   ).toBeVisible()
   await expect(deletionDialog.getByText("cohort-live.csv")).toBeVisible()
+  await expect(
+    deletionDialog.getByText(deploymentName, { exact: true })
+  ).toBeVisible()
   await deletionDialog
     .getByLabel(
       "I understand this permanently deletes this dataset, its experiments, registered versions and listed stored files."
@@ -360,6 +498,14 @@ test("@live authenticated dataset, training and artifact lifecycle uses real ser
   await expect(page.getByText("No datasets yet")).toBeVisible({
     timeout: 30_000,
   })
+  const deletedDeployment = await page.request.get(
+    `${origin}/api/deployments/${deploymentId}`
+  )
+  expect(deletedDeployment.status()).toBe(404)
+  const deletedDeploymentKeys = await page.request.get(
+    `${origin}/api/deployments/${deploymentId}/api-keys`
+  )
+  expect(deletedDeploymentKeys.status()).toBe(404)
 
   await page.locator('summary[aria-label="Account menu"]').click()
   await page.getByRole("link", { name: "Account settings" }).click()
