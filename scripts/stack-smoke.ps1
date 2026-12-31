@@ -15,6 +15,7 @@ $suffix = [guid]::NewGuid().ToString("N").Substring(0, 8)
 $projectName = "mccarthy-stack-smoke-$timestamp-$suffix"
 $imageName = "mccarthy-backend:$projectName"
 $testImageName = "mccarthy-backend-test:$projectName"
+$frontendImageName = "mccarthy-frontend:$projectName"
 $overrideFile = Join-Path $env:TEMP "$projectName.override.yaml"
 $locationPushed = $false
 $script:ComposePrefix = @(
@@ -91,7 +92,7 @@ Write-Host "McCarthy isolated Compose stack smoke test" -ForegroundColor Cyan
     Write-Host "Disposable Compose project: $projectName"
     Write-Host "The regular Compose project and its volumes will not be stopped or removed."
 
-    foreach ($commandName in @("docker", "uv", "npm")) {
+    foreach ($commandName in @("docker", "uv", "npm", "curl.exe")) {
         if (-not (Get-Command $commandName -ErrorAction SilentlyContinue)) {
             throw "Required command '$commandName' was not found on PATH."
         }
@@ -159,6 +160,11 @@ services:
       API_MEM_LIMIT: "512m"
       INFERENCE_CACHE_MAX_MB: "64"
       STORAGE_ROOT: /app/storage
+  frontend:
+    image: "$frontendImageName"
+    ports: !override
+      - "127.0.0.1::3000"
+    mem_limit: 128m
   worker-ingest:
     image: "$imageName"
     mem_limit: 512m
@@ -210,9 +216,9 @@ services:
     Write-Host "`nValidating isolated Compose configuration..." -ForegroundColor Cyan
     Invoke-Compose -Arguments @("config", "--quiet")
 
-    Write-Host "`nBuilding the shared backend image once..." -ForegroundColor Cyan
+    Write-Host "`nBuilding the backend, frontend and integration-test images..." -ForegroundColor Cyan
     $smokeStarted = $true
-    Invoke-Compose -Arguments @("build", "api", "integration-tests")
+    Invoke-Compose -Arguments @("build", "api", "integration-tests", "frontend")
 
     Write-Host "`nStarting the isolated services..." -ForegroundColor Cyan
     Invoke-Compose -Arguments @(
@@ -246,8 +252,15 @@ services:
     }
     Write-Host "PASS: API readiness confirms PostgreSQL and Redis are reachable." -ForegroundColor Green
 
+    $frontendPort = Get-HostPort -Service "frontend" -ContainerPort 3000
+    $frontendHealth = & curl.exe --silent --show-error --fail --max-time 10 "http://127.0.0.1:$frontendPort/health/live"
+    if ($LASTEXITCODE -ne 0 -or $frontendHealth.Trim() -ne "ok") {
+        throw "The frontend container health endpoint returned an unexpected status."
+    }
+    Write-Host "PASS: The production frontend container is serving HTTP." -ForegroundColor Green
+
     $previousEnvironment = @{}
-    foreach ($name in @("APP_ENV", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E")) {
+    foreach ($name in @("APP_ENV", "API_PROXY_TARGET", "MCCARTHY_LIVE_E2E", "MCCARTHY_BASE_URL")) {
         $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
     }
 
@@ -259,7 +272,8 @@ services:
         Invoke-Compose -Arguments @("run", "--rm", "--no-deps", "integration-tests")
 
         $env:MCCARTHY_LIVE_E2E = "1"
-        Write-Host "`nRunning the live Chromium dataset, training and artifact lifecycle flow against the isolated API and workers..." -ForegroundColor Cyan
+        $env:MCCARTHY_BASE_URL = "http://127.0.0.1:$frontendPort"
+        Write-Host "`nRunning the live Chromium workflow through the production frontend proxy and isolated API/workers..." -ForegroundColor Cyan
         & npm --prefix frontend run test:e2e -- --grep "@live" --workers=1
         $browserExitCode = $LASTEXITCODE
         if ($browserExitCode -ne 0) {
@@ -303,6 +317,12 @@ finally {
                     }
                     catch {
                         Write-Warning "The isolated integration-test image could not be removed automatically: $_"
+                    }
+                    try {
+                        Invoke-Docker -Arguments @("image", "rm", $frontendImageName)
+                    }
+                    catch {
+                        Write-Warning "The isolated frontend image could not be removed automatically: $_"
                     }
                     if (Test-Path -LiteralPath $overrideFile) {
                         Remove-Item -LiteralPath $overrideFile -Force
