@@ -1,6 +1,8 @@
 # Phase 7 — Deployments and inference API
 
-**Status:** P7-CP1 through P7-CP4 are owner-approved, pushed and CI-verified. P7-CP5 is implemented locally and awaiting owner review; Phase 7 is not complete.
+**Status:** **Complete and owner-approved (2026-12-31).** P7-CP1 through P7-CP6 are committed,
+pushed and CI-verified. Final commit `006f6485f3301817ca0c5b4d9a6642a3e803b19a`; GitHub Actions
+run #216 passed Backend quality, Frontend quality and Compose integration.
 
 ## Goal
 
@@ -39,8 +41,8 @@ prediction deadlines.
 | P7-CP2     | Deployment API-key lifecycle                           | Show-once generation, HMAC storage, list/revoke/rotate, grace-period capacity and pepper-rotation tests                                                          | Owner-approved 2026-12-31 |
 | P7-CP3     | Inference runtime and resource guards                  | Verified skops loader, single-flight bounded LRU cache, concurrency gate, body/string limits and distinct deadlines                                              | Owner-approved; CI green  |
 | P7-CP4     | Activation and public prediction API                   | Activation preflight and synthetic self-check; deployment-key authentication; strict one-record validation; stable prediction/error responses and cache eviction | Owner-approved; CI green  |
-| P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Implemented; owner review |
-| P7-CP6     | Integration and Phase 7 exit                           | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval                             | Planned                   |
+| P7-CP5     | Deployment frontend                                    | Create and inspect deployments, activate/deactivate, show-once key handling, revoke/rotate and usable prediction endpoint guidance                               | Owner-approved 2026-12-31 |
+| P7-CP6     | Integration and Phase 7 exit                           | Real-service lifecycle and inference tests, deletion cascades, live browser path, migration round-trip, hosted CI and owner approval                             | Owner-approved; CI green  |
 
 ## P7-CP1 — Deployment persistence and management API
 
@@ -331,9 +333,16 @@ training behavior or add the Deployments UI. Those are later checkpoints.
 - Disposable Compose project `mccarthy-stack-smoke-20261231-022140-27a0f42b` was removed. Verification
   found zero project containers, volumes, networks, tagged images, or retained override file. The
   regular development Compose project was not started or modified.
-- CP6 is locally implemented and verified, but remains uncommitted/unpushed pending owner review.
-  Hosted CP6 CI has not run. Phase 7 does not close until the owner approves CP6, its files are pushed,
-  hosted CI passes, and closure is explicitly approved.
+- CP6's implementation and evidence were committed and pushed in four separate one-file commits:
+  `4d340ec` (real-service artifact/concurrency integration tests), `a70ecea` (live Chromium deployment
+  lifecycle), `f629fb0` (deployment plan evidence) and `d482983` (progress evidence). The first hosted
+  run, #215, passed Backend quality and Compose integration but exposed an asynchronous wait issue in
+  one frontend test. The test was corrected to wait for the immutable-version selector; its focused
+  suite passed **2/2**, and the full frontend suite passed **69/69**. The correction was pushed as
+  `006f6485f3301817ca0c5b4d9a6642a3e803b19a`. GitHub Actions run #216 passed all three jobs:
+  Backend quality, Frontend quality and Compose integration.
+- The owner approved Phase 7 closure on 2026-12-31 after hosted CI passed. **P7-CP1 through P7-CP6
+  are complete, pushed and CI-verified; Phase 7 is formally closed.**
 
 ## Change control
 

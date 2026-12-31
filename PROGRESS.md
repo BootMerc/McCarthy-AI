@@ -14,8 +14,10 @@
   one-file commits. Final commit `f7a7483`; GitHub Actions run #200 passed all three jobs. P7-CP5
   (deployment frontend) is complete, owner-approved and pushed as 11 separate one-file commits.
   Final commit `f1d663c`; GitHub Actions run #211 passed Backend quality, Frontend quality and
-  Compose integration. Current checkpoint: P7-CP6 (integration and Phase 7 exit). Phase 7 remains
-  in progress. See `docs/phase-7-deployment-plan.md` and ADR-0002.
+  Compose integration. P7-CP6 (integration and Phase 7 exit) is now complete, owner-approved, pushed
+  and CI-verified. Phase 7 (deployments and inference API) was formally closed on 2026-12-31. Final
+  commit: `006f6485f3301817ca0c5b4d9a6642a3e803b19a`; GitHub Actions run #216 passed Backend quality,
+  Frontend quality and Compose integration. See `docs/phase-7-deployment-plan.md` and ADR-0002.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
@@ -93,7 +95,7 @@
   passed **11 tests** with the one `@live` service-dependent test skipped by design outside the
   isolated real-service stack. The owner approved CP5 on 2026-12-31; its 11 files were committed and
   pushed separately, final commit `f1d663c`. Hosted GitHub Actions run #211 passed all three jobs.
-- P7-CP6 implementation and local verification are complete and awaiting owner review. The live
+- P7-CP6 implementation and local verification are complete. The live
   Chromium flow now runs the full dataset-ingest, worker-training, model-registration, deployment,
   one-time API-key, real Bearer prediction, key rotation/revocation, deactivation/reactivation and
   confirmed deletion lifecycle. The deletion preview must disclose the deployment, and the test
@@ -117,9 +119,14 @@
   The build retains the existing non-blocking Vite large-chunk advisory.
 - Disposable project `mccarthy-stack-smoke-20261231-022140-27a0f42b` was removed and verified to
   have zero containers, volumes, networks or tagged images; its temporary override file was also
-  removed. The regular development Compose project was not started or modified. CP6 changes remain
-  local and uncommitted; hosted CP6 CI has not run. Phase 7 remains open pending owner review,
-  approval, push and green hosted CI.
+  removed. The regular development Compose project was not started or modified. CP6's four
+  implementation/evidence files were committed and pushed individually (`4d340ec`, `a70ecea`,
+  `f629fb0`, `d482983`). Run #215 exposed one asynchronous frontend-test query; the test now waits for
+  the model-version selector with `findByLabelText`. The focused deployment tests passed **2/2** and
+  the full frontend suite passed **69/69**. The one-file correction was committed as
+  `006f6485f3301817ca0c5b4d9a6642a3e803b19a`; GitHub Actions run #216 passed Backend quality,
+  Frontend quality and Compose integration. The owner approved Phase 7 closure on 2026-12-31.
+  **Phase 7 is complete and formally closed.**
 - The latest Overview/sidebar frontend cleanup was pushed separately as `450995d` after Phase 6
   closure; it does not change Phase 6 or Phase 7 backend behavior.
 - Phase 5 was owner-approved and formally closed on 2026-12-27. P5-CP1 through
