@@ -4,6 +4,10 @@
 pushed and CI-verified. Final commit `006f6485f3301817ca0c5b4d9a6642a3e803b19a`; GitHub Actions
 run #216 passed Backend quality, Frontend quality and Compose integration.
 
+**Release mapping:** Phase 7 has no separate version or release tag. It is a completed development
+phase. The next planned release is the Phase 8 self-hosted beta, `v0.9.0-beta`; Phase 9 targets the
+stable `v1.0.0` release.
+
 ## Goal
 
 Turn an immutable registered model version into a managed, API-accessible deployment. The MVP
