@@ -344,7 +344,7 @@ describe("deployment management", () => {
       modelId
     )
     expect(
-      within(dialog).getByLabelText("Immutable model version")
+      await within(dialog).findByLabelText("Immutable model version")
     ).toHaveValue(modelVersionId)
     await user.type(
       within(dialog).getByLabelText("Deployment name"),
