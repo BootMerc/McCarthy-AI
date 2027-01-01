@@ -40,47 +40,44 @@
   metadata step did not return in the local smoke-script invocation, so the already-exported images
   were started and verified directly with the script's isolated Compose configuration. The smoke
   script's frontend health probe now uses `curl.exe` for Windows PowerShell 5.1 compatibility.
-- P8-CP2 local implementation (awaiting owner review, commit and push): added the official
-  Apache-2.0 `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and root `SECURITY.md`; the README
-  links to these policies and distinguishes the project's original code from separately licensed
-  dependencies and assets. The root, backend and ML Python project metadata and frontend package
-  metadata declare Apache-2.0. `docs/third-party-licenses.md` records the dependency review, and
-  `frontend/public/licenses/` contains the generated 387-package production notices plus the Geist
-  OFL-1.1 license. `scripts/generate-frontend-third-party-notices.ps1` regenerates the inventory.
-- P8-CP2 security audit: GitHub private vulnerability reporting is enabled. Gitleaks v8.30.1 scanned
-  **319 commits**, including the **21 formerly unreachable local commits**. It identified four
-  generic-api-key heuristic matches: three environment-variable-name lists and one deterministic
-  fake API-key test fixture. Each was reviewed and recorded as a false positive using an exact
-  fingerprint in `.gitleaksignore`, with inline allow annotations on the two current-source matches.
-  A repeat scan reported **zero unresolved historical findings**; a separate scan of all tracked
-  and untracked source files reported **zero findings**. Temporary audit refs were removed.
-  The Python inventory covered 76 distributions; `psycopg` packages retain LGPL-3.0-only terms,
-  SciPy's bundled GCC runtime is GPL-3.0-or-later WITH GCC-exception-3.1, and skops' MIT LICENSE
-  was checked directly because its package metadata is not SPDX-specific. The frontend inventory
-  covered 387 package instances; no GPL/AGPL expression was found there. The only frontend font
-  asset is Geist under OFL-1.1 and its license is shipped in the built frontend. See
-  `docs/third-party-licenses.md` for scope and limitations.
-- P8-CP2 GitHub security settings: public-repository secret scanning, repository push protection,
-  Dependabot alerts and Dependabot security updates are enabled. The first Dependabot query returned
-  zero alerts while indexing was incomplete; a later query surfaced four npm advisory records, three
-  auto-dismissed and one open medium-severity `minimatch` alert. The local lockfile was updated to
-  patched semver-compatible `minimatch@11.0.31` and
-  `@isaacs/nonrecursive-glob-match@1.1.15`, plus the compatible `brace-expansion` update. A fresh
-  `npm ci` succeeded and `npm audit` reported **zero vulnerabilities**. The remote Dependabot alert
-  remains open until this lockfile fix is pushed and GitHub refreshes the dependency graph.
-  Generic/non-provider secret patterns and validity checks remain disabled; they are outside the
-  free public-repository feature subset or not required for this checkpoint. Private vulnerability
-  reporting is enabled as well.
-- P8-CP2 validation so far: `uv sync --locked --all-packages`, `uv lock --check`, Python format,
-  Ruff, mypy and **617 Python tests** passed. Frontend format, ESLint, TypeScript, OpenAPI type
-  consistency and **69 Vitest tests** passed again after a clean `npm ci`. `npm audit` reported
-  zero vulnerabilities. The production frontend build passed and confirmed
-  that both license files are copied into `frontend/dist/licenses/`; `docker compose config --quiet`,
-  Markdown formatting, PowerShell parser checks and `git diff --check` passed. The existing Vite
-  large-chunk advisory remains non-blocking. Main branch protection and required CI checks have
-  not yet been enabled; they remain the final GitHub-side P8-CP2 task to apply after the code is
-  pushed. Code/documentation changes remain local; GitHub private reporting, secret scanning,
-  push protection, Dependabot alerts and Dependabot security updates are already enabled.
+- P8-CP2 governance and security checkpoint was owner-approved and pushed on 2026-12-31 in one
+  combined commit, `f8b72db6e4b805a51365a05367fc554938a9c374` (20 files; 12,071 insertions and 35
+  deletions). It added the Apache-2.0 license, contribution/conduct/security policies, dependency
+  notices, license inventory, secret/history audit evidence and package metadata. GitHub Actions
+  run #53031008658 passed Backend quality, Frontend quality and Compose integration.
+- P8-CP2 security audit: Gitleaks v8.30.1 scanned 319 commits, including 21 formerly unreachable
+  local commits. Four generic-api-key heuristic matches were verified as synthetic configuration
+  or test values and fingerprint-allowlisted. A repeat history scan and a tracked/untracked source
+  scan reported zero unresolved findings. GitHub secret scanning has zero alerts. Python and
+  frontend third-party dependency license scope and exceptions are documented in
+  `docs/third-party-licenses.md`.
+- P8-CP2 GitHub controls are now active: private vulnerability reporting, secret scanning, push
+  protection, Dependabot alerts and security updates. The patched `minimatch@11.0.31` dependency
+  update is reflected in the remote graph and Dependabot alert #1 is fixed. Main branch protection
+  requires pull requests, the Backend quality, Frontend quality and Compose integration checks,
+  resolved review conversations and linear history; force pushes and branch deletion are disabled.
+- P8-CP3 local implementation: added a PostgreSQL custom-format backup paired with a `storage_data`
+  archive and SHA-256 manifest; a guarded restore that validates inputs, stages and rolls back the
+  storage-volume file swap, flushes Redis, and reapplies Alembic migrations; and an upgrade script
+  that requires a clean upstream-tracking branch, creates a pre-upgrade backup, pulls fast-forward
+  only, validates Compose, rebuilds images and waits for the migrated stack. The operations runbook
+  documents secrets, encryption, recovery boundaries, queue/lease recovery, major-version limits and
+  rollback. Storage archive tests include path traversal, unsafe symlinks, duplicate entries,
+  round-trip fidelity and injected-failure rollback.
+- P8-CP3 local validation: `scripts/verify.ps1 -SkipE2E` passed. Results: **625 Python tests passed**
+  (26 Docker integration tests deselected), **69 frontend tests passed**, Ruff, formatting, mypy
+  across 58 source files, frontend ESLint/typecheck/OpenAPI consistency, Prettier, production build,
+  `docker compose config --quiet`, PowerShell parsing and `git diff --check`. A backend wheel build
+  confirmed the storage archive CLI is packaged. A fixture-based
+  `scripts/restore.ps1 -WhatIf` check verified
+  manifest hashes without invoking Docker engine or data-changing commands. Playwright was skipped
+  as requested by the `-SkipE2E` verification run.
+- P8-CP3 hosted integration coverage: the Compose CI job now creates/restores a PostgreSQL custom
+  dump into a temporary database, then creates/verifies/restores a storage archive against the live
+  shared Compose volume and checks the restored file contents. These new hosted steps have not run
+  yet because this checkpoint is still local. A full live run of `scripts/backup.ps1`,
+  `scripts/restore.ps1` and `scripts/upgrade.ps1` is also pending: the local Docker Desktop Linux engine is unavailable in this
+  environment. See `docs/operations.md`; P8-CP3 is owner-approved for a combined feature-branch commit and PR; hosted CI and a live Docker drill remain pending.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
