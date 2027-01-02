@@ -73,3 +73,8 @@ Use existing live-service and browser harnesses where possible. Record exact com
 ## Execution protocol
 
 Work through the sections in order. Fix only verified release-blocking defects, add regression coverage and rerun affected checks plus the full verification gate. Stop for owner review when the readiness report is complete.
+
+
+## Initial baseline
+
+P8-CP6 starts from the CP5-complete `main` revision `b72c0ea958bc842c7f3207e1261a5ca60af68e6a`. The final candidate revision and all verification evidence will be recorded when CP6 closes.
