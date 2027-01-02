@@ -305,14 +305,14 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 
 ### Checkpoint sequence
 
-| Checkpoint | Scope                                                                                     | Current state                                                  |
-| ---------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green                            |
-| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green                            |
-| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Complete; merged as `b1144d7`; live Docker drill and CI passed |
-| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Complete; merged as `5f9363d`; CI runs #228 and #229 passed    |
+| Checkpoint | Scope                                                                                     | Current state                                                      |
+| ---------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green                                |
+| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green                                |
+| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Complete; merged as `b1144d7`; live Docker drill and CI passed     |
+| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Complete; merged as `5f9363d`; CI runs #228 and #229 passed        |
 | P8-CP5     | ML-framework scope and task-contract decision                                             | Complete; direct-pushed as `b72c0ea`; CI runs #231 and #232 passed |
-| P8-CP6     | Final beta-readiness rehearsal and release-candidate assessment                          | In progress                                                    |
+| P8-CP6     | Final beta-readiness rehearsal and release-candidate assessment                           | In progress                                                        |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal

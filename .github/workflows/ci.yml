@@ -102,7 +102,7 @@ jobs:
 
       - name: Check workflow and project documentation formatting
         working-directory: frontend
-        run: npx prettier --check ../.github/workflows/ci.yml ../.github/workflows/release.yml ../.github/release.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/operations.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md ../docs/phase-8-release-plan.md
+        run: npx prettier --check ../.github/workflows/ci.yml ../.github/workflows/release.yml ../.github/release.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/operations.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md ../docs/phase-8-release-plan.md ../docs/phase-8-ml-framework-plan.md ../docs/phase-8-beta-readiness-plan.md
 
       - name: Check frontend formatting
         working-directory: frontend
