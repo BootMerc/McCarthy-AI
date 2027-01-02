@@ -2,14 +2,17 @@ name: CI
 
 on:
   push:
+    branches:
+      - "**"
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -41,6 +44,9 @@ jobs:
 
       - name: Check lockfile
         run: uv lock --check
+
+      - name: Check synchronized release version metadata
+        run: python scripts/check_release_version.py
 
       - name: Check Python formatting
         run: uv run ruff format --check .
@@ -96,7 +102,7 @@ jobs:
 
       - name: Check workflow and project documentation formatting
         working-directory: frontend
-        run: npx prettier --check ../.github/workflows/ci.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/operations.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md
+        run: npx prettier --check ../.github/workflows/ci.yml ../.github/workflows/release.yml ../.github/release.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/operations.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md ../docs/phase-8-release-plan.md
 
       - name: Check frontend formatting
         working-directory: frontend

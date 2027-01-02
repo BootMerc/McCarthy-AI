@@ -56,28 +56,31 @@
   update is reflected in the remote graph and Dependabot alert #1 is fixed. Main branch protection
   requires pull requests, the Backend quality, Frontend quality and Compose integration checks,
   resolved review conversations and linear history; force pushes and branch deletion are disabled.
-- P8-CP3 local implementation: added a PostgreSQL custom-format backup paired with a `storage_data`
-  archive and SHA-256 manifest; a guarded restore that validates inputs, stages and rolls back the
-  storage-volume file swap, flushes Redis, and reapplies Alembic migrations; and an upgrade script
-  that requires a clean upstream-tracking branch, creates a pre-upgrade backup, pulls fast-forward
-  only, validates Compose, rebuilds images and waits for the migrated stack. The operations runbook
-  documents secrets, encryption, recovery boundaries, queue/lease recovery, major-version limits and
-  rollback. Storage archive tests include path traversal, unsafe symlinks, duplicate entries,
-  round-trip fidelity and injected-failure rollback.
-- P8-CP3 local validation: `scripts/verify.ps1 -SkipE2E` passed. Results: **625 Python tests passed**
-  (26 Docker integration tests deselected), **69 frontend tests passed**, Ruff, formatting, mypy
-  across 58 source files, frontend ESLint/typecheck/OpenAPI consistency, Prettier, production build,
-  `docker compose config --quiet`, PowerShell parsing and `git diff --check`. A backend wheel build
-  confirmed the storage archive CLI is packaged. A fixture-based
-  `scripts/restore.ps1 -WhatIf` check verified
-  manifest hashes without invoking Docker engine or data-changing commands. Playwright was skipped
-  as requested by the `-SkipE2E` verification run.
-- P8-CP3 hosted integration coverage: the Compose CI job now creates/restores a PostgreSQL custom
-  dump into a temporary database, then creates/verifies/restores a storage archive against the live
-  shared Compose volume and checks the restored file contents. These new hosted steps have not run
-  yet because this checkpoint is still local. A full live run of `scripts/backup.ps1`,
-  `scripts/restore.ps1` and `scripts/upgrade.ps1` is also pending: the local Docker Desktop Linux engine is unavailable in this
-  environment. See `docs/operations.md`; P8-CP3 is owner-approved for a combined feature-branch commit and PR; hosted CI and a live Docker drill remain pending.
+- P8-CP3 backup, restore and upgrade workflows are complete and merged to `main` as squash commit
+  `b1144d7` (PR #2). The implementation includes a PostgreSQL custom-format backup paired with a
+  `storage_data` archive and SHA-256 manifest; guarded restore with staged storage rollback, Redis
+  cleanup and Alembic migration; and fast-forward-only upgrades with a pre-upgrade backup. The
+  operations runbook documents secrets, encryption, recovery boundaries, queue/lease recovery,
+  major-version limits and rollback. Storage archive tests cover path traversal, unsafe symlinks,
+  duplicate entries, round-trip fidelity and injected-failure rollback.
+- P8-CP3 local verification passed: **625 Python tests**, **69 frontend tests**, Ruff, formatting,
+  mypy across 58 source files, frontend ESLint/typecheck/OpenAPI consistency, Prettier, production
+  build, Compose configuration validation, PowerShell parsing, backend wheel inspection and
+  `git diff --check`. The live Docker drill exercised backup, restore and upgrade in isolated
+  resources; PostgreSQL and storage contents were restored, Redis was cleared, and the API/frontend
+  returned healthy. The existing development database, Redis and storage volumes were not modified.
+- P8-CP3 hosted CI run #226 passed Backend quality, Frontend quality and Compose integration on the
+  compatibility-fix head. PR #2 is closed and merged; `main` points to `b1144d7`.
+- P8-CP4 release checkpoint is in progress. `VERSION` is the canonical SemVer source (`0.9.0-beta`);
+  Python workspace metadata maps it to PEP 440 `0.9.0b0`, npm metadata and the lockfile use the
+  SemVer string, and FastAPI reports the same public version. A validator checks every version
+  surface and an optional Git tag. The release workflow reuses full CI and creates a GitHub
+  prerelease with generated notes only after all gates pass and the tag points to a commit on `main`.
+  Local verification passed: **628 Python tests**, **69 frontend tests**, **11 Playwright tests**
+  (one opt-in live test skipped), Ruff format/lint, mypy across 59 files, version/tag validation,
+  Prettier, TypeScript, OpenAPI consistency, production frontend build, Compose configuration and
+  PowerShell parsing. The work is on `p8-cp4-release-automation`; hosted CI has not run yet. No beta
+  tag or release has been created.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail

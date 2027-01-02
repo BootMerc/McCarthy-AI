@@ -13,6 +13,7 @@ from redis import Redis
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
+from mccarthy_api._version import __version__
 from mccarthy_api.accounts.dependencies import enforce_request_security
 from mccarthy_api.accounts.router import router as authentication_router
 from mccarthy_api.core.database import create_database_engine, create_session_factory
@@ -86,7 +87,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title="McCarthy AI API",
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
         dependencies=[Depends(enforce_request_security)],
         docs_url=None,
