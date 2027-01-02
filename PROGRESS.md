@@ -71,16 +71,28 @@
   returned healthy. The existing development database, Redis and storage volumes were not modified.
 - P8-CP3 hosted CI run #226 passed Backend quality, Frontend quality and Compose integration on the
   compatibility-fix head. PR #2 is closed and merged; `main` points to `b1144d7`.
-- P8-CP4 release checkpoint is in progress. `VERSION` is the canonical SemVer source (`0.9.0-beta`);
-  Python workspace metadata maps it to PEP 440 `0.9.0b0`, npm metadata and the lockfile use the
-  SemVer string, and FastAPI reports the same public version. A validator checks every version
-  surface and an optional Git tag. The release workflow reuses full CI and creates a GitHub
-  prerelease with generated notes only after all gates pass and the tag points to a commit on `main`.
-  Local verification passed: **628 Python tests**, **69 frontend tests**, **11 Playwright tests**
-  (one opt-in live test skipped), Ruff format/lint, mypy across 59 files, version/tag validation,
-  Prettier, TypeScript, OpenAPI consistency, production frontend build, Compose configuration and
-  PowerShell parsing. The work is on `p8-cp4-release-automation`; hosted CI has not run yet. No beta
-  tag or release has been created.
+- P8-CP4 beta release gate, version synchronization and release automation are complete, owner-
+  approved and squash-merged to protected `main` as `5f9363d993cfb51e82a76855547387a34fc166a3`
+  (PR #3). `VERSION` is the canonical SemVer source (`0.9.0-beta`); Python workspace metadata maps
+  it to PEP 440 `0.9.0b0`, npm metadata and the lockfile use the SemVer string, and FastAPI reports
+  the same public version. The validator checks every version surface and an optional exact Git
+  tag. The release workflow reuses full CI and creates a GitHub prerelease with generated notes only
+  after all gates pass and the tag points to a commit on `main`. Local verification passed: **628
+  Python tests**, **69 frontend tests**, **11 Playwright tests** (one opt-in live test skipped),
+  Ruff format/lint, mypy across 59 files, version/tag validation, Prettier, TypeScript, OpenAPI
+  consistency, production frontend build, Compose configuration and PowerShell parsing. Hosted CI
+  runs #228 (push) and #229 (pull request) both passed Backend quality, Frontend quality and Compose
+  integration; GitGuardian also passed. No `v0.9.0-beta` tag, GitHub Release or container image has
+  been created.
+- P8-CP5 (ML-framework scope and task-contract decision) is owner-approved on 2027-01-02. Accepted
+  ADR-0015 keeps both the tabular PyTorch MLP and Hugging Face text classification out of
+  `v0.9.0-beta`; revisit either only after beta feedback identifies a concrete workload and a
+  reproducible benchmark justifies the added complexity. The evaluation and future task/resource/
+  artifact requirements are recorded in `docs/phase-8-ml-framework-plan.md` and
+  `docs/adr/0015-ml-framework-scope-and-task-contract.md`. No framework dependency, adapter, model
+  format or runtime change was introduced. Documentation changes are on
+  `p8-cp5-ml-framework-decision`, based on `main` at `5f9363d`; local formatting and diff checks pass.
+  Hosted CI and merge are pending.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail

@@ -310,7 +310,8 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 | P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green                            |
 | P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green                            |
 | P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Complete; merged as `b1144d7`; live Docker drill and CI passed |
-| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | In progress                                                    |
+| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Complete; merged as `5f9363d`; CI runs #228 and #229 passed    |
+| P8-CP5     | ML-framework scope and task-contract decision                                             | Owner-approved; docs PR and hosted CI pending                  |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
@@ -341,14 +342,28 @@ Frontend quality and Compose integration. The normal development volumes were le
 P8-CP4 establishes `VERSION` as the canonical release version, synchronizes Python PEP 440 and npm
 metadata, validates release tags against all package manifests, and makes the existing CI workflow
 reusable by a tag-triggered GitHub Release workflow. The release workflow creates a GitHub prerelease
-with generated notes only after version validation and the full CI suite pass. It does not publish
-container images or create a tag automatically. See the [Phase 8 release plan](phase-8-release-plan.md).
+with generated notes only after version validation and the full CI suite pass. PR #3 was squash-merged
+to protected `main` as `5f9363d`; hosted CI runs #228 and #229 passed Backend quality, Frontend quality
+and Compose integration, and GitGuardian passed. No tag or public release was created. The checkpoint
+is complete; see the [Phase 8 release plan](phase-8-release-plan.md) and `PROGRESS.md` for evidence.
+
+P8-CP5 resolves the model-framework question deferred by [ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md).
+It compares a tabular PyTorch MLP with Hugging Face text classification against the current tabular
+workflow, dataset formats, evaluation and deployment contracts, safe artifact handling, CPU-first
+self-hosted operation and the optional 4 GB GPU profile. The owner approved keeping both candidates
+out of `v0.9.0-beta` on 2027-01-02. Revisit either after beta feedback identifies a concrete workload
+and a reproducible benchmark justifies the added complexity. Accepted [ADR-0015](adr/0015-ml-framework-scope-and-task-contract.md)
+records the decision and the task, input, dependency, artifact and resource boundaries for any future
+proposal. No framework dependency, adapter or model-format change was introduced. See the
+[Phase 8 ML-framework plan](phase-8-ml-framework-plan.md); the documentation change is awaiting
+hosted CI and merge.
 **Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
 complete app through documented Compose commands; persistence, backup/restore and upgrade paths are
 verified; licensing, security, governance and history checks are reviewed; all beta release CI gates
-pass; and the owner explicitly approves `v0.9.0-beta`. The framework decision is recorded in an
-owner-approved ADR before any adapter or heavyweight dependency is implemented. See
-[ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md).
+pass; and the owner explicitly approves `v0.9.0-beta`. The framework decision is recorded in
+owner-approved [ADR-0015](adr/0015-ml-framework-scope-and-task-contract.md) before any adapter or
+heavyweight dependency is implemented. See [ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md)
+and the [Phase 8 ML-framework plan](phase-8-ml-framework-plan.md).
 
 ## Phase 9 — Stable 1.0 release and MVP hardening
 
