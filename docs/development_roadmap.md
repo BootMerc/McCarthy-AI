@@ -311,7 +311,8 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 | P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green                            |
 | P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Complete; merged as `b1144d7`; live Docker drill and CI passed |
 | P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Complete; merged as `5f9363d`; CI runs #228 and #229 passed    |
-| P8-CP5     | ML-framework scope and task-contract decision                                             | Owner-approved; docs PR and hosted CI pending                  |
+| P8-CP5     | ML-framework scope and task-contract decision                                             | Complete; direct-pushed as `b72c0ea`; CI runs #231 and #232 passed |
+| P8-CP6     | Final beta-readiness rehearsal and release-candidate assessment                          | In progress                                                    |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
@@ -325,9 +326,9 @@ policies, dependency notices and license inventory are present. GitHub private v
 reporting, secret scanning, push protection, Dependabot alerts and security updates are enabled;
 Dependabot alert #1 for `minimatch` is fixed after the lockfile patch. Gitleaks scanned 319 commits,
 including 21 formerly unreachable commits; four synthetic test/configuration matches were reviewed
-and allowlisted, and repeat history and working-tree scans reported no unresolved findings. Main
-branch protection requires pull requests, all three CI status checks, resolved conversations and
-linear history, and disallows force pushes and branch deletion. See [PROGRESS.md](../PROGRESS.md)
+and allowlisted, and repeat history and working-tree scans reported no unresolved findings. Main branch protection allows direct pushes for owner-approved checkpoint changes while retaining
+all three required CI checks and linear history; force pushes and branch deletion remain disabled.
+Pull requests are optional, and review conversations must be resolved when they are used. See [PROGRESS.md](../PROGRESS.md)
 for the audit and hosted validation details.
 
 P8-CP3 adds a coordinated PostgreSQL dump and application-storage archive, SHA-256 manifest
@@ -347,16 +348,20 @@ to protected `main` as `5f9363d`; hosted CI runs #228 and #229 passed Backend qu
 and Compose integration, and GitGuardian passed. No tag or public release was created. The checkpoint
 is complete; see the [Phase 8 release plan](phase-8-release-plan.md) and `PROGRESS.md` for evidence.
 
-P8-CP5 resolves the model-framework question deferred by [ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md).
-It compares a tabular PyTorch MLP with Hugging Face text classification against the current tabular
-workflow, dataset formats, evaluation and deployment contracts, safe artifact handling, CPU-first
-self-hosted operation and the optional 4 GB GPU profile. The owner approved keeping both candidates
-out of `v0.9.0-beta` on 2027-01-02. Revisit either after beta feedback identifies a concrete workload
-and a reproducible benchmark justifies the added complexity. Accepted [ADR-0015](adr/0015-ml-framework-scope-and-task-contract.md)
-records the decision and the task, input, dependency, artifact and resource boundaries for any future
-proposal. No framework dependency, adapter or model-format change was introduced. See the
-[Phase 8 ML-framework plan](phase-8-ml-framework-plan.md); the documentation change is awaiting
-hosted CI and merge.
+P8-CP5 resolves the framework question deferred by ADR-0010. The owner accepted ADR-0015 on
+2027-01-02: keep PyTorch MLP and Hugging Face text classification out of `v0.9.0-beta` and revisit
+only after beta feedback and a reproducible benchmark justify the added complexity. No framework
+code, dependency or artifact-format change was introduced. The decision was direct-pushed to `main`
+as `b72c0ea`; hosted runs #231 and #232 passed Backend quality, Frontend quality and Compose integration.
+See [the ML-framework plan](phase-8-ml-framework-plan.md) and ADR-0015.
+
+P8-CP6 is the final Phase 8 beta-readiness checkpoint. It will verify the current `main` source from
+a clean checkout, documented operator setup and Compose startup, the critical application lifecycle
+through the real API and browser, and backup/restore and upgrade runbooks. It will also review version
+metadata, CI/release gates, security and licensing evidence, and operator-facing documentation. The
+checkpoint produces a reproducible readiness report and lists blockers or accepted limitations. It
+does not create a tag or publish a GitHub Release; that still requires separate owner approval. See
+[the Phase 8 beta-readiness plan](phase-8-beta-readiness-plan.md).
 **Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
 complete app through documented Compose commands; persistence, backup/restore and upgrade paths are
 verified; licensing, security, governance and history checks are reviewed; all beta release CI gates

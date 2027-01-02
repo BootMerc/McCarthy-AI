@@ -1,6 +1,6 @@
 # Phase 8 — P8-CP5 ML-framework scope and task-contract decision
 
-**Status:** Owner-approved decision; documentation change is being prepared for merge.
+**Status:** Complete; owner-approved and direct-pushed to `main` as `b72c0ea` on 2027-01-02. Hosted CI runs #231 and #232 passed.
 
 ## Objective
 

@@ -53,9 +53,10 @@
   `docs/third-party-licenses.md`.
 - P8-CP2 GitHub controls are now active: private vulnerability reporting, secret scanning, push
   protection, Dependabot alerts and security updates. The patched `minimatch@11.0.31` dependency
-  update is reflected in the remote graph and Dependabot alert #1 is fixed. Main branch protection
-  requires pull requests, the Backend quality, Frontend quality and Compose integration checks,
-  resolved review conversations and linear history; force pushes and branch deletion are disabled.
+  update is reflected in the remote graph and Dependabot alert #1 is fixed. Main branch protection allows direct pushes for owner-approved checkpoint changes while retaining
+  the Backend quality, Frontend quality and Compose integration checks, linear history, and protections
+  against force pushes and branch deletion. Pull requests remain optional; review conversations must
+  still be resolved when a pull request is used.
 - P8-CP3 backup, restore and upgrade workflows are complete and merged to `main` as squash commit
   `b1144d7` (PR #2). The implementation includes a PostgreSQL custom-format backup paired with a
   `storage_data` archive and SHA-256 manifest; guarded restore with staged storage rollback, Redis
@@ -84,15 +85,18 @@
   runs #228 (push) and #229 (pull request) both passed Backend quality, Frontend quality and Compose
   integration; GitGuardian also passed. No `v0.9.0-beta` tag, GitHub Release or container image has
   been created.
-- P8-CP5 (ML-framework scope and task-contract decision) is owner-approved on 2027-01-02. Accepted
-  ADR-0015 keeps both the tabular PyTorch MLP and Hugging Face text classification out of
-  `v0.9.0-beta`; revisit either only after beta feedback identifies a concrete workload and a
-  reproducible benchmark justifies the added complexity. The evaluation and future task/resource/
-  artifact requirements are recorded in `docs/phase-8-ml-framework-plan.md` and
-  `docs/adr/0015-ml-framework-scope-and-task-contract.md`. No framework dependency, adapter, model
-  format or runtime change was introduced. Documentation changes are on
-  `p8-cp5-ml-framework-decision`, based on `main` at `5f9363d`; local formatting and diff checks pass.
-  Hosted CI and merge are pending.
+- P8-CP5 (ML-framework scope and task-contract decision) is complete and owner-approved on
+  2027-01-02. Accepted ADR-0015 keeps both the tabular PyTorch MLP and Hugging Face text
+  classification out of `v0.9.0-beta`; revisit either only after beta feedback identifies a concrete
+  workload and a reproducible benchmark justifies the added complexity. No framework dependency,
+  adapter, model format or runtime change was introduced. The approved change was fast-forwarded
+  directly to `main` as `b72c0ea`; hosted Actions runs #231 (push) and #232 (pull request) both passed
+  Backend quality, Frontend quality and Compose integration. PR #4 was closed after the fast-forward;
+  no beta tag or release was created.
+- P8-CP6 (final beta-readiness and integration checkpoint) is in progress, started 2027-01-02.
+  The plan is `docs/phase-8-beta-readiness-plan.md`; it covers clean-checkout Compose setup, the
+  critical browser/API lifecycle against isolated services, backup/restore and upgrade rehearsals,
+  and a release-candidate readiness report. CP6 does not authorize publishing the beta.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
