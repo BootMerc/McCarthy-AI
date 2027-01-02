@@ -50,7 +50,7 @@ try {
     try {
         Invoke-Check "Check frontend formatting" { npm run format:check }
         Invoke-Check "Check workflow and project documentation formatting" {
-            npm exec -- prettier --check ../.github/workflows/ci.yml ../README.md ../PROGRESS.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md ../docs/phase-6-model-registry-plan.md
+            npm exec -- prettier --check ../.github/workflows/ci.yml ../README.md ../PROGRESS.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/operations.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md ../docs/phase-6-model-registry-plan.md
         }
         Invoke-Check "Lint frontend" { npm run lint }
         Invoke-Check "Type-check frontend" { npm run typecheck }
@@ -67,6 +67,25 @@ try {
 
     Invoke-Check "Validate Docker Compose configuration (no containers started)" {
         docker compose config --quiet
+    }
+    Invoke-Check "Parse operator PowerShell scripts" {
+        $operatorScripts = @(
+            "compose-operations.ps1",
+            "backup.ps1",
+            "restore.ps1",
+            "upgrade.ps1"
+        )
+        foreach ($scriptName in $operatorScripts) {
+            $scriptPath = Join-Path $PSScriptRoot $scriptName
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+                $scriptPath, [ref]$tokens, [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+                throw "PowerShell syntax errors in ${scriptName}: $($parseErrors -join '; ')"
+            }
+        }
     }
     Invoke-Check "Check whitespace errors in tracked changes" { git diff --check }
 

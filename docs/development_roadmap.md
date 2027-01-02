@@ -308,8 +308,8 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 | Checkpoint | Scope                                                                                     | Current state                            |
 | ---------- | ----------------------------------------------------------------------------------------- | ---------------------------------------- |
 | P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green      |
-| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Local implementation; protection pending |
-| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Planned                                  |
+| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green      |
+| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Local checks green; Docker drill pending |
 | P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                                  |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
@@ -318,22 +318,26 @@ operator path is `docker compose up --detach --build`; compute, database and sto
 the operator. The frontend binds to loopback by default. Its implementation and local verification
 are recorded in [PROGRESS.md](../PROGRESS.md); it is not part of the already-closed Phase 7 exit gate.
 
-P8-CP2 has the Apache-2.0 license and the root contribution, conduct and security policies drafted
-locally. GitHub private vulnerability reporting, public-repository secret scanning and push
-protection, Dependabot alerts and Dependabot security updates are enabled; Dependabot reported zero
-alerts on its initial check, then surfaced four npm advisory records as dependency indexing
-completed. Three are auto-dismissed; one medium-severity `minimatch` alert remains open remotely
-until this local lockfile fix is pushed and GitHub refreshes the dependency graph. The updated local
-lockfile uses patched semver-compatible versions, `npm ci` succeeds, and `npm audit` reports zero
-vulnerabilities. Generic/non-provider secret patterns remain disabled because they are not included
-in the free public-repository feature set. The third-party dependency inventory and redistributable
-frontend notices are recorded in
-[third-party-licenses.md](third-party-licenses.md). Gitleaks v8.30.1 scanned 319 commits, including
-21 previously unreachable local commits; four findings were reviewed as synthetic test/configuration
-false positives and fingerprint-allowlisted. A repeat history scan and a separate tracked/untracked
-working-tree scan reported no unresolved findings. Main branch protection and required CI checks
-remain to be applied after the reviewed changes are pushed. See [PROGRESS.md](../PROGRESS.md).
+P8-CP2 is owner-approved and pushed in one combined commit, `f8b72db`; hosted GitHub Actions run
+#53031008658 passed all three required jobs. The Apache-2.0 license, contribution/conduct/security
+policies, dependency notices and license inventory are present. GitHub private vulnerability
+reporting, secret scanning, push protection, Dependabot alerts and security updates are enabled;
+Dependabot alert #1 for `minimatch` is fixed after the lockfile patch. Gitleaks scanned 319 commits,
+including 21 formerly unreachable commits; four synthetic test/configuration matches were reviewed
+and allowlisted, and repeat history and working-tree scans reported no unresolved findings. Main
+branch protection requires pull requests, all three CI status checks, resolved conversations and
+linear history, and disallows force pushes and branch deletion. See [PROGRESS.md](../PROGRESS.md)
+for the audit and hosted validation details.
 
+P8-CP3 implementation adds a coordinated PostgreSQL dump and application-storage archive, SHA-256
+manifest verification, a guarded restore that resets Redis and reapplies the checked-out Alembic
+migrations, pre-upgrade backup automation and an operator recovery runbook. Local verification
+passed: 625 Python tests, 69 frontend tests, formatting/lint/type checks, production build, Compose
+configuration validation, PowerShell parsing and a fixture-based non-destructive restore check. The
+Compose CI job now includes a real PostgreSQL dump/restore and storage-volume archive round trip;
+those hosted steps are pending the first PR run. The full PowerShell orchestration also still needs a
+live Docker drill because the local Docker Desktop Linux engine is unavailable. See
+[PROGRESS.md](../PROGRESS.md) for the precise validation record; P8-CP3 is owner-approved for a combined feature-branch commit and PR; hosted CI and a live Docker drill remain pending.
 **Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
 complete app through documented Compose commands; persistence, backup/restore and upgrade paths are
 verified; licensing, security, governance and history checks are reviewed; all beta release CI gates

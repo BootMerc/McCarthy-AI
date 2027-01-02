@@ -179,7 +179,7 @@ The `ml_engine/` package is intentionally independent of FastAPI, SQLAlchemy, Ce
 │   ├── adr/                Architecture decision records
 │   ├── assets/             README illustrations
 │   └── ...                 Architecture, security, phase plans, and license inventory
-├── scripts/                Verification, stack-smoke, and license-notice scripts
+├── scripts/                Verification, stack-smoke, backup, restore, upgrade, and license scripts
 ├── .github/workflows/      GitHub Actions CI
 ├── LICENSE                 Apache License 2.0 for original project work
 ├── CONTRIBUTING.md         Contributor setup and pull-request workflow
@@ -232,7 +232,7 @@ migrations, then starts the API, ingestion worker, training worker and frontend 
 `http://127.0.0.1:3000` in your browser. The API readiness endpoint is available to the local host
 at `http://127.0.0.1:8000/health/ready`.
 
-### Stop and update
+### Stop the application
 
 Stop the containers without deleting application data:
 
@@ -240,16 +240,32 @@ Stop the containers without deleting application data:
 docker compose down
 ```
 
-To update an existing clone after pulling changes:
-
-```shell
-git pull
-docker compose up --detach --build
-```
-
 PostgreSQL, Redis and uploaded/model files are held in named Docker volumes and survive ordinary
 `docker compose down` operations. **Do not run `docker compose down --volumes` unless you intend to
 permanently delete that instance's database, Redis state and stored files.**
+
+### Back up, restore and upgrade
+
+After configuring `.env` and starting the stack, create a consistent database and file-volume backup:
+
+```powershell
+.\scripts\backup.ps1
+```
+
+The backup contains a PostgreSQL dump, the application storage archive, and a SHA-256 manifest.
+The `.env` file and application secrets are excluded and must be protected separately. Backups are
+not encrypted by the script; store them on encrypted, access-controlled storage. See the
+[self-hosted operations runbook](docs/operations.md) for recovery boundaries and restore instructions.
+
+To update an existing clone safely, first commit or stash local changes, then run:
+
+```powershell
+.\scripts\upgrade.ps1
+```
+
+The upgrade script backs up the database and file volume before pulling code, rebuilding images and
+applying migrations. It requires a clean Git working tree. A failed upgrade is not automatically
+rolled back; follow the documented recovery procedure using the pre-upgrade backup.
 
 The default frontend binding is `127.0.0.1:3000`, so it is accessible only from the host machine.
 Do not change it to a public or LAN-facing address without putting the app behind HTTPS and reviewing
@@ -302,6 +318,7 @@ This script requires Docker Compose 2.24.4 or newer and a configured `.env`. It 
 | [Code of Conduct](CODE_OF_CONDUCT.md)                         | Community behavior and reporting process                                        |
 | [Security policy](SECURITY.md)                                | Supported versions and private vulnerability reporting                          |
 | [Third-party license inventory](docs/third-party-licenses.md) | Third-party dependency license review and frontend notices                      |
+| [Operations runbook](docs/operations.md)                      | Backup, restore, upgrades, migrations and operator recovery                     |
 
 ## License
 

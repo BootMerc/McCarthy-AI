@@ -96,7 +96,7 @@ jobs:
 
       - name: Check workflow and project documentation formatting
         working-directory: frontend
-        run: npx prettier --check ../.github/workflows/ci.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md
+        run: npx prettier --check ../.github/workflows/ci.yml ../README.md ../docs/architecture.md ../docs/development_roadmap.md ../docs/security.md ../docs/operations.md ../docs/phase-3-dataset-plan.md ../docs/phase-4-experiment-plan.md ../docs/phase-5-training-plan.md
 
       - name: Check frontend formatting
         working-directory: frontend
@@ -153,6 +153,50 @@ jobs:
 
       - name: Run integration tests with shared private storage
         run: docker compose --profile tests run --build --rm integration-tests
+
+      - name: Verify PostgreSQL custom dump and restore round trip
+        run: |
+          docker compose exec -T postgres sh -euc '
+            dump=/tmp/mccarthy-cp3-database.dump
+            restore_db=mccarthy_cp3_restore_check
+            cleanup() {
+              dropdb --if-exists --force --username="$POSTGRES_USER" "$restore_db" >/dev/null 2>&1 || true
+              rm -f "$dump"
+            }
+            trap cleanup EXIT
+            pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --file="$dump"
+            pg_restore --list "$dump" >/dev/null
+            createdb --username="$POSTGRES_USER" --owner="$POSTGRES_USER" "$restore_db"
+            pg_restore --exit-on-error --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$restore_db" "$dump"
+            source_revision=$(psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --tuples-only --no-align --command="SELECT version_num FROM alembic_version;" | tr -d "[:space:]")
+            restored_revision=$(psql --username="$POSTGRES_USER" --dbname="$restore_db" --tuples-only --no-align --command="SELECT version_num FROM alembic_version;" | tr -d "[:space:]")
+            test -n "$source_revision"
+            test "$source_revision" = "$restored_revision"
+            echo "PostgreSQL dump/restore round trip passed at Alembic revision $restored_revision"
+          '
+
+      - name: Verify storage archive round trip on the shared volume
+        run: |
+          docker compose exec -T api sh -euc '
+            token=$(python -c "import uuid; print(uuid.uuid4().hex)")
+            root="/app/storage/.cp3-smoke-$token"
+            mkdir -p "$root"
+            probe="$root/probe"
+            archive="/tmp/mccarthy-cp3-storage-$token.tar.gz"
+            cleanup() {
+              rm -rf "$root"
+              rm -f "$archive"
+            }
+            trap cleanup EXIT
+            export MCCARTHY_STORAGE_ROOT="$root"
+            printf before > "$probe"
+            python -m mccarthy_api.operations.storage_archive create "$archive"
+            printf after > "$probe"
+            python -m mccarthy_api.operations.storage_archive verify "$archive"
+            python -m mccarthy_api.operations.storage_archive restore "$archive"
+            test "$(cat "$probe")" = before
+            echo "Storage archive round trip passed on /app/storage"
+          '
 
       - name: Show service logs on failure
         if: failure()
