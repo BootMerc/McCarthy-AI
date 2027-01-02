@@ -312,7 +312,7 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 | P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Complete; merged as `b1144d7`; live Docker drill and CI passed     |
 | P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Complete; merged as `5f9363d`; CI runs #228 and #229 passed        |
 | P8-CP5     | ML-framework scope and task-contract decision                                             | Complete; direct-pushed as `b72c0ea`; CI runs #231 and #232 passed |
-| P8-CP6     | Final beta-readiness rehearsal and release-candidate assessment                           | In progress                                                        |
+| P8-CP6     | Final beta-readiness rehearsal and release-candidate assessment                           | Complete; candidate `2636f21` passed local gates and hosted CI     |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
@@ -355,20 +355,25 @@ code, dependency or artifact-format change was introduced. The decision was dire
 as `b72c0ea`; hosted runs #231 and #232 passed Backend quality, Frontend quality and Compose integration.
 See [the ML-framework plan](phase-8-ml-framework-plan.md) and ADR-0015.
 
-P8-CP6 is the final Phase 8 beta-readiness checkpoint. It will verify the current `main` source from
-a clean checkout, documented operator setup and Compose startup, the critical application lifecycle
-through the real API and browser, and backup/restore and upgrade runbooks. It will also review version
-metadata, CI/release gates, security and licensing evidence, and operator-facing documentation. The
-checkpoint produces a reproducible readiness report and lists blockers or accepted limitations. It
-does not create a tag or publish a GitHub Release; that still requires separate owner approval. See
-[the Phase 8 beta-readiness plan](phase-8-beta-readiness-plan.md).
-**Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
-complete app through documented Compose commands; persistence, backup/restore and upgrade paths are
-verified; licensing, security, governance and history checks are reviewed; all beta release CI gates
-pass; and the owner explicitly approves `v0.9.0-beta`. The framework decision is recorded in
-owner-approved [ADR-0015](adr/0015-ml-framework-scope-and-task-contract.md) before any adapter or
-heavyweight dependency is implemented. See [ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md)
-and the [Phase 8 ML-framework plan](phase-8-ml-framework-plan.md).
+P8-CP6 completed on 2027-01-02 against candidate `2636f215e8b570db0038c621f7b33103f0e4de03`.
+A clean clone passed the full local verification gate, the real-service integration and live
+Chromium lifecycle, the migration downgrade/upgrade round-trip, storage persistence across service
+restart, and isolated backup/restore/upgrade rehearsals. The backup manifests and SHA-256 digests
+were checked; restore completed with Redis cleanup and healthy services. The CP6 upgrade invocation
+was already up to date (`git pull --ff-only` made no source change), so it verified the no-op upgrade,
+image rebuild and restart path rather than a new code transition. Hosted Actions runs #236 and #237
+passed Backend quality, Frontend quality and Compose integration on the same candidate SHA. See the
+[Phase 8 beta-readiness report](phase-8-beta-readiness-plan.md) and `PROGRESS.md` for exact evidence.
+
+No release blocker was found for the documented self-hosted beta scope. Production hardening remains
+explicitly out of scope for `v0.9.0-beta`: public HTTPS ingress, secure-cookie/proxy configuration,
+host and secret management, monitoring, capacity review, audit logging, MFA/account recovery,
+malware scanning and storage encryption must be assessed before exposing the app to untrusted users.
+CP6 does not create a tag or publish a GitHub Release. The owner must separately approve `v0.9.0-beta`.
+The framework decision is recorded in owner-approved
+[ADR-0015](adr/0015-ml-framework-scope-and-task-contract.md) before any adapter or heavyweight
+dependency is implemented. See [ADR-0010](adr/0010-pytorch-and-hugging-face-deferred.md) and the
+[Phase 8 ML-framework plan](phase-8-ml-framework-plan.md).
 
 ## Phase 9 — Stable 1.0 release and MVP hardening
 

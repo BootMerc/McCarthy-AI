@@ -93,10 +93,49 @@
   directly to `main` as `b72c0ea`; hosted Actions runs #231 (push) and #232 (pull request) both passed
   Backend quality, Frontend quality and Compose integration. PR #4 was closed after the fast-forward;
   no beta tag or release was created.
-- P8-CP6 (final beta-readiness and integration checkpoint) is in progress, started 2027-01-02.
-  The plan is `docs/phase-8-beta-readiness-plan.md`; it covers clean-checkout Compose setup, the
-  critical browser/API lifecycle against isolated services, backup/restore and upgrade rehearsals,
-  and a release-candidate readiness report. CP6 does not authorize publishing the beta.
+- P8-CP6 (final beta-readiness and integration checkpoint) is complete on 2027-01-02. Candidate
+  source revision `2636f215e8b570db0038c621f7b33103f0e4de03` was rehearsed from a fresh clone at
+  `C:\Dev\mccarthy-ai\.cp6-clean-checkout`. `uv sync --locked --all-packages`, `npm ci` and the
+  full `scripts/verify.ps1` gate passed: **628 Python tests**, **69 Vitest tests**, **11 Playwright
+  tests passed / 1 opt-in live test skipped**, Ruff, mypy across 59 source files, TypeScript, ESLint,
+  Prettier, generated OpenAPI consistency, production frontend build, Compose validation and
+  PowerShell parsing. The opt-in real-service Chromium workflow also passed separately.
+- P8-CP6 real-service evidence: isolated project `mccarthy-stack-smoke-20270102-041542-37538412`
+  reached healthy PostgreSQL, Redis, API, frontend and both workers with Alembic at
+  `0009_deployment_api_keys`. The PostgreSQL/Redis/worker integration suite passed **26/26**. The
+  live browser lifecycle covered signup/login, dataset upload/preparation, two worker-backed runs,
+  comparison, model registration/version append and ZIP export, deployment activation, API-key
+  rotation/revocation, prediction, confirmed deletion, profile/password changes and sign-out-
+  everywhere. Migration downgrade to `0006_training_lifecycle` and upgrade back to `0009` preserved
+  seeded owner, dataset, dataset-version and training-job records. A storage marker survived restart
+  of the API, frontend and both workers.
+- P8-CP6 recovery evidence: `backups/cp6-rehearsal` contained a **63,220-byte PostgreSQL dump** and
+  **4,789-byte storage archive** (92 entries); manifest sizes and SHA-256 hashes matched. The
+  destructive restore succeeded only against the isolated project, flushed Redis, applied migrations
+  to `0009_deployment_api_keys` and returned all services healthy. The upgrade rehearsal created a
+  second verified pre-upgrade backup (63,546-byte database dump and 4,732-byte storage archive), ran
+  `git pull --ff-only`, rebuilt the images and returned all services healthy. Its previous/current
+  source SHA was identical (`2636f21`), so this CP6 invocation tested the no-op fast-forward/rebuild/
+  start path; P8-CP3 remains the separate code-transition upgrade drill.
+- P8-CP6 cleanup was verified: the isolated project's seven containers, three volumes, two networks,
+  three test-image tags and temporary Compose override were removed. The normal development volumes
+  `mccarthy-ai_postgres_data`, `mccarthy-ai_redis_data` and `mccarthy-ai_storage_data` remained
+  present and were not used by the rehearsal.
+- P8-CP6 version, governance and hosted checks: `scripts/check_release_version.py` passed and
+  accepted `v0.9.0-beta`; npm reports `0.9.0-beta`. The Apache-2.0 license, Contributor Covenant,
+  contribution/security policies, frontend third-party notices and the 2026-12-31 dependency-license
+  inventory were reviewed. No dependency or lockfile changed after CP5. The CP2 Gitleaks history
+  audit and GitHub security-control evidence remain current; the disposable `.env` and backups were
+  ignored/untracked. Hosted GitHub Actions push runs [#236](https://github.com/BootMerc/McCarthy-AI/actions/runs/53232553151)
+  and [#237](https://github.com/BootMerc/McCarthy-AI/actions/runs/53233047350) passed Backend quality,
+  Frontend quality and Compose integration on candidate SHA `2636f21`.
+- P8-CP6 found no blocker for the documented self-hosted beta scope. Accepted production-hardening
+  limitations remain in `docs/security.md`: HTTPS ingress and secure-cookie/proxy configuration,
+  operator host/secret hardening, monitoring/capacity/incident response, MFA/email verification/
+  account recovery, operational audit logging, malware scanning and storage encryption-at-rest.
+  Backup archives are not encrypted by the scripts and must be stored with the separate `.env` and
+  secrets in protected encrypted storage. CP6 does not authorize a `v0.9.0-beta` tag, GitHub Release
+  or container publication; these still require separate owner approval.
 - P7-CP1 implementation: added an inactive-by-default deployment record tied to one immutable
   model version, enforced the owner/version relationship with a composite foreign key, added
   case-insensitive per-owner name uniqueness, and implemented owner-scoped create/list/detail
