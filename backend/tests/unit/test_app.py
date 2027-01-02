@@ -8,6 +8,7 @@ from collections.abc import Callable
 from fastapi import FastAPI
 
 from mccarthy_api import app as app_module
+from mccarthy_api._version import __version__
 from mccarthy_api.app import create_app
 from mccarthy_api.core.settings import Settings
 
@@ -36,7 +37,7 @@ def test_app_factory_exposes_stable_api_metadata() -> None:
     app = create_app(settings=make_settings())
 
     assert app.title == "McCarthy AI API"
-    assert app.version == "0.1.0"
+    assert app.version == __version__
 
 
 def test_health_success_responses_are_explicit_in_openapi() -> None:

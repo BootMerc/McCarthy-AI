@@ -305,12 +305,12 @@ scikit-learn + optional XGBoost MVP does not depend on this expansion.
 
 ### Checkpoint sequence
 
-| Checkpoint | Scope                                                                                     | Current state                            |
-| ---------- | ----------------------------------------------------------------------------------------- | ---------------------------------------- |
-| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green      |
-| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green      |
-| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Local checks green; Docker drill pending |
-| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | Planned                                  |
+| Checkpoint | Scope                                                                                     | Current state                                                  |
+| ---------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| P8-CP1     | One-command self-hosted Compose runtime and production frontend reverse proxy             | Owner-approved, pushed and CI-green                            |
+| P8-CP2     | License, contribution/security/community policy, history audit and repository protections | Owner-approved, pushed and CI-green                            |
+| P8-CP3     | Backup/restore, upgrade/migration and operator runbooks                                   | Complete; merged as `b1144d7`; live Docker drill and CI passed |
+| P8-CP4     | Beta release gate, version synchronization, tag and release automation                    | In progress                                                    |
 
 P8-CP1 builds the React production assets into an unprivileged Nginx image, serves the SPA and
 proxies same-origin `/api/*` requests to FastAPI over a dedicated trusted-proxy network. The normal
@@ -329,15 +329,20 @@ branch protection requires pull requests, all three CI status checks, resolved c
 linear history, and disallows force pushes and branch deletion. See [PROGRESS.md](../PROGRESS.md)
 for the audit and hosted validation details.
 
-P8-CP3 implementation adds a coordinated PostgreSQL dump and application-storage archive, SHA-256
-manifest verification, a guarded restore that resets Redis and reapplies the checked-out Alembic
-migrations, pre-upgrade backup automation and an operator recovery runbook. Local verification
-passed: 625 Python tests, 69 frontend tests, formatting/lint/type checks, production build, Compose
-configuration validation, PowerShell parsing and a fixture-based non-destructive restore check. The
-Compose CI job now includes a real PostgreSQL dump/restore and storage-volume archive round trip;
-those hosted steps are pending the first PR run. The full PowerShell orchestration also still needs a
-live Docker drill because the local Docker Desktop Linux engine is unavailable. See
-[PROGRESS.md](../PROGRESS.md) for the precise validation record; P8-CP3 is owner-approved for a combined feature-branch commit and PR; hosted CI and a live Docker drill remain pending.
+P8-CP3 adds a coordinated PostgreSQL dump and application-storage archive, SHA-256 manifest
+verification, a guarded restore that resets Redis and reapplies the checked-out Alembic migrations,
+pre-upgrade backup automation and an operator recovery runbook. The full PowerShell backup, restore
+and upgrade workflows were exercised against isolated Docker resources; database and storage state
+were restored, Redis was cleared, and the application returned healthy. The compatibility follow-up
+was included in PR #2 and squash-merged as `b1144d7`. GitHub Actions run #226 passed Backend quality,
+Frontend quality and Compose integration. The normal development volumes were left untouched. See
+[PROGRESS.md](../PROGRESS.md) for the detailed verification record.
+
+P8-CP4 establishes `VERSION` as the canonical release version, synchronizes Python PEP 440 and npm
+metadata, validates release tags against all package manifests, and makes the existing CI workflow
+reusable by a tag-triggered GitHub Release workflow. The release workflow creates a GitHub prerelease
+with generated notes only after version validation and the full CI suite pass. It does not publish
+container images or create a tag automatically. See the [Phase 8 release plan](phase-8-release-plan.md).
 **Acceptance:** a clean machine can clone the beta source, configure private secrets and start the
 complete app through documented Compose commands; persistence, backup/restore and upgrade paths are
 verified; licensing, security, governance and history checks are reviewed; all beta release CI gates

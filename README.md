@@ -19,7 +19,7 @@
 
 McCarthy AI brings the tabular machine-learning workflow into one self-hosted workspace: manage data, prepare experiments, train and evaluate models, compare runs, register immutable model versions, export verified model bundles, and serve bounded one-record predictions from activated deployments.
 
-> **Development status:** Phases 1–7 are complete; Phase 7 was formally closed on 2026-12-31 after all six checkpoints were pushed and CI-verified. Phase 8 targets the `v0.9.0-beta` self-hosted beta, and Phase 9 targets the `v1.0.0` stable release. The project is self-hosted: each operator runs an independent copy and supplies their own compute, database and storage. It is under active development and is not presented as a managed or production-hosted service.
+> **Development status:** Phases 1–7 are complete; Phase 7 was formally closed on 2026-12-31 after all six checkpoints were pushed and CI-verified. Phase 8 prepares the `v0.9.0-beta` self-hosted beta, and Phase 9 targets the `v1.0.0` stable release. The current source version is recorded in [`VERSION`](VERSION); a matching Git tag is required to publish a release. The project is self-hosted: each operator runs an independent copy and supplies their own compute, database and storage. It is under active development and is not presented as a managed or production-hosted service.
 
 ---
 
@@ -51,6 +51,15 @@ The project is being delivered in reviewable phases. This timeline highlights th
 | 09    | Stable 1.0 release and MVP hardening       | `v1.0.0`       | On roadmap   |
 
 Each phase is broken into smaller checkpoints with implementation, verification, and owner-review gates. The [development roadmap](docs/development_roadmap.md) describes each phase and its checkpoint outcomes; the dedicated phase plans retain the detailed technical contracts and test evidence.
+
+## Release process
+
+Release versions are synchronized through [`VERSION`](VERSION). The matching `v*` Git tag triggers
+the release workflow, which validates every package manifest, calls the complete CI workflow, and
+creates a GitHub Release with generated notes only after all checks pass. Prerelease tags are
+published as prereleases. Creating or pushing a release tag is a maintainer-controlled action; the
+current beta source is not considered published until that tag has been approved and released. See
+the [Phase 8 release plan](docs/phase-8-release-plan.md) for the exact contract.
 
 ### Phase 5 — Training, monitoring, and safe artifacts
 

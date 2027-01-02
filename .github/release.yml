@@ -1,0 +1,30 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - skip-changelog
+    authors:
+      - github-actions[bot]
+  categories:
+    - title: Breaking changes
+      labels:
+        - breaking-change
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: Fixes
+      labels:
+        - bug
+        - bugfix
+    - title: Security
+      labels:
+        - security
+    - title: Maintenance and documentation
+      labels:
+        - dependencies
+        - documentation
+        - maintenance
+    - title: Other changes
+      labels:
+        - "*"
