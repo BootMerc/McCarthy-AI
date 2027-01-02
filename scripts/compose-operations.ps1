@@ -123,7 +123,7 @@ function Ensure-ApiStorageContainer {
     if ($RequireExistingStorageVolume) {
         $postgresContainer = Get-PostgresContainerId
         $projectName = Get-DockerOutput -Arguments @(
-            "inspect", "--format", '{{ index .Config.Labels "com.docker.compose.project" }}', $postgresContainer
+            "inspect", "--format", '{{ index .Config.Labels `com.docker.compose.project` }}', $postgresContainer
         )
         $storageVolume = Get-ComposeStorageVolumeName -ProjectName $projectName
         if ([string]::IsNullOrWhiteSpace($storageVolume)) {
@@ -134,7 +134,7 @@ function Ensure-ApiStorageContainer {
     # The API container can be from the previous release (notably on the first CP3
     # upgrade). Build the current checkout so the one-shot helper has the archive CLI.
     if (-not $SkipImageBuild) {
-        Invoke-Compose -Arguments @("build", "api")
+        Invoke-Compose -Arguments @("build", "api") | Out-Host
     }
     $containerId = Get-ComposeContainerId -Service "api" -IncludeStopped
     if ([string]::IsNullOrWhiteSpace($containerId)) {
@@ -157,7 +157,7 @@ function Ensure-ApiStorageContainer {
     }
     if (-not [string]::IsNullOrWhiteSpace($expectedStorageVolume)) {
         $mountedStorageVolume = Get-DockerOutput -Arguments @(
-            "inspect", "--format", '{{range .Mounts}}{{if eq .Destination "/app/storage"}}{{.Name}}{{end}}{{end}}', $containerId
+            "inspect", "--format", '{{range .Mounts}}{{if eq .Destination `/app/storage`}}{{.Name}}{{end}}{{end}}', $containerId
         )
         if ($mountedStorageVolume -ne $expectedStorageVolume) {
             throw "The API container's /app/storage mount does not match this Compose project's storage_data volume."
@@ -209,6 +209,12 @@ function Get-PostgresContainerId {
 }
 
 function Get-PostgresMigrationRevision {
-    $query = 'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --tuples-only --no-align --command="SELECT version_num FROM alembic_version;"'
-    return Get-ComposeOutput -Arguments @("exec", "-T", "postgres", "sh", "-c", $query)
+    $psqlCommand = 'psql --no-psqlrc --set=ON_ERROR_STOP=1 --username=$POSTGRES_USER --dbname=$POSTGRES_DB --tuples-only --no-align'
+    $arguments = @($script:ComposePrefix) + @("exec", "-T", "postgres", "sh", "-c", $psqlCommand)
+    $output = "SELECT version_num FROM alembic_version;" | & docker @arguments
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        throw "Could not read the PostgreSQL Alembic migration revision (exit $exitCode)."
+    }
+    return [string]::Join([Environment]::NewLine, @($output)).Trim()
 }

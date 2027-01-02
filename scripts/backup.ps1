@@ -78,7 +78,7 @@ try {
         throw "Could not read the current Git commit for the backup manifest."
     }
     $projectName = Get-DockerOutput -Arguments @(
-        "inspect", "--format", '{{ index .Config.Labels "com.docker.compose.project" }}', $postgresId
+        "inspect", "--format", '{{ index .Config.Labels `com.docker.compose.project` }}', $postgresId
     )
 
     $manifest = [ordered]@{
